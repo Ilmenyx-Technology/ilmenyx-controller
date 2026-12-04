@@ -166,3 +166,5 @@ Os IDs são citados pelo app (página Bloqueados e CLI); não renomear.
 |---|---|---|
 | WIN-01 / WIN-02 / SIM-02 | Versão para Windows e comparação de GameSim Linux × Windows | O Ilmenyx Controller é só para Linux; o projeto original para Windows segue no upstream |
 | IO-01 | Benchmarks de carregamento de jogo e de rede com carga | Exigem metodologia própria antes de qualquer execução |
+| CTRL-01 | Leitura de botões, analógicos e gatilhos com controle real (DualShock 4, Xbox 360, DualSense) | NÃO TESTADO | Fase 1 só com fixtures; nenhum controle ligado nesta máquina | Ligar o controle, usar `LinuxGamepads.RunAsync` (ou a UI de Controles) e conferir botões, eixos, gatilhos 0..1 e direcional |
+| CTRL-02 | Vibração, luz e bateria com controle real | NÃO TESTADO | Sem controle ligado; `FF_RUMBLE` e LED multicolor nunca exercitados | Chamar `RumbleAsync` (clique explícito), `ReadBattery`, `ReadLight`/`SetLight` com controle real; sem permissão no LED o app deve mostrar somente leitura |

@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Ilmenyx.Core;
+using Microsoft.Win32.SafeHandles;
+
+namespace Ilmenyx.Platform.Linux;
+
+/// <summary>File seam for gamepad discovery (tests use fixtures; never /dev).</summary>
+public interface IGamepadFs
+{
+    string? ReadText(string path);
+    IReadOnlyList<string> List(string dir);
+    string? ResolveLink(string path);
+    bool IsWritable(string path);
+    void WriteText(string path, string text);
+}
+
+public sealed class GamepadFs : IGamepadFs
+{
+    public string? ReadText(string path)
+    {
+        try { return File.ReadAllText(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+    public IReadOnlyList<string> List(string dir)
+    {
+        try { return Directory.EnumerateFileSystemEntries(dir).Take(512).ToArray(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+    public string? ResolveLink(string path)
+    {
+        try { return new DirectoryInfo(path).ResolveLinkTarget(true)?.FullName; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { return null; }
+    }
+    // Opening with FileMode.Open does not truncate or change the attribute.
+    public bool IsWritable(string path)
+    {
+        try { using var s = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+    public void WriteText(string path, string text) { using var s = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); s.Write(System.Text.Encoding.ASCII.GetBytes(text)); }
+}
+
+/// <summary>Decoded 24-byte (64-bit) struct input_event: timeval 16, type u16, code u16, value s32.</summary>
+public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
+{
+    public const int Size = 24;
+    public static InputEvent Decode(ReadOnlySpan<byte> b) => new(BinaryPrimitives.ReadUInt16LittleEndian(b[16..]), BinaryPrimitives.ReadUInt16LittleEndian(b[18..]), BinaryPrimitives.ReadInt32LittleEndian(b[20..]));
+}
+
+public readonly record struct AbsRange(int Value, int Min, int Max, int Flat);
+
+/// <summary>
+/// Folds evdev events into <see cref="GamepadState"/> (published on SYN_REPORT by the caller). Mapping assumptions:
+/// ABS_X/Y left stick, ABS_RX/RY right stick, ABS_Z/RZ triggers (xpad, hid-playstation); DualShock 4 on hid-sony is the exception:
+/// ABS_Z/RZ is the right stick and ABS_RX/RY the triggers. A missing ABS code keeps the axis null.
+/// </summary>
+public sealed class GamepadAccumulator
+{
+    public const ushort EvSyn = 0, EvKey = 1, EvAbs = 3;
+    private readonly IReadOnlyDictionary<int, AbsRange> _ranges;
+    private readonly bool _ds4;
+    private readonly Dictionary<int, double> _axes = [];
+    private readonly HashSet<string> _buttons = [];
+    private int? _hatX, _hatY;
+
+    public GamepadAccumulator(IReadOnlyDictionary<int, AbsRange> ranges, bool ds4Layout = false)
+    {
+        _ranges = ranges; _ds4 = ds4Layout;
+        foreach (var (code, r) in ranges) SetAbs(code, r.Value);
+    }
+
+    public static bool IsDs4(int vid, int pid) => vid == 0x054c && pid is 0x05c4 or 0x09cc or 0x0ba0;
+
+    private static readonly Dictionary<int, string> ButtonNames = new()
+    {
+        [0x130] = GamepadButtons.South, [0x131] = GamepadButtons.East, [0x133] = GamepadButtons.North, [0x134] = GamepadButtons.West,
+        [0x136] = GamepadButtons.L1, [0x137] = GamepadButtons.R1, [0x138] = GamepadButtons.L2, [0x139] = GamepadButtons.R2,
+        [0x13a] = GamepadButtons.Select, [0x13b] = GamepadButtons.Start, [0x13c] = GamepadButtons.Guide,
+        [0x13d] = GamepadButtons.L3, [0x13e] = GamepadButtons.R3,
+        [0x220] = GamepadButtons.DPadUp, [0x221] = GamepadButtons.DPadDown, [0x222] = GamepadButtons.DPadLeft, [0x223] = GamepadButtons.DPadRight,
+    };
+
+    public void Apply(InputEvent e)
+    {
+        if (e.Type == EvKey && ButtonNames.TryGetValue(e.Code, out var name)) { if (e.Value != 0) _buttons.Add(name); else _buttons.Remove(name); }
+        else if (e.Type == EvAbs) SetAbs(e.Code, e.Value);
+    }
+
+    private void SetAbs(int code, int value)
+    {
+        if (code == 0x10) { _hatX = Math.Sign(value); return; }
+        if (code == 0x11) { _hatY = Math.Sign(value); return; }
+        if (!_ranges.TryGetValue(code, out var r)) return;
+        bool trigger = _ds4 ? code is 3 or 4 : code is 2 or 5;
+        _axes[code] = trigger ? GamepadMath.NormalizeTrigger(value, r.Min, r.Max) : GamepadMath.Normalize(value, r.Min, r.Max, r.Flat);
+    }
+
+    private double? Axis(int code) => _axes.TryGetValue(code, out var v) ? v : null;
+
+    public GamepadState Snapshot()
+    {
+        var b = new HashSet<string>(_buttons);
+        if (_hatX is -1) b.Add(GamepadButtons.DPadLeft); else if (_hatX is 1) b.Add(GamepadButtons.DPadRight);
+        if (_hatY is -1) b.Add(GamepadButtons.DPadUp); else if (_hatY is 1) b.Add(GamepadButtons.DPadDown);
+        // ABS codes: X0 Y1 Z2 RX3 RY4 RZ5
+        return _ds4
+            ? new(Axis(0), Axis(1), Axis(2), Axis(5), Axis(3), Axis(4), _hatX, _hatY, b)
+            : new(Axis(0), Axis(1), Axis(3), Axis(4), Axis(2), Axis(5), _hatX, _hatY, b);
+    }
+}
+
+public static class LinuxGamepads
+{
+    public const int MaxRumbleMs = 1000;
+    private const int KeyBtnSouth = 0x130, AbsX = 0;
+
+    // ---- discovery ----
+    public static IReadOnlyList<GamepadInfo> Enumerate(IGamepadFs fs, string procDevices = "/proc/bus/input/devices", string udevDir = "/run/udev/data")
+    {
+        string? text = fs.ReadText(procDevices);
+        if (text is null) return [];
+        var list = new List<GamepadInfo>();
+        foreach (var block in text.Replace("\r", "").Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var info = ParseBlock(block, fs, udevDir);
+            if (info is not null) list.Add(info);
+        }
+        return list;
+    }
+
+    private static GamepadInfo? ParseBlock(string block, IGamepadFs fs, string udevDir)
+    {
+        string name = "", phys = "", uniq = "", handlers = ""; int bus = 0, vid = 0, pid = 0; string key = "", abs = "";
+        foreach (var line in block.Split('\n'))
+        {
+            if (line.Length < 3) continue;
+            string body = line[3..];
+            switch (line[0])
+            {
+                case 'I': bus = Hex(Field(body, "Bus")); vid = Hex(Field(body, "Vendor")); pid = Hex(Field(body, "Product")); break;
+                case 'N': name = Field(body, "Name").Trim('"'); break;
+                case 'P': phys = Field(body, "Phys"); break;
+                case 'U': uniq = Field(body, "Uniq"); break;
+                case 'H': handlers = Field(body, "Handlers"); break;
+                case 'B': if (body.StartsWith("KEY=", StringComparison.Ordinal)) key = body[4..]; else if (body.StartsWith("ABS=", StringComparison.Ordinal)) abs = body[4..]; break;
+            }
+        }
+        string? ev = handlers.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(h => h.StartsWith("event", StringComparison.Ordinal));
+        if (ev is null || !int.TryParse(ev.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return null;
+        // Gamepad = BTN_SOUTH + ABS_X. Excludes the DualSense/DS4 motion-sensor and touchpad siblings.
+        if (!HasBit(key, KeyBtnSouth) || !HasBit(abs, AbsX)) return null;
+        // When udev data exists it must agree (ID_INPUT_JOYSTICK=1); absent data falls back to the bitmaps.
+        string? udev = fs.ReadText($"{udevDir}/c13:{64 + n}");
+        if (udev is not null && !udev.Split('\n').Contains("E:ID_INPUT_JOYSTICK=1")) return null;
+        string stable = uniq.Length > 0 ? uniq : phys;
+        var busKind = bus == 3 ? GamepadBus.Usb : bus == 5 ? GamepadBus.Bluetooth : GamepadBus.Other;
+        return new($"{vid:x4}:{pid:x4}:{stable}", name, vid, pid, busKind, GamepadInfo.FamilyFor(vid), $"/dev/input/{ev}");
+    }
+
+    private static string Field(string body, string field)
+    {
+        int i = body.IndexOf(field + "=", StringComparison.Ordinal);
+        if (i < 0) return "";
+        string rest = body[(i + field.Length + 1)..];
+        if (field is "Name") return rest;
+        return field is "Handlers" or "Phys" or "Uniq" ? rest.Trim() : rest.Split(' ')[0];
+    }
+    private static int Hex(string s) => int.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int v) ? v : 0;
+
+    /// <summary>Bit test on a /proc bitmap: space-separated 64-bit hex words, most significant first.</summary>
+    public static bool HasBit(string bitmap, int bit)
+    {
+        var words = bitmap.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int idx = words.Length - 1 - bit / 64;
+        return idx >= 0 && idx < words.Length && ulong.TryParse(words[idx], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong w) && (w >> (bit % 64) & 1) == 1;
+    }
+
+    // ---- battery / light (sysfs) ----
+    private static string? EventReal(IGamepadFs fs, GamepadInfo g) => fs.ResolveLink("/sys/class/input/" + Path.GetFileName(g.EventPath));
+
+    /// <summary>True when the sysfs entry (battery or led) hangs under an ancestor device of the controller's event node.</summary>
+    private static bool Belongs(IGamepadFs fs, GamepadInfo g, string entry, string marker, string? mac)
+    {
+        if (mac is { Length: > 0 } && Path.GetFileName(entry).Contains(mac, StringComparison.OrdinalIgnoreCase)) return true;
+        string? real = fs.ResolveLink(entry), ev = EventReal(fs, g);
+        int i = real?.IndexOf(marker, StringComparison.Ordinal) ?? -1;
+        return real is not null && ev is not null && i > 0 && ev.StartsWith(real[..i] + "/", StringComparison.Ordinal);
+    }
+    private static string? MacFromId(GamepadInfo g) { var parts = g.Id.Split(':', 3); return parts.Length == 3 && parts[2].Count(c => c == ':') == 5 ? parts[2] : null; }
+
+    public static GamepadBattery? ReadBattery(IGamepadFs fs, GamepadInfo g, string root = "/sys/class/power_supply")
+    {
+        foreach (var dir in fs.List(root))
+        {
+            if (fs.ReadText(dir + "/scope")?.Trim() != "Device") continue;
+            if (!Belongs(fs, g, dir, "/power_supply/", MacFromId(g))) continue;
+            string? cap = fs.ReadText(dir + "/capacity")?.Trim();
+            int? pct = int.TryParse(cap, NumberStyles.None, CultureInfo.InvariantCulture, out int p) && p <= 100 ? p : null;
+            string? status = fs.ReadText(dir + "/status")?.Trim();
+            return new(pct, string.IsNullOrEmpty(status) ? null : status);
+        }
+        return null;
+    }
+
+    private static string? LightFile(IGamepadFs fs, GamepadInfo g, string root)
+    {
+        foreach (var dir in fs.List(root))
+        {
+            string leaf = Path.GetFileName(dir);
+            if (!leaf.Contains(":rgb:indicator", StringComparison.Ordinal)) continue;
+            if (Belongs(fs, g, dir, "/leds/", null)) return dir + "/multi_intensity";
+        }
+        return null;
+    }
+
+    /// <summary>Multicolor LED (DualSense). DualShock 4 exposes separate red/green/blue LEDs, not handled: null.</summary>
+    public static GamepadLight? ReadLight(IGamepadFs fs, GamepadInfo g, string root = "/sys/class/leds")
+    {
+        string? file = LightFile(fs, g, root);
+        var parts = file is null ? null : fs.ReadText(file)?.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts is not { Length: 3 } || !parts.All(s => int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out _))) return null;
+        return new(int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), int.Parse(parts[2], CultureInfo.InvariantCulture), fs.IsWritable(file!));
+    }
+
+    /// <summary>Writes only when the file is writable by the user (no sudo/pkexec). Returns false otherwise.</summary>
+    public static bool SetLight(IGamepadFs fs, GamepadInfo g, int r, int gr, int b, string root = "/sys/class/leds")
+    {
+        string? file = LightFile(fs, g, root);
+        if (file is null || !fs.IsWritable(file)) return false;
+        try { fs.WriteText(file, string.Create(CultureInfo.InvariantCulture, $"{Math.Clamp(r, 0, 255)} {Math.Clamp(gr, 0, 255)} {Math.Clamp(b, 0, 255)}")); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // ---- device access (never called by tests) ----
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] private static extern unsafe int IoctlPtr(int fd, nuint request, byte* arg);
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] private static extern int IoctlInt(int fd, nuint request, nint arg);
+    [DllImport("libc", SetLastError = true)] private static extern unsafe nint read(int fd, byte* buf, nuint count);
+    [DllImport("libc", SetLastError = true)] private static extern unsafe nint write(int fd, byte* buf, nuint count);
+    [DllImport("libc", SetLastError = true)] private static extern unsafe int poll(PollFd* fds, ulong n, int timeoutMs);
+    [StructLayout(LayoutKind.Sequential)] private struct PollFd { public int Fd; public short Events, Revents; }
+
+    private static nuint IoctlCode(uint dir, int size, int nr) => (nuint)((dir << 30) | ((uint)size << 16) | ('E' << 8) | (uint)nr);
+
+    private static unsafe Dictionary<int, AbsRange> ReadRanges(int fd)
+    {
+        var ranges = new Dictionary<int, AbsRange>();
+        Span<int> info = stackalloc int[6]; // value, min, max, fuzz, flat, resolution
+        for (int code = 0; code <= 5; code++) // sticks and triggers only; the hat is read as -1/0/1
+            fixed (int* p = info)
+                if (IoctlPtr(fd, IoctlCode(2, 24, 0x40 + code), (byte*)p) == 0 && info[2] > info[1]) ranges[code] = new(info[0], info[1], info[2], info[4]);
+        return ranges;
+    }
+
+    /// <summary>Read-only loop: calls <paramref name="onState"/> on each SYN_REPORT until cancelled or the device goes away. No grab.</summary>
+    public static Task RunAsync(GamepadInfo g, Action<GamepadState> onState, CancellationToken ct) => Task.Run(() =>
+    {
+        using SafeFileHandle h = File.OpenHandle(g.EventPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        int fd = (int)h.DangerousGetHandle();
+        var acc = new GamepadAccumulator(ReadRanges(fd), GamepadAccumulator.IsDs4(g.Vid, g.Pid));
+        var buf = new byte[InputEvent.Size * 64];
+        unsafe
+        {
+            fixed (byte* bp = buf)
+                while (!ct.IsCancellationRequested)
+                {
+                    var pfd = new PollFd { Fd = fd, Events = 1 };
+                    int pr = poll(&pfd, 1, 200);
+                    if (pr == 0) continue;
+                    if (pr < 0 || (pfd.Revents & ~1) != 0) break; // error or hangup (unplugged)
+                    nint n = read(fd, bp, (nuint)buf.Length);
+                    if (n <= 0) break;
+                    for (int o = 0; o + InputEvent.Size <= n; o += InputEvent.Size)
+                    {
+                        var e = InputEvent.Decode(buf.AsSpan(o, InputEvent.Size));
+                        if (e.Type == GamepadAccumulator.EvSyn && e.Code == 0) onState(acc.Snapshot()); else acc.Apply(e);
+                    }
+                }
+        }
+    }, ct);
+
+    /// <summary>
+    /// Short FF_RUMBLE on explicit request only. struct ff_effect is 48 bytes on 64-bit (rumble union at offset 16); other layouts return false.
+    /// Duration is capped at <see cref="MaxRumbleMs"/>; the effect is removed in finally.
+    /// </summary>
+    public static async Task<bool> RumbleAsync(GamepadInfo g, ushort strong, ushort weak, int durationMs, CancellationToken ct)
+    {
+        if (!Environment.Is64BitProcess || !OperatingSystem.IsLinux()) return false;
+        durationMs = Math.Clamp(durationMs, 1, MaxRumbleMs);
+        SafeFileHandle h;
+        try { h = File.OpenHandle(g.EventPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        using (h)
+        {
+            int fd = (int)h.DangerousGetHandle(), id = -1;
+            try
+            {
+                var eff = new byte[48];
+                BinaryPrimitives.WriteUInt16LittleEndian(eff, 0x50); // FF_RUMBLE
+                BinaryPrimitives.WriteInt16LittleEndian(eff.AsSpan(2), -1);
+                BinaryPrimitives.WriteUInt16LittleEndian(eff.AsSpan(10), (ushort)durationMs); // replay.length
+                BinaryPrimitives.WriteUInt16LittleEndian(eff.AsSpan(16), strong);
+                BinaryPrimitives.WriteUInt16LittleEndian(eff.AsSpan(18), weak);
+                unsafe { fixed (byte* p = eff) if (IoctlPtr(fd, IoctlCode(1, 48, 0x80), p) != 0) return false; }
+                id = BinaryPrimitives.ReadInt16LittleEndian(eff.AsSpan(2));
+                var play = new byte[InputEvent.Size];
+                BinaryPrimitives.WriteUInt16LittleEndian(play.AsSpan(16), 0x15); // EV_FF
+                BinaryPrimitives.WriteUInt16LittleEndian(play.AsSpan(18), (ushort)id);
+                BinaryPrimitives.WriteInt32LittleEndian(play.AsSpan(20), 1);
+                unsafe { fixed (byte* p = play) if (write(fd, p, (nuint)play.Length) != play.Length) return false; }
+                try { await Task.Delay(durationMs, ct); } catch (OperationCanceledException) { }
+                return true;
+            }
+            finally { if (id >= 0) IoctlInt(fd, IoctlCode(1, 4, 0x81), id); }
+        }
+    }
+}

@@ -379,3 +379,7 @@ A única exceção deliberada é `HowManyFpsKey`, uma chave de API aposentada, d
 
 Decisões de portabilidade: Corsair/Razer SDK (Windows) → OpenRGB em loopback; D3D → Vulkan 1.3 com renderização dinâmica; ETW de FPS → log CSV do MangoHud
 gerado por configuração própria; WHEA → linhas do log do kernel (MCE/EDAC/AER/GPU reset) via `journalctl -k`; NVML elevado → comandos `sudo` mostrados, nunca executados.
+
+## Controles (gamepads)
+Core: `Gamepads.cs` (tipos, `GamepadMath`, `DriftDetector`, sem SO); Platform.Linux: `LinuxGamepads.cs` (lista por `/proc/bus/input/devices`,
+leitura evdev somente leitura, bateria, luz, vibração sob pedido). Detalhes em `docs/controles.md`.
