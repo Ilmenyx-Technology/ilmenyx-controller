@@ -90,7 +90,7 @@ public sealed class ControllerDrawing : Canvas
             if (s.Style is { } st) { Styled(p, s, st); continue; }
             switch (s.Kind)
             {
-                case ArtKind.Body: p.Fill = Palette.Panel; p.Stroke = Palette.Line; break;
+                case ArtKind.Body: p.Fill = Palette.Panel; p.Stroke = Palette.Faint; p.StrokeThickness = art.Stroke * 1.3; break; // outer silhouette must read on the card
                 case ArtKind.Plate: p.Fill = Palette.Card; p.Stroke = Palette.Line; break;
                 case ArtKind.Detail: p.Stroke = Palette.Line; p.StrokeThickness = art.Stroke * 0.8; break;
                 case ArtKind.Part: p.Stroke = Palette.Line; p.Fill = Palette.Hover; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Hover); break;

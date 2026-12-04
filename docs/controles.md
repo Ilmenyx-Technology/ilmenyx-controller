@@ -64,7 +64,7 @@ Nada é global e nada acontece ao abrir o app.
   Vale para jogos que o Ilmenyx abre diretamente (nativos, Proton/umu, Wine). Jogo Flatpak ou aberto por atalho de loja (`xdg-open`) não herda o ambiente.
 - **Limpeza:** tudo é liberado em `finally`: efeitos parados, `EVIOCGRAB` solto, `UI_DEV_DESTROY`, descritores fechados; também ao cancelar e quando o controle real é desconectado.
   O controle virtual some ao fechar o jogo.
-- **Sem emulação (no-op com motivo):** controle que já é Xbox (vendor 045e) não é emulado; sem controle conectado; sem permissão no `/dev/uinput`; falha ao criar (o jogo abre normalmente com o controle original, e a linha de status diz o motivo).
+- **Sem emulação (no-op com motivo):** controle que já é Xbox (vendor 045e) só passa pelo controle virtual quando o perfil tem remapeamento, zona morta ou curva (veja "Correções por jogo"); sem controle conectado; sem permissão no `/dev/uinput`; falha ao criar (o jogo abre normalmente com o controle original, e a linha de status diz o motivo).
 - **Jogos da Steam:** o ambiente deles não passa pelo Ilmenyx, então a emulação não vale; a gaveta e a aba mostram "Na Steam, use o Steam Input".
 - **Permissão no `/dev/uinput`:** sem sudo no Ilmenyx. A aba **Emular** mostra "Liberada" ou "Bloqueada" e, bloqueada, um comando para o usuário colar no Terminal (exibido, nunca executado):
   uma regra udev (`KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"`) que dá acesso ao usuário da sessão, a mesma ideia do pacote `steam-devices`,
@@ -80,7 +80,7 @@ Nada é global e nada acontece ao abrir o app.
 ### Limites e o que não foi testado
 Nenhum teste cria dispositivo virtual nem agarra controle real; o ciclo é testado com fakes (sem permissão, só Xbox, cancelamento, falha no meio). Com controle real: ver CTRL-03.
 O mapa de botões assume controles que seguem a convenção de posição do kernel (DualShock 4, DualSense); Nintendo e genéricos não foram validados. Controle sem gatilho analógico usa L2/R2 como 0/1.
-Zona morta é aplicada na emulação; a leitura da página Controles continua sem ela. Jogo com anti-cheat pode reagir a um controle virtual (não avaliado).
+Zona morta e curva de resposta são aplicadas no controle virtual; a leitura da página Controles continua sem elas (a prévia em Calibrar é só visual). Remapeamento e curva com controle real: ver CTRL-04. Jogo com anti-cheat pode reagir a um controle virtual (não avaliado).
 
 ## Desenhos dos controles
 As silhuetas vêm de três SVG de terceiros e de um traçado do mantenedor (Pro Controller), guardados em `src/Ilmenyx.Desktop/Assets/Controllers/source/` (só para rastreio; excluídos do executável) e convertidos por `scripts/gen-controller-art.py` (`python3 -I scripts/gen-controller-art.py [fontes] [saída] [pré-visualização]`, sem dependências; a pré-visualização gera um SVG recolorido por arte para conferir o mapeamento) nos arquivos `src/Ilmenyx.Desktop/ControllerArt.Xbox360.cs`, `ControllerArt.DualShock4.cs`, `ControllerArt.DualSense.cs` e `ControllerArt.ProController.cs` (este mantém as próprias cores: cada forma leva o preenchimento e a cor acesa, `ArtStyle`). O gerador mantém ou descarta cada elemento por id (descarta logotipo PlayStation, o "X" verde do botão Guide do Xbox, textos START/BACK/dígitos, "L2/R2" e preenchimentos coloridos), dá a cada forma um papel (corpo, placa, botão, base do analógico, tampa, gatilho, barra de luz) e um nome de parte, e junta as transformações dos grupos em uma matriz por forma.
@@ -90,6 +90,17 @@ As silhuetas vêm de três SVG de terceiros e de um traçado do mantenedor (Pro 
 | Xbox 360 | Wikimedia Commons, File:Xbox360_gamepad.svg | Grumbel (Open Clip Art Library) | CC0 1.0 |
 | DualShock 4 | Wikimedia Commons, File:Dualshock_4_Layout.svg | Tokyoship | CC BY 3.0 (crédito "Tokyoship, Wikimedia Commons"; alterado) |
 | DualSense | https://rcl.blackpinguin.de/, "PS5 DualSense Controller" | Robin Christopher Ladiges | CC BY-NC-SA 4.0 (alterado) |
-| Pro Controller | `Assets/Controllers/source/ProController.svg` | mantenedor | PolyForm Noncommercial 1.0.0. Traçado a partir de ilustração de uso livre fornecida pelo mantenedor (origem a confirmar); ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor. |
+| Pro Controller | `Assets/Controllers/source/ProController.svg` | mantenedor | PolyForm Noncommercial 1.0.0. Imagem base gerada com IA pelo mantenedor e ajustada no GIMP (obra do mantenedor); ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor. |
 
 Alterações: conversão, recoloração com a paleta do app, remoção de marcas e textos; acrescentados por nós os gatilhos (DualShock 4 e Xbox 360), as quatro direções do direcional do Xbox, a barra de luz do DualShock 4 e o anel do botão Guide do DualSense. **CC BY-NC-SA 4.0 (DualSense):** só uso não comercial e a adaptação (`ControllerArt.DualSense.cs`) segue a mesma licença; o resto do Ilmenyx não é afetado, mas esse arquivo precisaria sair se o app fosse usado comercialmente. Textos das licenças em `LICENSES/` (obtidos do repositório oficial spdx/license-list-data); créditos também em THIRD-PARTY-NOTICES.md (aba Dependências do Sobre) e na Central de Ajuda.
+
+
+## Correções por jogo: remapeamento, zona morta e curva (feat/controles)
+
+Mesmo ciclo da emulação (só com o jogo aberto pelo Ilmenyx em execução, só jogos fora da Steam, liberado no `finally`). No perfil do jogo (`GameProfile`):
+- `ButtonRemap`: botão canônico que age como outro (ex.: South↔East). Botões remapeáveis: A/B/X/Y, L1/R1, Select, Start, Guide, L3, R3; gatilhos e direcional são eixos no controle virtual e não mudam. Dois botões no mesmo destino viram um só.
+- `ControllerDeadzone` (0..0,5) e `ResponseCurve` (`linear`, `suave` = m², `agressiva` = raiz de m): zona morta radial reescalada (alcance total preservado) e curva sobre a magnitude, nos dois analógicos (`GamepadMath.ApplyResponse`).
+- Decisão: com "Original" e nenhuma correção, nada roda. Com alguma correção, controles Xbox também passam pelo controle virtual, com a mesma identidade (vid/pid/nome) do físico: um 360 continua 360. Controles não Xbox só passam com "Emular como". O ambiente que esconde o controle real do SDL não lista controles Xbox (o virtual tem os mesmos ids).
+- Editor: gaveta Configurações do jogo, seção Controle (Remapear botões com um menu por botão e atalhos Trocar A↔B, Trocar X↔Y, Restaurar; chips da curva). A aba Emular da página Controles lista os jogos marcados com o resumo das correções e remete à gaveta. Em Calibrar, a prévia mostra o ponto real (vazado) e o de saída (cheio) com a zona morta e a curva escolhidas, sem alterar nada.
+- Selo na capa (vitrine e lista clássica): ícone de controle no canto inferior direito quando há emulação/correção configurada (nunca em jogo da Steam). Funciona como LED: aceso com ao menos um controle conectado, apagado (40%) sem nenhum; uma sondagem a cada ~2 s, só com a biblioteca visível. Dica e nome acessível: "Controle configurado: ... (controle conectado)".
+- Créditos: a imagem base do Pro Controller foi gerada com IA pelo mantenedor e ajustada no GIMP (obra do mantenedor). Os desenhos DS4, DualSense e Xbox 360 e o do Pro ganharam contorno externo contínuo para não sumirem no fundo.

@@ -75,3 +75,10 @@ path = "src/Ilmenyx.Desktop/Assets/Controllers/source/Controle_PS5.svg"
 precedence = "closest"
 SPDX-FileCopyrightText = "2024 Robin Christopher Ladiges"
 SPDX-License-Identifier = "CC-BY-NC-SA-4.0"
+
+# Pro Controller drawing: the maintainer's own work (base image generated with AI by the maintainer and adjusted in GIMP; ZL/ZR, GL/GR and Home drawn by the maintainer).
+[[annotations]]
+path = "src/Ilmenyx.Desktop/Assets/Controllers/source/ProController.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)"
+SPDX-License-Identifier = "PolyForm-Noncommercial-1.0.0"

@@ -203,12 +203,15 @@ def build_pro(srcdir):
         d = ("F0 " if st.get("fill-rule") == "evenodd" else "") + s["d"]
         style = (None if fill == "none" else fill, stroke, float(st.get("stroke-width", 0)) if stroke else 0, lit)
         out.append((kind, PRO_PART.get(g, "") if lit or kind == "cap" else "", d, s["m"], style, "paddles" if g.startswith("paddle_") else None))
+    # One continuous outer silhouette (shell + face + grips are a single path): a lighter fill and a contrasting stroke so the grips read on the card.
+    k, p0, d0, m0, (f0, _, _, l0), g0 = out[0]
+    out[0] = (k, p0, d0, m0, ("#2c3242", "#5a6580", 2.0, l0), g0)
     return out
 
 def pro_cs(shapes):
     spec = PRO; x0, y0, x1, y1 = spec["box"]
     L = ["// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0", "// SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)",
-         "// Source: traçado a partir de ilustração de uso livre fornecida pelo mantenedor (origem a confirmar); ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor.",
+         "// Source: traçado a partir de imagem base gerada com IA pelo mantenedor e ajustada no GIMP, depois traçada; ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor.",
          "// Original in Assets/Controllers/source/ProController.svg. Generated file: edit the generator, not this.",
          "namespace Ilmenyx.Desktop;", "", "internal static partial class ControllerArt", "{",
          f"    public static readonly ArtSpec ProController = new(\"ProController\", {fmt(x0)}, {fmt(y0)}, {fmt(x1 - x0)}, {fmt(y1 - y0)}, {fmt(spec['stroke'])}, {fmt(spec['travel'])},", "    ["]
