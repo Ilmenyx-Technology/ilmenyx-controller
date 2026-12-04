@@ -87,7 +87,7 @@ Onde entram: na linha da Steam (APLICAR NAS OPÇÕES DA STEAM, antes dos wrapper
 
 ## Janela só de Jogos (atalho "Jogos — Ilmenyx Controller", `--games`, `--play CHAVE`)
 
-Vitrine estilo console (Xbox/PS5). Barra de cima com "Ilmenyx **Jogos**" e abas em pílula (Jogos, Conquistas, Compatibilidade, Jogo não abre? e Meu PC roda isso?; a ativa em pílula branca `Palette.Fg` com texto `OnFg`, as outras em `Muted`, hover `Hover`;
+Vitrine estilo console (Xbox/PS5). Barra de cima com "Ilmenyx **Jogos**" e abas em pílula (Jogos, Conquistas, Compatibilidade, Jogo não abre?, Meu PC roda isso? e Controles; a ativa em pílula branca `Palette.Fg` com texto `OnFg`, as outras em `Muted`, hover `Hover`;
 setas esquerda/direita trocam de aba), o **relógio** (HH:mm na hora local, atualizado a cada virada de minuto até a janela fechar; sem indicadores de rede ou bateria) e, na página Jogos, a busca em pílula à direita dele (abaixo de ~1120 px ela desce para uma segunda linha); a barra é transparente sobre o fundo ambiente; cada página é criada ao ser aberta pela primeira vez.
 A página Jogos usa o layout `LauncherLayout.Showcase` da mesma `LauncherPage` do app completo (que continua no layout clássico; toda a lógica é compartilhada), numa só rolagem:
 
@@ -107,6 +107,7 @@ A página Jogos usa o layout `LauncherLayout.Showcase` da mesma `LauncherPage` d
 
 **Última jogada e tempo jogado** (`GameProfile.LastPlayed` e `PlayedSeconds`, em `settings.json`): só para o jogo que o Ilmenyx abriu e acompanhou. O início é quando o processo do jogo é visto e o tempo soma até o Ilmenyx parar de acompanhar
 (o jogo fechou, Parar acompanhamento ou fechar a janela). Jogo aberto fora do Ilmenyx (direto pela Steam, menu do sistema) não entra na conta, nem o que foi jogado antes desta versão. O app completo grava os mesmos dados, mas só a janela de Jogos os mostra.
+A aba **Controles** (`ControllersPage`, ver `docs/controles.md`) testa botões, analógicos, vibração e deriva dos gamepads; a leitura só roda com a aba visível e nada vibra sem clique.
 Fica de fora o Detector de gargalo (precisa do monitor de uso): a janela não inicia monitor, sensores nem ícone da bandeja. Em "Meu PC roda isso?" o modelo
 da CPU e a RAM total vêm de `/proc/cpuinfo` e `/proc/meminfo` (somente leitura; vazio/0 se indisponível). Em "Jogo não abre?", os botões que levam a páginas só do app completo (Otimiza, Driver NVIDIA)
 não aparecem nesta janela. Abrir um jogo por um atalho (`--play`) volta para a página Jogos; abrir a janela de novo pelo atalho "Jogos" a traz de volta na página em que estava.

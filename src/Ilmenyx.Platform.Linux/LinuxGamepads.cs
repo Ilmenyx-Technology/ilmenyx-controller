@@ -51,25 +51,32 @@ public readonly record struct AbsRange(int Value, int Min, int Max, int Flat);
 
 /// <summary>
 /// Folds evdev events into <see cref="GamepadState"/> (published on SYN_REPORT by the caller). Mapping assumptions:
-/// ABS_X/Y left stick, ABS_RX/RY right stick, ABS_Z/RZ triggers (xpad, hid-playstation); DualShock 4 on hid-sony is the exception:
-/// ABS_Z/RZ is the right stick and ABS_RX/RY the triggers. A missing ABS code keeps the axis null.
+/// ABS_X/Y left stick, ABS_RX/RY right stick, ABS_Z/RZ triggers (xpad, hid-playstation, and hid-sony since kernel 4.10).
+/// Fallback only for old generic HID pads without ABS_RX/RY: ABS_Z/RZ is then the right stick and there are no analog triggers.
+/// A missing ABS code keeps the axis null.
 /// </summary>
 public sealed class GamepadAccumulator
 {
     public const ushort EvSyn = 0, EvKey = 1, EvAbs = 3;
     private readonly IReadOnlyDictionary<int, AbsRange> _ranges;
-    private readonly bool _ds4;
+    private readonly bool _altRight;
     private readonly Dictionary<int, double> _axes = [];
     private readonly HashSet<string> _buttons = [];
     private int? _hatX, _hatY;
 
-    public GamepadAccumulator(IReadOnlyDictionary<int, AbsRange> ranges, bool ds4Layout = false)
+    public GamepadAccumulator(IReadOnlyDictionary<int, AbsRange> ranges)
     {
-        _ranges = ranges; _ds4 = ds4Layout;
+        _ranges = ranges;
+        _altRight = !ranges.ContainsKey(3) && !ranges.ContainsKey(4) && ranges.ContainsKey(2) && ranges.ContainsKey(5);
         foreach (var (code, r) in ranges) SetAbs(code, r.Value);
     }
 
-    public static bool IsDs4(int vid, int pid) => vid == 0x054c && pid is 0x05c4 or 0x09cc or 0x0ba0;
+    /// <summary>Applies an EVIOCGKEY bitmap (bit n of byte n/8 = key code n down) so buttons already held at start show up.</summary>
+    public void ApplyKeyBitmap(ReadOnlySpan<byte> bitmap)
+    {
+        foreach (var code in ButtonNames.Keys)
+            if (code / 8 < bitmap.Length) Apply(new InputEvent(EvKey, (ushort)code, (bitmap[code / 8] >> (code % 8)) & 1));
+    }
 
     private static readonly Dictionary<int, string> ButtonNames = new()
     {
@@ -91,7 +98,7 @@ public sealed class GamepadAccumulator
         if (code == 0x10) { _hatX = Math.Sign(value); return; }
         if (code == 0x11) { _hatY = Math.Sign(value); return; }
         if (!_ranges.TryGetValue(code, out var r)) return;
-        bool trigger = _ds4 ? code is 3 or 4 : code is 2 or 5;
+        bool trigger = !_altRight && code is 2 or 5;
         _axes[code] = trigger ? GamepadMath.NormalizeTrigger(value, r.Min, r.Max) : GamepadMath.Normalize(value, r.Min, r.Max, r.Flat);
     }
 
@@ -103,8 +110,8 @@ public sealed class GamepadAccumulator
         if (_hatX is -1) b.Add(GamepadButtons.DPadLeft); else if (_hatX is 1) b.Add(GamepadButtons.DPadRight);
         if (_hatY is -1) b.Add(GamepadButtons.DPadUp); else if (_hatY is 1) b.Add(GamepadButtons.DPadDown);
         // ABS codes: X0 Y1 Z2 RX3 RY4 RZ5
-        return _ds4
-            ? new(Axis(0), Axis(1), Axis(2), Axis(5), Axis(3), Axis(4), _hatX, _hatY, b)
+        return _altRight
+            ? new(Axis(0), Axis(1), Axis(2), Axis(5), null, null, _hatX, _hatY, b)
             : new(Axis(0), Axis(1), Axis(3), Axis(4), Axis(2), Axis(5), _hatX, _hatY, b);
     }
 }
@@ -245,7 +252,7 @@ public static class LinuxGamepads
     {
         var ranges = new Dictionary<int, AbsRange>();
         Span<int> info = stackalloc int[6]; // value, min, max, fuzz, flat, resolution
-        for (int code = 0; code <= 5; code++) // sticks and triggers only; the hat is read as -1/0/1
+        foreach (int code in new[] { 0, 1, 2, 3, 4, 5, 0x10, 0x11 }) // sticks, triggers and hat (EVIOCGABS also gives the current value)
             fixed (int* p = info)
                 if (IoctlPtr(fd, IoctlCode(2, 24, 0x40 + code), (byte*)p) == 0 && info[2] > info[1]) ranges[code] = new(info[0], info[1], info[2], info[4]);
         return ranges;
@@ -256,7 +263,9 @@ public static class LinuxGamepads
     {
         using SafeFileHandle h = File.OpenHandle(g.EventPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         int fd = (int)h.DangerousGetHandle();
-        var acc = new GamepadAccumulator(ReadRanges(fd), GamepadAccumulator.IsDs4(g.Vid, g.Pid));
+        var acc = new GamepadAccumulator(ReadRanges(fd));
+        var keys = new byte[96]; // EVIOCGKEY: KEY_MAX 0x2ff -> 96 bytes
+        unsafe { fixed (byte* kp = keys) if (IoctlPtr(fd, IoctlCode(2, keys.Length, 0x18), kp) == 0) acc.ApplyKeyBitmap(keys); }
         var buf = new byte[InputEvent.Size * 64];
         unsafe
         {

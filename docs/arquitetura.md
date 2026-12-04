@@ -382,4 +382,5 @@ gerado por configuração própria; WHEA → linhas do log do kernel (MCE/EDAC/A
 
 ## Controles (gamepads)
 Core: `Gamepads.cs` (tipos, `GamepadMath`, `DriftDetector`, sem SO); Platform.Linux: `LinuxGamepads.cs` (lista por `/proc/bus/input/devices`,
-leitura evdev somente leitura, bateria, luz, vibração sob pedido). Detalhes em `docs/controles.md`.
+leitura evdev somente leitura com estado inicial por `EVIOCGKEY`/`EVIOCGABS`, bateria, luz, vibração sob pedido); `GamepadView.cs` (Core) tem a lógica de tela
+testável. Desktop: `ControllersPage.cs` (página "Controles" no app completo e na janela de Jogos, serviços injetáveis). Detalhes em `docs/controles.md`.

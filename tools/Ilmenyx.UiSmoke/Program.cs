@@ -649,6 +649,7 @@ public sealed class UiSmokeApp : Application
         await NetworkAsync(shell, desktop);
         if (OperatingSystem.IsLinux()) await OptimizeAsync(shell, desktop);
         if (OperatingSystem.IsLinux()) await CanRunAsync(shell);
+        if (OperatingSystem.IsLinux()) await ControllersAsync(desktop);
         if (OperatingSystem.IsLinux()) await CompatAsync(desktop, Program.OutputDirectory);
         if (OperatingSystem.IsLinux()) await CompatTriageAsync(desktop, Program.OutputDirectory);
         if (OperatingSystem.IsLinux()) await SensorHelpAsync(desktop);
@@ -781,7 +782,7 @@ public sealed class UiSmokeApp : Application
             UmuProton = () => null, WaylandSession = () => true, IsRunning = (_, _, _) => Task.FromResult(false),
         }, makeAchievements, _ => canRunPage = new CanRunPage(CanRunFixtureServices(canRunRoot, () => pcFixture, () => false, () => canRunFetches++,
             "<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Memory:</strong> 8 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce GTX 1060 6GB</li><li><strong>Storage:</strong> 60 GB available space</li></ul>",
-            "<strong>Recommended:</strong><ul><li><strong>Processor:</strong> Intel Core i7-8700K</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce RTX 3070</li></ul>", "", ""), CancellationToken.None));
+            "<strong>Recommended:</strong><ul><li><strong>Processor:</strong> Intel Core i7-8700K</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce RTX 3070</li></ul>", "", ""), CancellationToken.None), _ => new ControllersPage(new FakeControllers { Pads = [FakeDualSense] }.Services, CancellationToken.None));
         void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("Games window: " + what); }
         string Text(string name) => Find<TextBlock>(window, name).Text ?? "";
         bool HasPill(string name) => window.GetVisualDescendants().OfType<Border>().Any(b => b.Name == name);
@@ -789,7 +790,7 @@ public sealed class UiSmokeApp : Application
         window.Show(); await Until(() => page is not null && page.Games.Count == 5 && window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "LTitle" && t.Text == "Game One")); await Task.Delay(700);
         // Top bar: five pills with accessible names; the active one in the accent colour.
         var tabs = window.GetVisualDescendants().OfType<Button>().Where(b => b.Name?.StartsWith("GamesNav_") == true).ToList();
-        Check(tabs.Count == 5, "the top bar needs five page buttons");
+        Check(tabs.Count == 6, "the top bar needs six page buttons");
         foreach (var b in tabs) Check(!string.IsNullOrEmpty(AutomationProperties.GetName(b)), "tab without an accessible name: " + b.Name);
         Check(ReferenceEquals(Find<Button>(window, "GamesNav_launcher").Background, Ilmenyx.Desktop.Palette.Fg) && ReferenceEquals(Find<Button>(window, "GamesNav_launcher").Foreground, Ilmenyx.Desktop.Palette.OnFg), "the active tab must be a white pill with OnFg text");
         Check(Find<Button>(window, "GamesNav_launcher").CornerRadius.TopLeft >= 100 && Find<Button>(window, "BtnPlay").CornerRadius.TopLeft >= 100 && Find<Button>(window, "BtnGameSettings").CornerRadius.TopLeft >= 100, "top-bar and hero buttons must be pills");
@@ -877,7 +878,7 @@ public sealed class UiSmokeApp : Application
             foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
         }
         await Size(1180, 780);
-        foreach (var tab in new[] { "achievements", "compat", "gamecheck", "canrun", "launcher" })
+        foreach (var tab in new[] { "achievements", "compat", "gamecheck", "canrun", "controllers", "launcher" })
         {
             Click(window, "GamesNav_" + tab); await Until(() => window.CurrentTab == tab); await Task.Delay(150);
             Check(Find<TextBox>(window, "LGameSearch").IsEffectivelyVisible == (tab == "launcher"), "the search belongs to the Jogos page only");
@@ -888,6 +889,7 @@ public sealed class UiSmokeApp : Application
         {
             Click(window, "GamesNav_" + tab); await Until(() => window.CurrentTab == tab);
             if (tab == "canrun") { await Until(() => canRunPage is not null); await canRunPage!.SearchAsync("1245620"); await Until(() => canRunPage.Report is not null); }
+            else if (tab == "controllers") await Until(() => window.GetVisualDescendants().OfType<ControllersPage>().Any(p => p.IsReading && p.Selected is not null));
             else await Until(() => Find<TextBlock>(window, "AchSummary").Text!.StartsWith("3 jogos"));
             await Task.Delay(500); Capture(window, file + "-1180x780.png");
             await Size(900, 560);
@@ -895,7 +897,7 @@ public sealed class UiSmokeApp : Application
             foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
             await Size(1180, 780);
         }
-        await PageShots("achievements", "games-window-conquistas"); await PageShots("canrun", "games-window-meupc");
+        await PageShots("achievements", "games-window-conquistas"); await PageShots("canrun", "games-window-meupc"); await PageShots("controllers", "games-window-controles");
         Click(window, "GamesNav_launcher"); await Until(() => window.CurrentTab == "launcher");
         Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); Click(window, "GamesNav_compat"); await Until(() => !page!.DrawerOpen); Click(window, "GamesNav_launcher");
         Check(Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "switching page with the drawer open must leave the Jogos page usable");
@@ -1680,6 +1682,133 @@ public sealed class UiSmokeApp : Application
             ArtById);
     }
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private sealed class FakeControllers
+    {
+        public List<GamepadInfo> Pads = []; public Action<GamepadState>? Push; public int Readers, Rumbles; public (ushort Strong, ushort Weak, int Ms)? LastRumble; public Exception? ReadFailure;
+        public GamepadBattery? Battery = new(73, "Discharging"); public GamepadLight? Light = new(0, 0, 255, true); public List<(int R, int G, int B)> LightSets = [];
+        public ControllersServices Services => new(() => Pads.ToArray(), async (g, on, ct) =>
+        {
+            if (ReadFailure is { } f) throw f;
+            Readers++; Push = on;
+            try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } finally { Readers--; }
+        }, (g, strong, weak, ms, ct) => { Rumbles++; LastRumble = (strong, weak, ms); return Task.FromResult(true); }, _ => Battery, _ => Light, (g, r, gr, b) => { LightSets.Add((r, gr, b)); Light = new(r, gr, b, true); return true; });
+        public static GamepadState State(double lx = 0, double ly = 0, double rx = 0, double ry = 0, double lt = 0, double rt = 0, params string[] buttons) => new(lx, ly, rx, ry, lt, rt, 0, 0, new HashSet<string>(buttons));
+    }
+    private static readonly GamepadInfo FakeDualSense = new("054c:0ce6:aa:bb:cc:dd:ee:ff", "Controle sem fio DualSense", 0x054c, 0x0ce6, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake1");
+    private static readonly GamepadInfo FakeXbox = new("045e:028e:usb-fake-1", "Controller Xbox 360", 0x045e, 0x028e, GamepadBus.Usb, GamepadFamily.Xbox, "/dev/input/event-fake2");
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static async Task ControllersAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        // "Controles" with a fake service: no /dev/input access at all. Injects states and checks what lights up.
+        var fake = new FakeControllers { Pads = [FakeDualSense, FakeXbox] };
+        var page = new ControllersPage(fake.Services, CancellationToken.None) { Margin = new Thickness(24, 12, 16, 12) };
+        var host = new Window { Width = 1180, Height = 780, Background = Ilmenyx.Desktop.Palette.Bg, Content = new ScrollViewer { Name = "CtrlScroll", Content = page } };
+        void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("Controllers: " + what); }
+        host.Show();
+        await Until(() => page.IsReading && page.Selected is not null && fake.Readers == 1 && host.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "CtrlList").Children.Count == 2);
+        Check(page.Selected!.Id == FakeDualSense.Id && page.Drawing.Family == GamepadFamily.PlayStation, "first controller (PlayStation) must be selected with its layout");
+        var cardList = Find<StackPanel>(host, "CtrlList");
+        Check(cardList.Children.OfType<Button>().All(b => !string.IsNullOrEmpty(AutomationProperties.GetName(b))), "cards need accessible names");
+        Check(Find<TextBlock>(host, "CtrlCardBattery_" + LauncherPage.SafeName(FakeDualSense.Id)).Text == "Bateria 73%", "card battery");
+        await Until(() => host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlBatteryPercent" && t.Text == "73%") && host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlLightText" && t.Text == "RGB 0, 0, 255"));
+        Check(Find<TextBlock>(host, "CtrlPressed").Text == "Nenhum botão pressionado", "idle state text");
+        // Live state: South pressed, left stick (0.7, -0.3), right trigger 0.8.
+        fake.Push!(FakeControllers.State(lx: 0.7, ly: -0.3, rt: 0.8, buttons: "South"));
+        await Until(() => page.Drawing.Lit.Contains("South"));
+        Check(page.Drawing.Lit.Contains("R2") && page.Drawing.Lit.Contains("LeftStick") && !page.Drawing.Lit.Contains("L2") && !page.Drawing.Lit.Contains("East") && !page.Drawing.Lit.Contains("RightStick"), "lit parts: " + string.Join(",", page.Drawing.Lit));
+        Check(page.Drawing.Left == (0.7, -0.3), "left stick position");
+        Check(Find<TextBlock>(host, "CtrlR2Value").Text == "80%" && Find<ProgressBar>(host, "CtrlBarR2").Value == 0.8 && Find<TextBlock>(host, "CtrlL2Value").Text == "0%", "trigger bars");
+        Check(Find<TextBlock>(host, "CtrlPressed").Text!.Contains('✕') && Find<TextBlock>(host, "CtrlPressed").Text!.Contains("R2"), "pressed text uses the PlayStation glyph");
+        fake.Push!(FakeControllers.State(rx: -1, ry: 1, lt: 1, buttons: ["East", "L1", "DPadUp", "Start", "L3"]));
+        await Until(() => page.Drawing.Lit.Contains("East"));
+        Check(page.Drawing.Lit.IsSupersetOf(["L1", "DPadUp", "Start", "L3", "L2", "RightStick"]) && !page.Drawing.Lit.Contains("South"), "second state lit parts");
+        await Task.Delay(120); Capture(host, "controllers-test-playstation.png");
+        // Other family: click the Xbox card; the old reader stops, the layout and the face letters change.
+        Key(host, Avalonia.Input.Key.Escape);
+        Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => page.Selected!.Id == FakeXbox.Id && fake.Readers == 1);
+        Check(page.Drawing.Family == GamepadFamily.Xbox && page.Drawing.Lit.Count == 0, "Xbox card: layout changes and the state resets");
+        fake.Push!(FakeControllers.State(rx: 0.5, buttons: ["West", "R3", "DPadLeft", "R1", "Guide"]));
+        await Until(() => page.Drawing.Lit.Contains("West"));
+        Check(page.Drawing.Lit.IsSupersetOf(["R3", "DPadLeft", "R1", "Guide", "RightStick"]), "Xbox lit parts");
+        await Task.Delay(120); Capture(host, "controllers-test-xbox.png");
+        // Keyboard: arrows move between cards (one Tab stop) and between pills.
+        Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)).Focus(); Key(host, Avalonia.Input.Key.Down); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)));
+        Key(host, Avalonia.Input.Key.Up); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)));
+        Find<Button>(host, "CtrlPill_test").Focus(); Key(host, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlPill_rumble"));
+        Check(ReferenceEquals(Find<Button>(host, "CtrlPill_test").Background, Ilmenyx.Desktop.Palette.Fg) && Find<Button>(host, "CtrlPill_test").CornerRadius.TopLeft >= 100, "active pill is white and round");
+        // Vibration view: one short rumble, only on click.
+        Click(host, "CtrlPill_rumble"); await Task.Delay(100);
+        Check(page.Mode == ControllersPage.PageMode.Rumble && !Find<Panel>(host, "CtrlDrawing").IsEffectivelyVisible && fake.Rumbles == 0, "no rumble before the click");
+        Click(host, "BtnRumble"); await Until(() => fake.Rumbles == 1 && Find<TextBlock>(host, "CtrlRumbleStatus").Text == "Pronto.");
+        Check(fake.LastRumble!.Value.Ms <= 500, "rumble must be short");
+        Click(host, "CtrlPill_test");
+        await Task.Delay(100); Capture(host, "controllers-rumble.png");
+        // Light: writable -> color chips; a click sets it and the swatch follows.
+        await Until(() => host.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "BtnLight_255_0_0")); Click(host, "BtnLight_255_0_0"); await Until(() => fake.LightSets.Count == 1 && Find<TextBlock>(host, "CtrlLightText").Text == "RGB 255, 0, 0");
+        fake.Light = new(10, 20, 30, false);
+        // Calibration: held off-center with no buttons -> drift after a couple of seconds; back to center -> no drift.
+        Click(host, "CtrlPill_calibrate"); await Task.Delay(60);
+        fake.Push!(FakeControllers.State(lx: 0.5, ly: 0.4));
+        await Until(() => Find<TextBlock>(host, "CtrlDrift_L").Text!.StartsWith("Possível deriva", StringComparison.Ordinal));
+        await Until(() => Find<TextBlock>(host, "CtrlDrift_L").Text!.StartsWith("Deriva: o analógico não volta ao centro", StringComparison.Ordinal));
+        Check(Find<TextBlock>(host, "CtrlDrift_R").Text == "Sem deriva", "the right stick has no drift");
+        fake.Push!(FakeControllers.State(lx: 0.5, ly: 0.4, buttons: "South"));
+        await Until(() => Find<TextBlock>(host, "CtrlDrift_L").Text == "Sem deriva"); // a pressed button restarts the count
+        fake.Push!(FakeControllers.State());
+        // Circle sweep: circularity and the trail.
+        for (int i = 0; i < 90; i++) { fake.Push!(FakeControllers.State(lx: Math.Cos(i * 4 * Math.PI / 180) * 0.95, ly: Math.Sin(i * 4 * Math.PI / 180) * 0.95)); await Task.Delay(20); }
+        await Until(() => Find<TextBlock>(host, "CtrlCirc_L").Text!.StartsWith("Circularidade: ", StringComparison.Ordinal) && Find<TextBlock>(host, "CtrlCirc_L").Text!.EndsWith('%'));
+        Find<Slider>(host, "CtrlDeadzone").Value = 0.25; await Until(() => Find<TextBlock>(host, "CtrlDeadzoneText").Text == "Zona morta: 25%");
+        Check(Math.Abs(page.DeadzoneValue - 0.25) < 1e-9, "dead zone is kept in the page state");
+        await Task.Delay(150); Capture(host, "controllers-calibrate.png");
+        Click(host, "BtnCalibReset"); await Until(() => Find<TextBlock>(host, "CtrlCirc_L").Text == "Circularidade: gire o analógico");
+        // Light read-only note appears on the next refresh (poll every ~2 s).
+        Click(host, "CtrlPill_test");
+        await Until(() => host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlLightReadOnly"));
+        // Hidden page stops reading; shown again resumes.
+        page.IsVisible = false; await Until(() => !page.IsReading && fake.Readers == 0);
+        page.IsVisible = true; await Until(() => page.IsReading && fake.Readers == 1);
+        // Hot-plug: unplug everything -> friendly empty state; plug one back -> cards return.
+        fake.Pads.Clear();
+        await Until(() => Find<Border>(host, "CtrlEmpty").IsVisible && !Find<Grid>(host, "CtrlBody").IsVisible && fake.Readers == 0);
+        Check(Find<TextBlock>(host, "CtrlEmptyHint").Text!.Contains("USB ou Bluetooth"), "empty-state hint");
+        await Task.Delay(100); Capture(host, "controllers-empty.png");
+        fake.Pads.Add(FakeXbox);
+        await Until(() => !Find<Border>(host, "CtrlEmpty").IsVisible && fake.Readers == 1 && page.Selected?.Id == FakeXbox.Id);
+        // Permission error: the reason is shown, no sudo.
+        fake.ReadFailure = new UnauthorizedAccessException("Access to the path '/dev/input/event-fake2' is denied.");
+        fake.Pads.Clear(); fake.Pads.Add(FakeDualSense);
+        await Until(() => Find<Border>(host, "CtrlErrorBox").IsVisible);
+        Check(Find<TextBlock>(host, "CtrlError").Text!.Contains("is denied") && Find<TextBlock>(host, "CtrlError").Text!.Contains("sudo") && Find<TextBlock>(host, "CtrlError").Text!.Contains("/dev/input/event-fake1"), "permission error text: " + Find<TextBlock>(host, "CtrlError").Text);
+        await Task.Delay(100); Capture(host, "controllers-error.png");
+        fake.ReadFailure = null; Click(host, "CtrlPill_test");
+        await Until(() => !Find<Border>(host, "CtrlErrorBox").IsVisible || fake.Readers == 1); await Until(() => fake.Readers == 1);
+        fake.Push!(FakeControllers.State(buttons: "North")); await Until(() => !Find<Border>(host, "CtrlErrorBox").IsVisible && page.Drawing.Lit.Contains("North"));
+        // Minimum window and enlarged text: every control reachable, nothing wider than the window.
+        host.Width = 900; host.Height = 560; await Task.Delay(500);
+        foreach (var mode in new[] { "test", "rumble", "calibrate" })
+        {
+            Click(host, "CtrlPill_" + mode); await Task.Delay(150);
+            foreach (double factor in new[] { 1.0, 1.5, 2.0 })
+            {
+                var fonts = factor == 1.0 ? [] : ScaleText(host, factor); await Task.Delay(300);
+                await Reachable(host, Find<Button>(host, "CtrlPill_" + mode)); await Reachable(host, Find<Button>(host, "BtnRumble"));
+                await Reachable(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(page.Selected!.Id)));
+                if (mode == "calibrate") { await Reachable(host, Find<Slider>(host, "CtrlDeadzone")); await Reachable(host, Find<TextBlock>(host, "CtrlDrift_L")); }
+                foreach (var t in host.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Bounds.Width > 0))
+                    Check((t.TranslatePoint(default, host) ?? default).X + t.Bounds.Width <= host.Bounds.Width + 1, $"text wider than the window at {factor * 100:0}%: {t.Text}");
+                Capture(host, $"controllers-{mode}-900x560-text{factor * 100:0}.png");
+                foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
+            }
+        }
+        host.Close();
+        Check(fake.Readers == 0, "closing the page must stop the reader");
+        Console.WriteLine("PASS controllers page: cards by family, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
+    }
+
     private static async Task CanRunAsync(ShellWindow shell)
     {
         // "Meu PC roda isso?" with fake services: no network, no real hardware. Elden Ring → AppID 1245620 with an English requirements block.
@@ -2105,6 +2234,7 @@ public sealed class UiSmokeApp : Application
     {
         var output = Program.OutputDirectory;
         if (Environment.GetEnvironmentVariable("ILMENYX_SMOKE_ONLY") == "games" && OperatingSystem.IsLinux()) { await GamesWindowAsync(desktop); desktop.Shutdown(0); return; } // quick loop on the games window alone
+        if (Environment.GetEnvironmentVariable("ILMENYX_SMOKE_ONLY") == "controllers" && OperatingSystem.IsLinux()) { await ControllersAsync(desktop); desktop.Shutdown(0); return; }
         if (Environment.GetEnvironmentVariable("ILMENYX_CONTRAST_AUDIT") == "1") { await ContrastAuditAsync(); desktop.Shutdown(0); return; }
         if (Environment.GetEnvironmentVariable("ILMENYX_PERF_AUDIT") == "1") { await PerfAuditAsync(); desktop.Shutdown(0); return; }
         if (Environment.GetEnvironmentVariable("ILMENYX_SMOKE_ONLY") == "gamesqa" && OperatingSystem.IsLinux()) // quick loop for the Games QA scenario alone

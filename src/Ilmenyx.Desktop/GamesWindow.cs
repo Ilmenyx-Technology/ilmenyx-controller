@@ -23,9 +23,9 @@ public sealed class GamesWindow : Window
     private static readonly (string Key, Func<string> Label)[] Tabs =
     [
         ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("compat", () => L.T("Compatibilidade")),
-        ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")),
+        ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")), ("controllers", () => L.T("Controles")),
     ];
-    private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun;
+    private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun; private readonly Func<CancellationToken, ControllersPage>? controllers;
     private readonly Dictionary<string, Button> nav = new();
     private readonly Dictionary<string, Control> pages = new();
     private readonly Panel host = new() { Name = "GamesHost" };
@@ -38,9 +38,9 @@ public sealed class GamesWindow : Window
     /// <param name="pageFactory">Builds the library page (default: the real one). Settable for UI fixtures, which never touch the real library or launch games.</param>
     /// <param name="achievements">Builds the Conquistas page (default: the real one). Settable for UI fixtures, which never read the real library or ask Steam.</param>
     /// <param name="canRun">Builds the Meu PC roda isso? page (default: the real one). Settable for UI fixtures, which never touch the network or the real hardware.</param>
-    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null)
+    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null, Func<CancellationToken, ControllersPage>? controllers = null)
     {
-        this.achievements = achievements; this.canRun = canRun;
+        this.achievements = achievements; this.canRun = canRun; this.controllers = controllers;
         if (IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ThemeLight) Palette.Apply(true);
         Icon = AppIcon.Window; Title = L.T("Jogos — Ilmenyx Controller"); Width = 1180; Height = 780; MinWidth = 900; MinHeight = 560; Background = Palette.Bg;
         Page = pageFactory is null ? LauncherPage.Create(() => this, lifetime.Token, LauncherLayout.Showcase) : pageFactory(() => this, lifetime.Token);
@@ -118,7 +118,7 @@ public sealed class GamesWindow : Window
     }
 
     /// <summary>Active pill: white (Fg) fill with OnFg text, like the console's focused tab; the others muted, with the hover tint. The template's own hover colours are pinned too.</summary>
-    private static void PaintTab(Button b, bool on)
+    internal static void PaintTab(Button b, bool on)
     {
         IBrush bg = on ? Palette.Fg : Brushes.Transparent, fg = on ? Palette.OnFg : Palette.Muted, hoverBg = on ? Palette.Fg : Palette.Hover, hoverFg = on ? Palette.OnFg : Palette.Fg;
         b.Background = bg; b.Foreground = fg;
@@ -136,6 +136,7 @@ public sealed class GamesWindow : Window
             case "compat": return Scroll("CompatScroll", new CompatPage(GamePages.CompatServicesNow(), () => this, lifetime.Token));
             case "gamecheck":
                 return Scroll("GameCheckScroll", new GameCheckPage(OperatingSystem.IsLinux() ? new GameCheckServices(new GameLaunchProbe().CollectAsync, GameUserFixRunner.RunAsync) /* its links go to Otimiza/Driver NVIDIA, full-app pages: null hides them instead of dead buttons */ : throw new PlatformNotSupportedException(), () => this, lifetime.Token));
+            case "controllers": return Scroll("ControllersScroll", controllers?.Invoke(lifetime.Token) ?? new ControllersPage(ControllersServices.Real(), lifetime.Token));
             default:
                 // CPU model and RAM come straight from /proc (no usage monitor in this window); the GPU/disk facts use the same collectors as the shell.
                 return Scroll("CanRunScroll", canRun?.Invoke(lifetime.Token) ?? new CanRunPage(CanRunServices.Real(() => GamePages.LocalPcNow(LinuxMemoryInfo.CpuModel(), LinuxMemoryInfo.TotalBytes()), GamePages.SteamLibraryNow, GamePages.SteamArtNow), lifetime.Token));

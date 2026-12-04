@@ -100,14 +100,26 @@ public sealed class GamepadTests
     }
 
     [Fact]
-    public void Ds4LayoutRightStickIsZRzAndTriggersAreRxRy()
+    public void GenericPadWithoutRxRyUsesZRzAsRightStick()
     {
-        var r = Enumerable.Range(0, 6).ToDictionary(c => c, _ => new AbsRange(128, 0, 255, 0));
-        var acc = new GamepadAccumulator(r, GamepadAccumulator.IsDs4(0x054c, 0x09cc));
-        acc.Apply(Abs(3, 255)); acc.Apply(Abs(4, 0)); acc.Apply(Abs(2, 0)); acc.Apply(Abs(5, 255));
+        var r = new Dictionary<int, AbsRange> { [0] = new(128, 0, 255, 0), [1] = new(128, 0, 255, 0), [2] = new(128, 0, 255, 0), [5] = new(128, 0, 255, 0) };
+        var acc = new GamepadAccumulator(r);
+        acc.Apply(Abs(2, 0)); acc.Apply(Abs(5, 255));
         var s = acc.Snapshot();
-        Assert.Equal(1, s.LeftTrigger); Assert.Equal(0, s.RightTrigger); Assert.Equal(-1, s.RightX!.Value, 2); Assert.Equal(1, s.RightY!.Value, 2);
-        Assert.False(GamepadAccumulator.IsDs4(0x054c, 0x0ce6));
+        Assert.Equal(-1, s.RightX!.Value, 2); Assert.Equal(1, s.RightY!.Value, 2); Assert.Null(s.LeftTrigger); Assert.Null(s.RightTrigger);
+    }
+
+    [Fact]
+    public void InitialKeyBitmapAndAbsValuesShowImmediately()
+    {
+        var r = new Dictionary<int, AbsRange> { [0] = new(32767, -32768, 32767, 0), [1] = new(0, -32768, 32767, 0) };
+        var acc = new GamepadAccumulator(r);
+        var bm = new byte[96]; bm[0x130 / 8] |= 1 << (0x130 % 8); bm[0x13b / 8] |= 1 << (0x13b % 8);
+        acc.ApplyKeyBitmap(bm);
+        var s = acc.Snapshot();
+        Assert.Contains("South", s.Buttons); Assert.Contains("Start", s.Buttons); Assert.DoesNotContain("East", s.Buttons);
+        Assert.Equal(1, s.LeftX!.Value, 3);
+        acc.ApplyKeyBitmap(new byte[96]); Assert.False(acc.Snapshot().AnyButton);
     }
 
     [Fact]
