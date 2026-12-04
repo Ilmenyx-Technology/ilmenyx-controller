@@ -30,14 +30,20 @@ public static class DesktopNotification
     }
 
     /// <summary>Plays the freedesktop "complete" sound with pw-play or paplay (the notification sound hint is ignored by Plasma); silent when no file or player exists.</summary>
-    public static async Task PlaySoundAsync(CancellationToken ct = default)
+    public static Task PlaySoundAsync(CancellationToken ct = default)
     {
         // shortcut: an HDMI sink that was idle may swallow the first ~1 s of the sound (no pre-roll), add a silent lead-in if users report it.
         // shortcut: the /run/host path (Flatpak sees the host /usr there) is untested, check it in a Flatpak build.
         var file = new[] { "/usr/share/sounds/freedesktop/stereo/complete.oga", "/run/host/usr/share/sounds/freedesktop/stereo/complete.oga" }.FirstOrDefault(File.Exists);
-        var player = new[] { "pw-play", "paplay" }.FirstOrDefault(p => BoundedProcess.Find(p) is not null);
-        if (file is null || player is null) return;
-        try { await BoundedProcess.RunAsync(player, [file], TimeSpan.FromSeconds(5), 1024, ct); }
+        return file is null ? Task.CompletedTask : PlayFileAsync(file, ct);
+    }
+
+    /// <summary>Plays a sound file with the first player found (pw-play, paplay, canberra-gtk-play); silently nothing when none is installed.</summary>
+    public static async Task PlayFileAsync(string file, CancellationToken ct = default)
+    {
+        var player = new[] { "pw-play", "paplay", "canberra-gtk-play" }.FirstOrDefault(p => BoundedProcess.Find(p) is not null);
+        if (player is null) return;
+        try { await BoundedProcess.RunAsync(player, player == "canberra-gtk-play" ? ["-f", file] : [file], TimeSpan.FromSeconds(5), 1024, ct); }
         catch (Exception e) when (e is IOException or FileNotFoundException or Win32Exception or TimeoutException or OperationCanceledException) { }
     }
 

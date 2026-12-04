@@ -267,6 +267,10 @@ public sealed class IlmenyxSettings
     public bool MinimizeToTray { get; set; }
     /// <summary>System notification when the CPU stays above <see cref="TempAlertC"/> (see <see cref="TemperatureAlert"/>). Off by default.</summary>
     public bool TempAlerts { get; set; }
+    /// <summary>Notice when a connected controller's battery drops to 15% and 5% (see <see cref="BatteryAlertTracker"/>). On by default.</summary>
+    public bool ControllerBatteryAlerts { get; set; } = true;
+    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"; see <see cref="HotkeyModes"/>). Off by default.</summary>
+    public string ControllerHotkey { get; set; } = "off";
     public int TempAlertC { get; set; } = TemperatureAlert.DefaultLimit;
     /// <summary>Check GitHub for a newer version once a day: null = not asked yet, then the user's answer. See <see cref="ReleaseCheck"/>.</summary>
     public bool? UpdateCheck { get; set; }

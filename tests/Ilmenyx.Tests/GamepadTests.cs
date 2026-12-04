@@ -37,12 +37,12 @@ public sealed class GamepadTests
     private static string Proc =>
         Block(3, "054c", "0ce6", "DualSense Wireless Controller", "usb-0000:00:14.0-2/input3", "", "event20 js0", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
         Block(3, "054c", "0ce6", "DualSense Wireless Controller Motion Sensors", "usb-0000:00:14.0-2/input3", "", "event21", [], [0, 1, 2, 3, 4, 5]) +
-        Block(3, "054c", "0ce6", "DualSense Wireless Controller Touchpad", "usb-0000:00:14.0-2/input3", "", "event22 mouse4", [0x110, 0x14a], [0, 1, 0x2f]) +
+        Block(3, "054c", "0ce6", "DualSense Wireless Controller Touchpad", "usb-0000:00:14.0-2/input3", "", "event22 mouse4", [0x110, 0x14a], [0, 1, 0x2f, 0x35, 0x36, 0x39]) +
         Block(3, "045e", "0b12", "Microsoft Xbox Controller", "usb-0000:00:14.0-3/input0", "", "event23 js1", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
         Block(3, "054c", "05c4", "Sony Interactive Entertainment Wireless Controller", "usb-0000:00:14.0-4/input0", "", "event24 js2", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
         Block(5, "054c", "09cc", "Wireless Controller", "e8:47:3a:11:22:33", "e8:47:3a:11:22:33", "event25 js3", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
         Block(5, "054c", "09cc", "Wireless Controller Motion Sensors", "e8:47:3a:11:22:33", "e8:47:3a:11:22:33", "event26", [], [0, 1, 2, 3, 4, 5]) +
-        Block(5, "054c", "09cc", "Wireless Controller Touchpad", "e8:47:3a:11:22:33", "e8:47:3a:11:22:33", "event27 mouse5", [0x110, 0x14a], [0, 1, 0x2f]) +
+        Block(5, "054c", "09cc", "Wireless Controller Touchpad", "e8:47:3a:11:22:33", "e8:47:3a:11:22:33", "event27 mouse5", [0x110, 0x14a], [0, 1, 0x2f, 0x35, 0x36, 0x39]) +
         Block(3, "045e", "028e", "Microsoft X-Box 360 pad", "usb-0000:00:14.0-5/input0", "", "event28 js4", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
         Block(17, "0001", "0001", "AT Translated Set 2 keyboard", "isa0060/serio0/input0", "", "sysrq kbd leds event3", [1, 30, 48], []);
 
@@ -60,6 +60,15 @@ public sealed class GamepadTests
         Assert.Equal(GamepadBus.Bluetooth, ds4bt.Bus); Assert.Equal("054c:09cc:e8:47:3a:11:22:33", ds4bt.Id);
         Assert.Equal(GamepadFamily.Xbox, pads[4].Family); Assert.Equal(0x028e, pads[4].Pid);
         Assert.Equal(pads.Count, pads.Select(p => p.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void LinksTouchpadAndMotionSiblingsToTheirPad()
+    {
+        var pads = LinuxGamepads.Enumerate(Fs());
+        Assert.Equal("/dev/input/event22", pads[0].TouchpadPath); Assert.Equal("/dev/input/event21", pads[0].MotionPath); // USB: same phys
+        Assert.Equal("/dev/input/event27", pads[3].TouchpadPath); Assert.Equal("/dev/input/event26", pads[3].MotionPath); // Bluetooth: same uniq
+        Assert.Null(pads[1].TouchpadPath); Assert.Null(pads[1].MotionPath); Assert.Null(pads[2].MotionPath);
     }
 
     [Fact]

@@ -41,10 +41,11 @@ public sealed class GamepadFs : IGamepadFs
 }
 
 /// <summary>Decoded 24-byte (64-bit) struct input_event: timeval 16, type u16, code u16, value s32.</summary>
-public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
+public readonly record struct InputEvent(ushort Type, ushort Code, int Value, long TimeUs = 0)
 {
     public const int Size = 24;
-    public static InputEvent Decode(ReadOnlySpan<byte> b) => new(BinaryPrimitives.ReadUInt16LittleEndian(b[16..]), BinaryPrimitives.ReadUInt16LittleEndian(b[18..]), BinaryPrimitives.ReadInt32LittleEndian(b[20..]));
+    public static InputEvent Decode(ReadOnlySpan<byte> b) => new(BinaryPrimitives.ReadUInt16LittleEndian(b[16..]), BinaryPrimitives.ReadUInt16LittleEndian(b[18..]), BinaryPrimitives.ReadInt32LittleEndian(b[20..]),
+        BinaryPrimitives.ReadInt64LittleEndian(b) * 1_000_000 + BinaryPrimitives.ReadInt64LittleEndian(b[8..]));
 }
 
 public readonly record struct AbsRange(int Value, int Min, int Max, int Flat);
@@ -62,7 +63,7 @@ public sealed class GamepadAccumulator
     private readonly bool _altRight;
     private readonly Dictionary<int, double> _axes = [];
     private readonly HashSet<string> _buttons = [];
-    private int? _hatX, _hatY;
+    private int? _hatX, _hatY; private long _time;
 
     private readonly bool _xpadFace;
 
@@ -92,6 +93,7 @@ public sealed class GamepadAccumulator
 
     public void Apply(InputEvent e)
     {
+        if (e.TimeUs > 0) _time = e.TimeUs;
         int code = _xpadFace && e.Code is 0x133 or 0x134 ? e.Code ^ 0x133 ^ 0x134 : e.Code;
         if (e.Type == EvKey && ButtonNames.TryGetValue(code, out var name)) { if (e.Value != 0) _buttons.Add(name); else _buttons.Remove(name); }
         else if (e.Type == EvAbs) SetAbs(e.Code, e.Value);
@@ -114,33 +116,45 @@ public sealed class GamepadAccumulator
         if (_hatX is -1) b.Add(GamepadButtons.DPadLeft); else if (_hatX is 1) b.Add(GamepadButtons.DPadRight);
         if (_hatY is -1) b.Add(GamepadButtons.DPadUp); else if (_hatY is 1) b.Add(GamepadButtons.DPadDown);
         // ABS codes: X0 Y1 Z2 RX3 RY4 RZ5
-        return _altRight
+        GamepadState s = _altRight
             ? new(Axis(0), Axis(1), Axis(2), Axis(5), null, null, _hatX, _hatY, b)
             : new(Axis(0), Axis(1), Axis(3), Axis(4), Axis(2), Axis(5), _hatX, _hatY, b);
+        return s with { TimeUs = _time };
     }
 }
 
 public static class LinuxGamepads
 {
     public const int MaxRumbleMs = 1000;
-    private const int KeyBtnSouth = 0x130, AbsX = 0;
+    private const int KeyBtnSouth = 0x130, AbsX = 0, AbsMtX = 0x35;
 
     // ---- discovery ----
     public static IReadOnlyList<GamepadInfo> Enumerate(IGamepadFs fs, string procDevices = "/proc/bus/input/devices", string udevDir = "/run/udev/data")
     {
         string? text = fs.ReadText(procDevices);
         if (text is null) return [];
-        var list = new List<GamepadInfo>();
+        var list = new List<GamepadInfo>(); var siblings = new List<Sibling>();
         foreach (var block in text.Replace("\r", "").Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
         {
-            var info = ParseBlock(block, fs, udevDir);
-            if (info is not null) list.Add(info);
+            var info = ParseBlock(block, fs, udevDir, out var sibling);
+            if (info is not null) list.Add(info); else if (sibling is not null) siblings.Add(sibling);
         }
-        return list;
+        return list.Select(g => Link(g, siblings)).ToList();
     }
 
-    private static GamepadInfo? ParseBlock(string block, IGamepadFs fs, string udevDir)
+    /// <summary>A touchpad or motion-sensors node that belongs to a pad (same vendor/product and the same uniq, or the same phys when there is no uniq).</summary>
+    private sealed record Sibling(bool Touchpad, int Vid, int Pid, string Uniq, string Phys, string Path);
+
+    private static GamepadInfo Link(GamepadInfo g, List<Sibling> siblings)
     {
+        // Id is vid:pid:uniq-or-phys, so the stable part tells which siblings match.
+        string? Find(bool touchpad) => siblings.FirstOrDefault(s => s.Touchpad == touchpad && s.Vid == g.Vid && s.Pid == g.Pid && g.Id.EndsWith(":" + (s.Uniq.Length > 0 ? s.Uniq : s.Phys), StringComparison.Ordinal))?.Path;
+        return g with { TouchpadPath = Find(true), MotionPath = Find(false) };
+    }
+
+    private static GamepadInfo? ParseBlock(string block, IGamepadFs fs, string udevDir, out Sibling? sibling)
+    {
+        sibling = null;
         string name = "", phys = "", uniq = "", handlers = ""; int bus = 0, vid = 0, pid = 0; string key = "", abs = "";
         foreach (var line in block.Split('\n'))
         {
@@ -158,8 +172,14 @@ public static class LinuxGamepads
         }
         string? ev = handlers.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(h => h.StartsWith("event", StringComparison.Ordinal));
         if (ev is null || !int.TryParse(ev.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return null;
-        // Gamepad = BTN_SOUTH + ABS_X. Excludes the DualSense/DS4 motion-sensor and touchpad siblings.
-        if (!HasBit(key, KeyBtnSouth) || !HasBit(abs, AbsX)) return null;
+        // Gamepad = BTN_SOUTH + ABS_X. The DualSense/DS4 motion-sensor and touchpad siblings are not pads, but are linked to theirs (see Link).
+        if (!HasBit(key, KeyBtnSouth) || !HasBit(abs, AbsX))
+        {
+            bool touch = name.EndsWith("Touchpad", StringComparison.Ordinal) && HasBit(abs, AbsMtX) && HasBit(abs, AbsMtX + 1);
+            bool motion = (name.EndsWith("Motion Sensors", StringComparison.Ordinal) || name.EndsWith("(IMU)", StringComparison.Ordinal)) && HasBit(abs, AbsX) && HasBit(abs, 3);
+            if (touch || motion) sibling = new(touch, vid, pid, uniq, phys, $"/dev/input/{ev}");
+            return null;
+        }
         // When udev data exists it must agree (ID_INPUT_JOYSTICK=1); absent data falls back to the bitmaps.
         string? udev = fs.ReadText($"{udevDir}/c13:{64 + n}");
         if (udev is not null && !udev.Split('\n').Contains("E:ID_INPUT_JOYSTICK=1")) return null;
@@ -262,6 +282,23 @@ public static class LinuxGamepads
         return ranges;
     }
 
+    /// <summary>poll + read loop over one evdev fd until cancelled or the device goes away (error/hangup/EOF). Read-only, no grab.</summary>
+    private static unsafe void Loop(int fd, Action<InputEvent> onEvent, CancellationToken ct)
+    {
+        var buf = new byte[InputEvent.Size * 64];
+        fixed (byte* bp = buf)
+            while (!ct.IsCancellationRequested)
+            {
+                var pfd = new PollFd { Fd = fd, Events = 1 };
+                int pr = poll(&pfd, 1, 200);
+                if (pr == 0) continue;
+                if (pr < 0 || (pfd.Revents & ~1) != 0) break; // error or hangup (unplugged)
+                nint n = read(fd, bp, (nuint)buf.Length);
+                if (n <= 0) break;
+                for (int o = 0; o + InputEvent.Size <= n; o += InputEvent.Size) onEvent(InputEvent.Decode(buf.AsSpan(o, InputEvent.Size)));
+            }
+    }
+
     /// <summary>Read-only loop: calls <paramref name="onState"/> on each SYN_REPORT until cancelled or the device goes away. No grab.</summary>
     public static Task RunAsync(GamepadInfo g, Action<GamepadState> onState, CancellationToken ct) => Task.Run(() =>
     {
@@ -270,25 +307,36 @@ public static class LinuxGamepads
         var acc = new GamepadAccumulator(ReadRanges(fd), g.Family == GamepadFamily.Xbox);
         var keys = new byte[96]; // EVIOCGKEY: KEY_MAX 0x2ff -> 96 bytes
         unsafe { fixed (byte* kp = keys) if (IoctlPtr(fd, IoctlCode(2, keys.Length, 0x18), kp) == 0) acc.ApplyKeyBitmap(keys); }
-        var buf = new byte[InputEvent.Size * 64];
-        unsafe
-        {
-            fixed (byte* bp = buf)
-                while (!ct.IsCancellationRequested)
-                {
-                    var pfd = new PollFd { Fd = fd, Events = 1 };
-                    int pr = poll(&pfd, 1, 200);
-                    if (pr == 0) continue;
-                    if (pr < 0 || (pfd.Revents & ~1) != 0) break; // error or hangup (unplugged)
-                    nint n = read(fd, bp, (nuint)buf.Length);
-                    if (n <= 0) break;
-                    for (int o = 0; o + InputEvent.Size <= n; o += InputEvent.Size)
-                    {
-                        var e = InputEvent.Decode(buf.AsSpan(o, InputEvent.Size));
-                        if (e.Type == GamepadAccumulator.EvSyn && e.Code == 0) onState(acc.Snapshot()); else acc.Apply(e);
-                    }
-                }
-        }
+        Loop(fd, e => { if (e.Type == GamepadAccumulator.EvSyn && e.Code == 0) { acc.Apply(e); onState(acc.Snapshot()); } else acc.Apply(e); }, ct);
+    }, ct);
+
+    private static unsafe Dictionary<int, int[]> ReadAbs(int fd, params int[] codes)
+    {
+        var d = new Dictionary<int, int[]>(); var info = new int[6]; // value, min, max, fuzz, flat, resolution
+        foreach (int code in codes) fixed (int* p = info) if (IoctlPtr(fd, IoctlCode(2, 24, 0x40 + code), (byte*)p) == 0) d[code] = (int[])info.Clone();
+        return d;
+    }
+
+    /// <summary>Read-only loop over the pad's touchpad node (<see cref="GamepadInfo.TouchpadPath"/>): <paramref name="onTouch"/> on each SYN_REPORT. No grab.</summary>
+    public static Task RunTouchpadAsync(string path, Action<TouchpadState> onTouch, CancellationToken ct) => Task.Run(() =>
+    {
+        using SafeFileHandle h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        int fd = (int)h.DangerousGetHandle();
+        var abs = ReadAbs(fd, TouchpadAccumulator.AbsMtX, TouchpadAccumulator.AbsMtY);
+        if (!abs.TryGetValue(TouchpadAccumulator.AbsMtX, out var x) || !abs.TryGetValue(TouchpadAccumulator.AbsMtY, out var y)) return;
+        var acc = new TouchpadAccumulator(x[1], x[2], y[1], y[2]);
+        Loop(fd, e => { acc.Apply(e); if (e.Type == GamepadAccumulator.EvSyn && e.Code == 0) onTouch(acc.Snapshot()); }, ct);
+    }, ct);
+
+    /// <summary>Read-only loop over the pad's motion sensors node (<see cref="GamepadInfo.MotionPath"/>): <paramref name="onSample"/> on each SYN_REPORT. No grab.</summary>
+    public static Task RunMotionAsync(string path, Action<MotionSample> onSample, CancellationToken ct) => Task.Run(() =>
+    {
+        using SafeFileHandle h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        int fd = (int)h.DangerousGetHandle();
+        var abs = ReadAbs(fd, 0, 1, 2, 3, 4, 5);
+        if (abs.Count < 6) return;
+        var acc = new MotionAccumulator(abs.ToDictionary(kv => kv.Key, kv => (double)kv.Value[5]));
+        Loop(fd, e => { acc.Apply(e); if (e.Type == GamepadAccumulator.EvSyn && e.Code == 0) onSample(acc.Snapshot()); }, ct);
     }, ct);
 
     /// <summary>
@@ -325,4 +373,51 @@ public static class LinuxGamepads
             finally { if (id >= 0) IoctlInt(fd, IoctlCode(1, 4, 0x81), id); }
         }
     }
+}
+
+/// <summary>Folds a touchpad node's events into <see cref="TouchpadState"/>: multi-touch slots (the first two), tracking id -1 = finger up, BTN_LEFT = click.</summary>
+public sealed class TouchpadAccumulator(int minX, int maxX, int minY, int maxY)
+{
+    public const int AbsMtSlot = 0x2f, AbsMtX = 0x35, AbsMtY = 0x36, AbsMtTracking = 0x39, BtnLeft = 0x110, MaxSlots = 2;
+    private readonly bool[] _down = new bool[MaxSlots]; private readonly int[] _x = new int[MaxSlots], _y = new int[MaxSlots];
+    private int _slot; private bool _click;
+
+    public void Apply(InputEvent e)
+    {
+        if (e.Type == GamepadAccumulator.EvKey && e.Code == BtnLeft) { _click = e.Value != 0; return; }
+        if (e.Type != GamepadAccumulator.EvAbs) return;
+        if (e.Code == AbsMtSlot) { _slot = e.Value; return; }
+        if ((uint)_slot >= MaxSlots) return;
+        switch (e.Code)
+        {
+            case AbsMtTracking: _down[_slot] = e.Value >= 0; break;
+            case AbsMtX: _x[_slot] = e.Value; break;
+            case AbsMtY: _y[_slot] = e.Value; break;
+        }
+    }
+
+    public TouchpadState Snapshot()
+    {
+        var t = new List<(double, double)>();
+        for (int i = 0; i < MaxSlots; i++) if (_down[i]) t.Add((Unit(_x[i], minX, maxX), Unit(_y[i], minY, maxY)));
+        return new(t, _click);
+    }
+
+    private static double Unit(int v, int min, int max) => max <= min ? 0.5 : Math.Clamp((v - min) / (double)(max - min), 0, 1);
+}
+
+/// <summary>Folds a motion-sensors node's events into <see cref="MotionSample"/>: ABS_X/Y/Z accelerometer, ABS_RX/RY/RZ gyroscope (raw / resolution = deg/s; without resolution the raw value).</summary>
+public sealed class MotionAccumulator(IReadOnlyDictionary<int, double> resolution)
+{
+    private readonly double[] _v = new double[6]; private long _time;
+
+    public void Apply(InputEvent e)
+    {
+        if (e.TimeUs > 0) _time = e.TimeUs;
+        if (e.Type == GamepadAccumulator.EvAbs && e.Code <= 5) _v[e.Code] = e.Value;
+    }
+
+    private double Scale(int code) => resolution.TryGetValue(code, out var r) && r > 0 ? _v[code] / r : _v[code];
+
+    public MotionSample Snapshot() => new(_time, Scale(0), Scale(1), Scale(2), Scale(3), Scale(4), Scale(5));
 }

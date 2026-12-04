@@ -8,6 +8,9 @@ public enum GamepadBus { Usb, Bluetooth, Other }
 /// <summary>Stable id (vid:pid:uniq-or-phys), not the eventN number, which changes between plugs.</summary>
 public sealed record GamepadInfo(string Id, string Name, int Vid, int Pid, GamepadBus Bus, GamepadFamily Family, string EventPath)
 {
+    /// <summary>evdev nodes of the same physical pad: the touchpad (DualShock 4, DualSense) and the motion sensors (also the Pro Controller IMU). Null when it has none.</summary>
+    public string? TouchpadPath { get; init; }
+    public string? MotionPath { get; init; }
     public static GamepadFamily FamilyFor(int vid) => vid switch { 0x045e => GamepadFamily.Xbox, 0x054c => GamepadFamily.PlayStation, 0x057e => GamepadFamily.Nintendo, _ => GamepadFamily.Generic };
 }
 
@@ -37,6 +40,8 @@ public static class GamepadButtons
 /// <summary>Immutable snapshot. Axes are null when the device lacks them. Sticks: -1..1, positive = right/down (evdev convention); triggers 0..1.</summary>
 public sealed record GamepadState(double? LeftX, double? LeftY, double? RightX, double? RightY, double? LeftTrigger, double? RightTrigger, int? DPadX, int? DPadY, IReadOnlySet<string> Buttons)
 {
+    /// <summary>Kernel timestamp (microseconds) of the report this snapshot came from; 0 when unknown. Used for the report rate.</summary>
+    public long TimeUs { get; init; }
     public static GamepadState Empty { get; } = new(null, null, null, null, null, null, null, null, new HashSet<string>());
     public bool AnyButton => Buttons.Count > 0;
 }
