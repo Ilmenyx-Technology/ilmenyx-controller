@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
+// Live drawing of the Controles page: model silhouettes (ControllerArt.*) or the generic vector pad. Method: docs/controles.md.
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Media;
+using Ilmenyx.Core;
+using Path = Avalonia.Controls.Shapes.Path;
+
+namespace Ilmenyx.Desktop;
+
+/// <summary>Pad drawing. Parts light up from <see cref="GamepadState"/> through <see cref="GamepadView.Lit"/> (the single source); the model only changes the shapes.</summary>
+public sealed class ControllerDrawing : Canvas
+{
+    private const double W = 360, H = 240, StickR = 26, KnobR = 12;
+    private readonly Dictionary<string, Action<bool>> paint = [];
+    private readonly List<Action<GamepadState>> live = [];
+    private Ellipse? leftKnob, rightKnob; private Rectangle? l2Fill, r2Fill;
+    private readonly List<Path> leftCap = [], rightCap = [], lightbars = [];
+    private Point leftC, rightC;
+    private double travel;
+    private GamepadFamily family;
+    private ArtModel model;
+    private Color? light;
+
+    public IReadOnlySet<string> Lit { get; private set; } = new HashSet<string>();
+    public (double X, double Y) Left { get; private set; }
+    public (double X, double Y) Right { get; private set; }
+    public GamepadFamily Family => family;
+    public ArtModel Model => model;
+    public Color? LightColor => light;
+
+    public ControllerDrawing(GamepadFamily f) { Name = "CtrlDrawing"; Build(f, ArtModel.Generic); }
+
+    public void SetFamily(GamepadFamily f) { if (f != family || model != ArtModel.Generic) Build(f, ArtModel.Generic); }
+
+    /// <summary>Picks the silhouette for this pad (vid/pid/family).</summary>
+    public void SetPad(GamepadInfo g) { var m = GamepadView.ArtFor(g); if (g.Family != family || m != model) Build(g.Family, m); }
+
+    /// <summary>Real light colour of the pad (null or black: unknown/off) on the lightbar of the DualShock 4 and DualSense silhouettes.</summary>
+    public void SetLight(Color? c)
+    {
+        light = c;
+        IBrush b = c is { } k && (k.R | k.G | k.B) != 0 ? new SolidColorBrush(k) : Palette.Hover;
+        foreach (var p in lightbars) p.Fill = b;
+    }
+
+    private T Add<T>(T c, double x, double y) where T : Control { SetLeft(c, x); SetTop(c, y); Children.Add(c); return c; }
+
+    private void OnPart(string name, Action<bool> a) => paint[name] = paint.TryGetValue(name, out var o) ? o + a : a;
+
+    private void Part<T>(string name, T s, double x, double y, Action<T, bool>? extra = null) where T : Shape
+    {
+        s.StrokeThickness = 1.5; s.Stroke = Palette.Line; s.Fill = Palette.Hover; Add(s, x, y);
+        OnPart(name, on => { s.Fill = on ? Palette.Fg : Palette.Hover; extra?.Invoke(s, on); });
+    }
+
+    private static Path Glyph(string data) => new() { Data = Geometry.Parse(data), Stroke = Palette.Muted, StrokeThickness = 2, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false };
+    private static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private void Reset(GamepadFamily f, ArtModel m)
+    {
+        family = f; model = m; Children.Clear(); paint.Clear(); live.Clear(); leftCap.Clear(); rightCap.Clear(); lightbars.Clear();
+        leftKnob = rightKnob = null; l2Fill = r2Fill = null;
+    }
+
+    private void Build(GamepadFamily f, ArtModel m)
+    {
+        Reset(f, m);
+        if (ControllerArt.For(m) is { } art) BuildArt(art); else BuildGeneric(f);
+        SetLight(light);
+        Apply(GamepadState.Empty);
+    }
+
+    // ---- silhouettes ----------------------------------------------------------------------------------------------------------------------------
+
+    private void BuildArt(ArtSpec art)
+    {
+        Width = art.Width; Height = art.Height; travel = art.Travel;
+        foreach (var s in art.Shapes)
+        {
+            var m = s.Matrix is { Length: 6 } a ? new Matrix(a[0], a[1], a[2], a[3], a[4] - art.X0, a[5] - art.Y0) : Matrix.CreateTranslation(-art.X0, -art.Y0);
+            var geo = Geometry.Parse(s.Data); geo.Transform = new MatrixTransform(m);
+            var p = new Path { Data = geo, StrokeThickness = art.Stroke, StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false };
+            Children.Add(p);
+            switch (s.Kind)
+            {
+                case ArtKind.Body: p.Fill = Palette.Panel; p.Stroke = Palette.Line; break;
+                case ArtKind.Plate: p.Fill = Palette.Card; p.Stroke = Palette.Line; break;
+                case ArtKind.Detail: p.Stroke = Palette.Line; p.StrokeThickness = art.Stroke * 0.8; break;
+                case ArtKind.Part: p.Stroke = Palette.Line; p.Fill = Palette.Hover; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Hover); break;
+                case ArtKind.Well: p.Stroke = Palette.Line; p.Fill = Palette.Bg; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Bg); break;
+                case ArtKind.Glyphline: p.Stroke = Palette.Muted; p.StrokeThickness = art.Stroke * 0.8; OnPart(s.Part, on => p.Stroke = on ? Palette.OnFg : Palette.Muted); break;
+                case ArtKind.Glyphfill: p.Fill = Palette.Muted; p.StrokeThickness = 0; OnPart(s.Part, on => p.Fill = on ? Palette.OnFg : Palette.Muted); break;
+                case ArtKind.Cap:
+                    p.Fill = Palette.Muted; p.Stroke = Palette.Line; (s.Part == "LeftStick" ? leftCap : rightCap).Add(p);
+                    OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Muted); break;
+                case ArtKind.Capdetail: p.Stroke = Palette.Faint; p.StrokeThickness = art.Stroke * 0.7; (s.Part == "LeftStick" ? leftCap : rightCap).Add(p); break;
+                case ArtKind.Lightbar: p.Fill = Palette.Hover; p.StrokeThickness = 0; lightbars.Add(p); break;
+                case ArtKind.Trigger:
+                    p.Stroke = Palette.Line; p.Fill = Palette.Hover; bool left = s.Part == GamepadButtons.L2;
+                    live.Add(st => p.Fill = TriggerBrush(GamepadView.Trigger(st, left)));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Fill that rises from the bottom of the shape with the analog value (two hard gradient stops).</summary>
+    private static IBrush TriggerBrush(double v)
+    {
+        if (v <= 0.01) return Palette.Hover;
+        if (v >= 0.99) return Palette.Fg;
+        return new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops =
+        {
+            new GradientStop(((ISolidColorBrush)Palette.Hover).Color, 0), new GradientStop(((ISolidColorBrush)Palette.Hover).Color, 1 - v),
+            new GradientStop(((ISolidColorBrush)Palette.Fg).Color, 1 - v), new GradientStop(((ISolidColorBrush)Palette.Fg).Color, 1),
+        } };
+    }
+
+    // ---- generic vector pad (Nintendo and unknown models) -----------------------------------------------------------------------------------------
+
+    private void BuildGeneric(GamepadFamily f)
+    {
+        Width = W; Height = H; travel = 0;
+        Add(new Path { Data = Geometry.Parse("M80,40 C45,40 22,95 12,160 C6,205 28,224 54,216 C80,208 90,172 118,163 L242,163 C270,172 280,208 306,216 C332,224 354,205 348,160 C338,95 315,40 280,40 Z"), Fill = Palette.Panel, Stroke = Palette.Line, StrokeThickness = 2 }, 0, 0);
+        // Triggers (L2/R2): outline plus a fill that grows with the analog value; bumpers (L1/R1) in front of the body edge.
+        foreach (bool left in new[] { true, false })
+        {
+            double x = left ? 66 : 240;
+            Add(new Rectangle { Width = 54, Height = 24, RadiusX = 6, RadiusY = 6, Fill = Palette.Hover, Stroke = Palette.Line, StrokeThickness = 1.5 }, x, 2);
+            var fill = Add(new Rectangle { Width = 54, Height = 0, RadiusX = 6, RadiusY = 6, Fill = Palette.Fg }, x, 26);
+            if (left) l2Fill = fill; else r2Fill = fill;
+            Part(left ? "L1" : "R1", new Rectangle { Width = 66, Height = 13, RadiusX = 6, RadiusY = 6 }, left ? 60 : 234, 31);
+        }
+        bool xbox = f != GamepadFamily.PlayStation;
+        Point ls = xbox ? new(96, 100) : new(140, 158), rs = new(222, 158), dp = xbox ? new(138, 158) : new(96, 100), face = new(266, 100);
+        leftC = ls; rightC = rs;
+        // Center buttons.
+        Part(GamepadButtons.Select, new Ellipse { Width = 16, Height = 10 }, 150, 80);
+        Part(GamepadButtons.Start, new Ellipse { Width = 16, Height = 10 }, 194, 80);
+        Part(GamepadButtons.Guide, new Ellipse { Width = 20, Height = 20 }, 170, 52);
+        // D-pad.
+        Add(new Rectangle { Width = 16, Height = 16, Fill = Palette.Hover }, dp.X - 8, dp.Y - 8);
+        Part(GamepadButtons.DPadUp, new Rectangle { Width = 16, Height = 20, RadiusX = 3, RadiusY = 3 }, dp.X - 8, dp.Y - 26);
+        Part(GamepadButtons.DPadDown, new Rectangle { Width = 16, Height = 20, RadiusX = 3, RadiusY = 3 }, dp.X - 8, dp.Y + 6);
+        Part(GamepadButtons.DPadLeft, new Rectangle { Width = 20, Height = 16, RadiusX = 3, RadiusY = 3 }, dp.X - 26, dp.Y - 8);
+        Part(GamepadButtons.DPadRight, new Rectangle { Width = 20, Height = 16, RadiusX = 3, RadiusY = 3 }, dp.X + 6, dp.Y - 8);
+        // Face buttons: letters (Nintendo, generic), drawn shapes (PlayStation) or plain buttons (Xbox: no letters, by the maintainer's choice).
+        foreach (var (name, dx, dy) in new[] { (GamepadButtons.South, 0, 24), (GamepadButtons.East, 24, 0), (GamepadButtons.West, -24, 0), (GamepadButtons.North, 0, -24) })
+        {
+            double cx = face.X + dx, cy = face.Y + dy;
+            Part(name, new Ellipse { Width = 26, Height = 26 }, cx - 13, cy - 13);
+            if (f == GamepadFamily.PlayStation)
+            {
+                Shape g = name switch
+                {
+                    GamepadButtons.South => Glyph($"M{F(cx - 5)},{F(cy - 5)} L{F(cx + 5)},{F(cy + 5)} M{F(cx + 5)},{F(cy - 5)} L{F(cx - 5)},{F(cy + 5)}"),
+                    GamepadButtons.East => new Ellipse { Width = 12, Height = 12, Stroke = Palette.Muted, StrokeThickness = 2, IsHitTestVisible = false },
+                    GamepadButtons.West => new Rectangle { Width = 11, Height = 11, Stroke = Palette.Muted, StrokeThickness = 2, IsHitTestVisible = false },
+                    _ => Glyph($"M{F(cx)},{F(cy - 6)} L{F(cx + 6)},{F(cy + 4)} L{F(cx - 6)},{F(cy + 4)} Z"),
+                };
+                if (g is Ellipse or Rectangle) { SetLeft(g, cx - g.Width / 2); SetTop(g, cy - g.Height / 2); }
+                Children.Add(g); OnPart(name, on => g.Stroke = on ? Palette.OnFg : Palette.Muted);
+            }
+            else if (f != GamepadFamily.Xbox)
+            {
+                var t = new TextBlock { Text = GamepadView.FaceLabel(f, name), Width = 26, TextAlignment = TextAlignment.Center, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, IsHitTestVisible = false };
+                Add(t, cx - 13, cy - 9); OnPart(name, on => t.Foreground = on ? Palette.OnFg : Palette.Muted);
+            }
+        }
+        // Sticks: base lit by L3/R3 (click), knob follows the axes and lights when off center.
+        foreach (bool left in new[] { true, false })
+        {
+            var c = left ? ls : rs;
+            Part(left ? GamepadButtons.L3 : GamepadButtons.R3, new Ellipse { Width = StickR * 2, Height = StickR * 2 }, c.X - StickR, c.Y - StickR);
+            var knob = Add(new Ellipse { Width = KnobR * 2, Height = KnobR * 2, Fill = Palette.Muted, Stroke = Palette.Line, StrokeThickness = 1.5 }, c.X - KnobR, c.Y - KnobR);
+            if (left) leftKnob = knob; else rightKnob = knob;
+            OnPart(left ? "LeftStick" : "RightStick", on => knob.Fill = on ? Palette.Fg : Palette.Muted);
+        }
+    }
+
+    // ---- state ---------------------------------------------------------------------------------------------------------------------------------
+
+    public void Apply(GamepadState s)
+    {
+        Lit = GamepadView.Lit(s);
+        foreach (var (name, p) in paint) p(Lit.Contains(name));
+        Left = Unit(s.LeftX, s.LeftY); Right = Unit(s.RightX, s.RightY);
+        Move(leftKnob, leftC, Left); Move(rightKnob, rightC, Right);
+        foreach (var (caps, v) in new[] { (leftCap, Left), (rightCap, Right) }) foreach (var p in caps) p.RenderTransform = new TranslateTransform(v.X * travel, v.Y * travel);
+        foreach (var a in live) a(s);
+        foreach (var (fill, left) in new[] { (l2Fill, true), (r2Fill, false) })
+        {
+            if (fill is null) continue;
+            double v = GamepadView.Trigger(s, left); fill.IsVisible = v > 0.01; fill.Height = 24 * v; SetTop(fill, 26 - 24 * v); // a zero-height rounded rect still draws slivers
+        }
+    }
+
+    private static (double X, double Y) Unit(double? x, double? y) => (Math.Clamp(x ?? 0, -1, 1), Math.Clamp(y ?? 0, -1, 1));
+
+    private static void Move(Ellipse? knob, Point c, (double X, double Y) v) { if (knob is null) return; SetLeft(knob, c.X - KnobR + v.X * (StickR - KnobR)); SetTop(knob, c.Y - KnobR + v.Y * (StickR - KnobR)); }
+}

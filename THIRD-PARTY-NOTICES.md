@@ -146,3 +146,19 @@ Inventário, hashes e avisos coletados não equivalem a liberação jurídica de
 
 - **Material Design Icons** (Pictogrammers, pacote `@mdi/js` 7.4.47): traçados SVG de cerca de 40 ícones copiados para
   `src/Ilmenyx.Desktop/Icons.cs`, sob a Apache License 2.0 (Pictogrammers Free License: ícones Apache-2.0, código MIT).
+
+## Desenhos dos controles (página Controles)
+
+Silhuetas vetoriais convertidas por `scripts/gen-controller-art.py` em dados de caminho C# (`src/Ilmenyx.Desktop/ControllerArt.*.cs`). **Modificadas**:
+convertidas de SVG, recoloridas com a paleta do app, sem logotipos, textos e brilhos, com as partes ligadas ao estado do controle (e, em alguns casos,
+formas acrescentadas: gatilhos, direcional do Xbox, barra de luz do DualShock 4, botão Guide do DualSense). Os SVG originais ficam em
+`src/Ilmenyx.Desktop/Assets/Controllers/source/` (não entram no executável). Os textos das licenças estão em `LICENSES/`.
+
+- **Xbox 360** (família Xbox): "Xbox360_gamepad.svg", Grumbel (Open Clip Art Library), Wikimedia Commons
+  (https://commons.wikimedia.org/wiki/File:Xbox360_gamepad.svg). Licença: **CC0 1.0** (domínio público; `LICENSES/CC0-1.0.txt`).
+- **DualShock 4**: "Dualshock 4 Layout", Tokyoship, Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout.svg).
+  Licença: **CC BY 3.0 Unported** (https://creativecommons.org/licenses/by/3.0/; `LICENSES/CC-BY-3.0.txt`). Créditos: "Tokyoship, Wikimedia Commons". Alterado, como descrito acima.
+- **DualSense**: "PS5 DualSense Controller" (2024), Robin Christopher Ladiges (https://rcl.blackpinguin.de/). Licença: **CC BY-NC-SA 4.0**
+  (https://creativecommons.org/licenses/by-nc-sa/4.0/; `LICENSES/CC-BY-NC-SA-4.0.txt`). Alterado, como descrito acima. Uso **não comercial** e
+  compartilhamento pela mesma licença **só para esta adaptação** (`ControllerArt.DualSense.cs`); o restante do Ilmenyx mantém a sua licença. Se o Ilmenyx
+  um dia permitir uso comercial desse arquivo, ele deve ser removido ou substituído.

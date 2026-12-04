@@ -37,8 +37,8 @@ Serviços injetáveis (`ControllersServices`: enumerar, ler, vibrar, bateria, lu
 
 - **Pílulas** Testar · Emular · Vibração · Calibrar (a ativa em branco, setas esquerda/direita; um só Tab; anel de foco redondo, dentro da pílula).
 - **Esquerda:** um cartão por controle (nome, USB/Bluetooth · família, bateria quando existe); o escolhido (ou com foco) ganha o anel branco. Setas cima/baixo.
-- **Centro (Testar):** desenho vetorial genérico, sem arte de marca. Xbox/Nintendo/genérico com letras (A B X Y; Nintendo na posição física), PlayStation com ✕ ○ □ △ desenhados como formas.
-  Botões, direcional, bumpers, Select/Start/Guide e L3/R3 acendem; gatilhos enchem pelo valor; o ponto do analógico acompanha o eixo. A lógica (`GamepadView.Lit`, `Trigger`, `FaceLabel`, `DriftText`, `TrailBuffer`) fica no Core e tem testes.
+- **Centro (Testar):** silhueta por modelo (`ControllerDrawing`, `ControllerArt`): Xbox (qualquer controle da família) usa a do Xbox 360, DualSense (`054c:0ce6`, `0df2`) a do DualSense, e os demais PlayStation (`05c4`, `09cc`, `0ba0` e outros) a do DualShock 4; Nintendo e controles genéricos ficam com o desenho vetorial genérico (letras A B X Y; Nintendo na posição física).
+  Os botões do Xbox são formas simples, **sem letras**; PlayStation usa ✕ ○ □ △ como formas do próprio desenho. Botões, direcional, bumpers, Select/Start/Guide e L3/R3 acendem; gatilhos enchem de baixo para cima pelo valor; a tampa do analógico acompanha o eixo dentro do encaixe. No DualShock 4 e no DualSense a barra de luz mostra a cor real do controle (`GamepadLight`), cinza quando não há leitura (ou preto). A lógica (`GamepadView.Lit`, `Trigger`, `FaceLabel`, `DriftText`, `ArtFor`, `RequiredParts`) fica em `Ilmenyx.Core` e é testada; o desenho só pinta.
 - **Direita:** barras de L2/R2, bateria (anel) com estado, luz (cor atual; botões de cor só se o arquivo for gravável) e **Vibrar** (400 ms, só no clique, motor escolhido em Vibração).
 - **Calibrar:** círculo por analógico com ponto ao vivo e rastro das últimas 200 amostras, anel da zona morta (controle deslizante só visual, valor guardado na página), circularidade (`GamepadMath.Circularity`) e veredito de deriva
   (`DriftDetector`, alimentado a ~60 Hz por 120 amostras, ~2 s): "Sem deriva", "Possível deriva…", "Deriva: o analógico não volta ao centro". Segurar o analógico parece deriva: a tela pede para soltar analógicos e botões.
@@ -81,3 +81,14 @@ Nada é global e nada acontece ao abrir o app.
 Nenhum teste cria dispositivo virtual nem agarra controle real; o ciclo é testado com fakes (sem permissão, só Xbox, cancelamento, falha no meio). Com controle real: ver CTRL-03.
 O mapa de botões assume controles que seguem a convenção de posição do kernel (DualShock 4, DualSense); Nintendo e genéricos não foram validados. Controle sem gatilho analógico usa L2/R2 como 0/1.
 Zona morta é aplicada na emulação; a leitura da página Controles continua sem ela. Jogo com anti-cheat pode reagir a um controle virtual (não avaliado).
+
+## Desenhos dos controles
+As silhuetas vêm de três SVG de terceiros, guardados em `src/Ilmenyx.Desktop/Assets/Controllers/source/` (só para rastreio; excluídos do executável) e convertidos por `scripts/gen-controller-art.py` (`python3 -I scripts/gen-controller-art.py [fontes] [saída] [pré-visualização]`, sem dependências; a pré-visualização gera um SVG recolorido por arte para conferir o mapeamento) nos arquivos `src/Ilmenyx.Desktop/ControllerArt.Xbox360.cs`, `ControllerArt.DualShock4.cs` e `ControllerArt.DualSense.cs`. O gerador mantém ou descarta cada elemento por id (descarta logotipo PlayStation, o "X" verde do botão Guide do Xbox, textos START/BACK/dígitos, "L2/R2" e preenchimentos coloridos), dá a cada forma um papel (corpo, placa, botão, base do analógico, tampa, gatilho, barra de luz) e um nome de parte, e junta as transformações dos grupos em uma matriz por forma.
+
+| Arte | Fonte | Autor | Licença |
+|---|---|---|---|
+| Xbox 360 | Wikimedia Commons, File:Xbox360_gamepad.svg | Grumbel (Open Clip Art Library) | CC0 1.0 |
+| DualShock 4 | Wikimedia Commons, File:Dualshock_4_Layout.svg | Tokyoship | CC BY 3.0 (crédito "Tokyoship, Wikimedia Commons"; alterado) |
+| DualSense | https://rcl.blackpinguin.de/, "PS5 DualSense Controller" | Robin Christopher Ladiges | CC BY-NC-SA 4.0 (alterado) |
+
+Alterações: conversão, recoloração com a paleta do app, remoção de marcas e textos; acrescentados por nós os gatilhos (DualShock 4 e Xbox 360), as quatro direções do direcional do Xbox, a barra de luz do DualShock 4 e o anel do botão Guide do DualSense. **CC BY-NC-SA 4.0 (DualSense):** só uso não comercial e a adaptação (`ControllerArt.DualSense.cs`) segue a mesma licença; o resto do Ilmenyx não é afetado, mas esse arquivo precisaria sair se o app fosse usado comercialmente. Textos das licenças em `LICENSES/` (obtidos do repositório oficial spdx/license-list-data); créditos também em THIRD-PARTY-NOTICES.md (aba Dependências do Sobre) e na Central de Ajuda.

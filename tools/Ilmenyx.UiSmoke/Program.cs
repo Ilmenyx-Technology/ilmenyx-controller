@@ -1703,6 +1703,8 @@ public sealed class UiSmokeApp : Application
         public static GamepadState State(double lx = 0, double ly = 0, double rx = 0, double ry = 0, double lt = 0, double rt = 0, params string[] buttons) => new(lx, ly, rx, ry, lt, rt, 0, 0, new HashSet<string>(buttons));
     }
     private static readonly GamepadInfo FakeDualSense = new("054c:0ce6:aa:bb:cc:dd:ee:ff", "Controle sem fio DualSense", 0x054c, 0x0ce6, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake1");
+    private static readonly GamepadInfo FakeDualShock4 = new("054c:05c4:aa:bb:cc:dd:ee:00", "Wireless Controller", 0x054c, 0x05c4, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake3");
+    private static readonly GamepadInfo FakeNintendo = new("057e:2009:usb-fake-4", "Pro Controller", 0x057e, 0x2009, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake4");
     private static readonly GamepadInfo FakeXbox = new("045e:028e:usb-fake-1", "Controller Xbox 360", 0x045e, 0x028e, GamepadBus.Usb, GamepadFamily.Xbox, "/dev/input/event-fake2");
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -1741,6 +1743,24 @@ public sealed class UiSmokeApp : Application
         await Until(() => page.Drawing.Lit.Contains("West"));
         Check(page.Drawing.Lit.IsSupersetOf(["R3", "DPadLeft", "R1", "Guide", "RightStick"]), "Xbox lit parts");
         await Task.Delay(120); Capture(host, "controllers-test-xbox.png");
+        // Model silhouettes: DualSense, DualShock 4, Xbox 360 and the generic (Nintendo) pad get the same injected state; each must pick its own art and light the same parts.
+        fake.Pads.Add(FakeDualShock4); fake.Pads.Add(FakeNintendo);
+        await Until(() => cardList.Children.Count == 4);
+        foreach (var (pad, artModel, shot) in new[] { (FakeDualSense, ArtModel.DualSense, "dualsense"), (FakeDualShock4, ArtModel.DualShock4, "dualshock4"), (FakeXbox, ArtModel.Xbox360, "xbox360"), (FakeNintendo, ArtModel.Generic, "generic") })
+        {
+            Click(host, "CtrlCard_" + LauncherPage.SafeName(pad.Id));
+            await Until(() => page.Selected!.Id == pad.Id && fake.Readers == 1);
+            Check(page.Drawing.Model == artModel, shot + ": silhouette " + page.Drawing.Model);
+            fake.Push!(FakeControllers.State(lx: 0.7, ly: -0.3, rt: 0.8, buttons: "South"));
+            await Until(() => page.Drawing.Lit.Contains("South"));
+            Check(page.Drawing.Lit.IsSupersetOf(["South", "R2", "LeftStick"]) && !page.Drawing.Lit.Contains("L2"), shot + ": lit parts");
+            bool letters = page.Drawing.GetVisualDescendants().OfType<TextBlock>().Any();
+            Check(letters == (artModel == ArtModel.Generic), shot + ": face-button letters only on the generic (Nintendo) drawing, never on Xbox or the silhouettes");
+            if (pad.Family == GamepadFamily.PlayStation) { await Until(() => page.Drawing.LightColor == Avalonia.Media.Color.FromRgb(0, 0, 255)); Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(p => p.Fill is Avalonia.Media.ISolidColorBrush b && b.Color == Avalonia.Media.Color.FromRgb(0, 0, 255)), shot + ": lightbar shows the real light colour"); }
+            await Task.Delay(150); Capture(host, $"controllers-art-{shot}.png");
+        }
+        Click(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)); fake.Pads.Remove(FakeDualShock4); fake.Pads.Remove(FakeNintendo);
+        await Until(() => cardList.Children.Count == 2 && page.Selected!.Id == FakeXbox.Id && fake.Readers == 1);
         // Keyboard: arrows move between cards (one Tab stop) and between pills.
         Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)).Focus(); Key(host, Avalonia.Input.Key.Down); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)));
         Key(host, Avalonia.Input.Key.Up); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)));
@@ -1836,7 +1856,7 @@ public sealed class UiSmokeApp : Application
         }
         host.Close();
         Check(fake.Readers == 0, "closing the page must stop the reader");
-        Console.WriteLine("PASS controllers page: cards by family, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
+        Console.WriteLine("PASS controllers page: cards by family, model silhouettes (DualSense, DualShock 4, Xbox 360 without letters, generic) with the same lit parts and the real lightbar colour, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
     }
 
     private static async Task CanRunAsync(ShellWindow shell)

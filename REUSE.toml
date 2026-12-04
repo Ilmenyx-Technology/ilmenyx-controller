@@ -55,3 +55,23 @@ path = "packaging/licenses/Inter-OFL-1.1.txt"
 precedence = "closest"
 SPDX-FileCopyrightText = "2016 The Inter Project Authors"
 SPDX-License-Identifier = "OFL-1.1"
+
+# Controller drawings (originals kept for traceability, not embedded in the build). They come after the Assets/** brand rule on purpose: the last match wins.
+# The C# files generated from them (ControllerArt.*.cs) carry their own SPDX headers.
+[[annotations]]
+path = "src/Ilmenyx.Desktop/Assets/Controllers/source/Xbox360_gamepad.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "Grumbel (Open Clip Art Library)"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "src/Ilmenyx.Desktop/Assets/Controllers/source/Dualshock_4_Layout.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "Tokyoship"
+SPDX-License-Identifier = "CC-BY-3.0"
+
+[[annotations]]
+path = "src/Ilmenyx.Desktop/Assets/Controllers/source/Controle_PS5.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "2024 Robin Christopher Ladiges"
+SPDX-License-Identifier = "CC-BY-NC-SA-4.0"

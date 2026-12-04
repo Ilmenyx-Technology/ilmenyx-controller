@@ -2,9 +2,28 @@
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
 namespace Ilmenyx.Core;
 
+/// <summary>Which drawing the Controles page uses: a model-specific silhouette, or the generic vector pad.</summary>
+public enum ArtModel { Generic, Xbox360, DualShock4, DualSense }
+
 /// <summary>View logic of the Controles page, kept free of UI types so it can be unit tested.</summary>
 public static class GamepadView
 {
+    /// <summary>Xbox family: the Xbox 360 silhouette; PlayStation: DualSense (054c:0ce6, 0df2) or the DualShock 4 one (also the default for other PlayStation pads); Nintendo/generic: the generic drawing.</summary>
+    public static ArtModel ArtFor(GamepadInfo g) => g.Family switch
+    {
+        GamepadFamily.Xbox => ArtModel.Xbox360,
+        GamepadFamily.PlayStation => g.Vid == 0x054c && g.Pid is 0x0ce6 or 0x0df2 ? ArtModel.DualSense : ArtModel.DualShock4,
+        _ => ArtModel.Generic,
+    };
+
+    /// <summary>Parts every drawing must expose so that nothing pressed stays dark (stick caps are "LeftStick"/"RightStick").</summary>
+    public static readonly IReadOnlyList<string> RequiredParts =
+    [
+        GamepadButtons.South, GamepadButtons.East, GamepadButtons.West, GamepadButtons.North, GamepadButtons.L1, GamepadButtons.R1, GamepadButtons.L2, GamepadButtons.R2,
+        GamepadButtons.Select, GamepadButtons.Start, GamepadButtons.Guide, GamepadButtons.L3, GamepadButtons.R3,
+        GamepadButtons.DPadUp, GamepadButtons.DPadDown, GamepadButtons.DPadLeft, GamepadButtons.DPadRight, "LeftStick", "RightStick",
+    ];
+
     public const double StickMoved = 0.1, TriggerPressed = 0.05;
 
     /// <summary>Trigger 0..1: the analog value, or 0/1 from the L2/R2 button when the pad has no analog trigger.</summary>
