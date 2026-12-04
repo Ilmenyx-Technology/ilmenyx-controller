@@ -28,10 +28,10 @@ public sealed class EmulationHandle : IAsyncDisposable
 }
 
 /// <summary>
-/// Starts a virtual Xbox pad for every connected non-Xbox pad, only on request (the launcher, while a game it opened runs). Seams are injected so tests
+/// Starts a virtual pad for every connected pad that needs it (non-Xbox pads when emulating, any pad when corrections are active), only on request (the launcher, while a game it opened runs). Seams are injected so tests
 /// never touch /dev.
 /// </summary>
-public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumerate, Func<bool> hasAccess, Func<GamepadInfo, EmulationIdentity, double, IEmulatedPad> open)
+public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumerate, Func<bool> hasAccess, Func<GamepadInfo, EmulationIdentity, ControllerCorrections, IEmulatedPad> open)
 {
     private static readonly List<EmulationHandle> ActiveHandles = [];
     /// <summary>Names of the real pads being emulated right now (any game).</summary>
@@ -42,7 +42,7 @@ public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumera
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], () => false, (_, _, _) => throw new IOException());
         var fs = new GamepadFs();
-        return new(() => LinuxGamepads.Enumerate(fs), UinputGamepad.HasAccess, (g, id, dz) => UinputGamepad.Open(g, id, dz));
+        return new(() => LinuxGamepads.Enumerate(fs), UinputGamepad.HasAccess, (g, id, c) => UinputGamepad.Open(g, id, c));
     }
 
     public bool HasAccess() => hasAccess();
@@ -50,22 +50,25 @@ public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumera
     /// <summary>The connected pads that would be emulated (every one that is not already an Xbox pad).</summary>
     public IReadOnlyList<GamepadInfo> Candidates() => enumerate().Where(g => g.Family != GamepadFamily.Xbox).ToList();
 
-    public async Task<EmulationHandle> StartAsync(string? emulateAs, double? deadzone, CancellationToken ct)
+    public async Task<EmulationHandle> StartAsync(string? emulateAs, ControllerCorrections? corrections, CancellationToken ct)
     {
-        if (ControllerEmulationModel.Identity(emulateAs) is not { } id) return Done(EmulationStatus.Failed, L.T("Opção de emulação desconhecida."));
+        var c = corrections ?? ControllerCorrections.None;
+        if (!string.IsNullOrEmpty(emulateAs) && ControllerEmulationModel.Identity(emulateAs) is null || !ControllerEmulationModel.ShouldRun(emulateAs, c)) return Done(EmulationStatus.Failed, L.T("Opção de emulação desconhecida."));
         var all = await Task.Run(enumerate, ct);
-        var pads = all.Where(g => g.Family != GamepadFamily.Xbox).ToList();
-        if (pads.Count == 0) return Done(EmulationStatus.NoPads, all.Count == 0 ? L.T("Nenhum controle conectado.") : L.T("Os controles conectados já são Xbox: não há o que emular."));
+        var plan = ControllerEmulationModel.Plan(all, emulateAs, c);
+        if (plan.Count == 0) return Done(EmulationStatus.NoPads, all.Count == 0 ? L.T("Nenhum controle conectado.") : L.T("Nenhum dos controles conectados precisa de emulação ou de correção."));
         if (!await Task.Run(hasAccess, ct)) return Done(EmulationStatus.NoUinputAccess, L.T("Sem permissão para criar controles virtuais (/dev/uinput)."));
-        var opened = new List<IEmulatedPad>(); double dz = ControllerEmulationModel.ClampDeadzone(deadzone);
-        try { foreach (var g in pads) opened.Add(await Task.Run(() => open(g, id, dz), ct)); }
+        var opened = new List<IEmulatedPad>();
+        try { foreach (var (g, id) in plan) opened.Add(await Task.Run(() => open(g, id, c), ct)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             foreach (var p in opened) await p.DisposeAsync();
             if (e is OperationCanceledException) throw;
             return Done(EmulationStatus.Failed, e.Message);
         }
-        var handle = new EmulationHandle(EmulationStatus.Active, L.T($"{string.Join(", ", pads.Select(p => p.Name))} aparece(m) para o jogo como {id.Label}."), pads, opened);
+        var pads = plan.Select(t => t.Pad).ToList();
+        var reason = string.Join("; ", plan.Select(t => t.Identity.Id == "original" ? L.T($"{t.Pad.Name} com as correções de botões e analógicos") : L.T($"{t.Pad.Name} aparece para o jogo como {t.Identity.Label}")));
+        var handle = new EmulationHandle(EmulationStatus.Active, reason, pads, opened);
         lock (ActiveHandles) ActiveHandles.Add(handle);
         handle.Bind(ct);
         return handle;

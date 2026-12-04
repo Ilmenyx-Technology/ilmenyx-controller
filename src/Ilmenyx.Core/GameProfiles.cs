@@ -60,6 +60,12 @@ public sealed class GameProfile
     public string? EmulateAs { get; set; }
     /// <summary>Radial dead zone (0..0.5) applied to both sticks of the emulated pad; null = none (the pad's own).</summary>
     public double? ControllerDeadzone { get; set; }
+    /// <summary>Response curve of both sticks: null/"linear", "suave" or "agressiva". Applied after the dead zone, in the virtual pad.</summary>
+    public string? ResponseCurve { get; set; }
+    /// <summary>Button remap: the pad's button (key) reaches the game as another one (value); canonical names of <see cref="GamepadButtons"/>. Null or empty = none.</summary>
+    public Dictionary<string, string>? ButtonRemap { get; set; }
+    /// <summary>The corrections of this profile, normalized. See <see cref="ControllerCorrections"/>.</summary>
+    [JsonIgnore] public ControllerCorrections Corrections => ControllerCorrections.Of(ControllerDeadzone, ResponseCurve, ButtonRemap);
     /// <summary>Variables of this launch only (never saved): set by the launcher after the profile copy, e.g. the controller hiding of an emulated session.</summary>
     [JsonIgnore] public IReadOnlyList<KeyValuePair<string, string>>? SessionEnvironment { get; set; }
     public List<HelperProgram> Helpers { get; set; } = [];

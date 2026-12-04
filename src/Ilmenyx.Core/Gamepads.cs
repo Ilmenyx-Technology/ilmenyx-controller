@@ -20,6 +20,18 @@ public static class GamepadButtons
     public const string South = "South", East = "East", West = "West", North = "North", L1 = "L1", R1 = "R1", L2 = "L2", R2 = "R2",
         L3 = "L3", R3 = "R3", Select = "Select", Start = "Start", Guide = "Guide",
         DPadUp = "DPadUp", DPadDown = "DPadDown", DPadLeft = "DPadLeft", DPadRight = "DPadRight";
+
+    /// <summary>The buttons a per-game remap can move (the ones the virtual Xbox pad has as keys). Triggers and the D-pad are axes there, so they stay as they are.</summary>
+    public static readonly IReadOnlyList<string> Remappable = [South, East, West, North, L1, R1, Select, Start, Guide, L3, R3];
+
+    /// <summary>The buttons <paramref name="pressed"/> after the remap: a pressed button gives its target (itself when not remapped); not remappable names pass through.</summary>
+    public static IReadOnlySet<string> Remap(IReadOnlySet<string> pressed, IReadOnlyDictionary<string, string>? remap)
+    {
+        if (remap is not { Count: > 0 }) return pressed;
+        var o = new HashSet<string>();
+        foreach (var b in pressed) o.Add(remap.TryGetValue(b, out var t) ? t : b);
+        return o;
+    }
 }
 
 /// <summary>Immutable snapshot. Axes are null when the device lacks them. Sticks: -1..1, positive = right/down (evdev convention); triggers 0..1.</summary>
@@ -53,6 +65,19 @@ public static class GamepadMath
         return (x / m * scaled, y / m * scaled);
     }
 
+    /// <summary>Response curve on the magnitude (0..1) after the dead zone: "suave" = m^2 (finer near the center), "agressiva" = sqrt(m) (fast start), anything else linear.</summary>
+    public static double Curve(double m, string? curve) => curve switch { ResponseCurves.Soft => m * m, ResponseCurves.Aggressive => Math.Sqrt(m), _ => m };
+
+    /// <summary>Radial dead zone (rescaled so the full range is kept), then the response curve on the magnitude; the direction never changes.</summary>
+    public static (double X, double Y) ApplyResponse(double x, double y, double deadzone, string? curve)
+    {
+        var (dx, dy) = deadzone > 0 ? ApplyDeadzone(x, y, deadzone) : (x, y);
+        double m = Math.Sqrt(dx * dx + dy * dy);
+        if (m == 0 || ResponseCurves.Normalize(curve) == ResponseCurves.Linear) return (dx, dy);
+        double c = Curve(Math.Min(1, m), curve) / m;
+        return (dx * c, dy * c);
+    }
+
     /// <summary>
     /// 0..1: smallest over largest per-angle maximum magnitude, with 32 angle buckets. A bucket never visited counts as 0, so a partial
     /// sweep scores low (it measures the travel actually exercised). Null with fewer than 8 samples.
@@ -72,6 +97,14 @@ public static class GamepadMath
         double hi = max.Max();
         return hi <= 0 ? null : max.Min() / hi;
     }
+}
+
+public static class ResponseCurves
+{
+    public const string Linear = "linear", Soft = "suave", Aggressive = "agressiva";
+    public static readonly IReadOnlyList<string> All = [Linear, Soft, Aggressive];
+    /// <summary>The known curve id, or linear (null, empty and unknown values).</summary>
+    public static string Normalize(string? c) => c is Soft or Aggressive ? c : Linear;
 }
 
 public enum DriftVerdict { None, Possible, Drift }

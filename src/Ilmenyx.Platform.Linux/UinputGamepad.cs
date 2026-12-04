@@ -108,22 +108,24 @@ public sealed class XboxMapper
 
     private readonly Dictionary<ushort, int> axes = Axes.ToDictionary(a => a.Code, _ => 0);
     private readonly HashSet<ushort> down = [];
-    private readonly double deadzone;
-    public XboxMapper(double deadzone) { this.deadzone = ControllerEmulationModel.ClampDeadzone(deadzone); }
+    private readonly ControllerCorrections corr;
+    public XboxMapper(ControllerCorrections? corrections = null) { corr = corrections ?? ControllerCorrections.None; }
+    public XboxMapper(double deadzone) : this(ControllerCorrections.Of(deadzone, null, null)) { }
 
     public static int Stick(double v) => (int)Math.Round(Math.Clamp(v, -1, 1) * (v < 0 ? 32768 : 32767));
     public static int Trigger(double v) => (int)Math.Round(Math.Clamp(v, 0, 1) * 255);
 
     public IReadOnlyList<EvOut> Diff(GamepadState s)
     {
+        if (corr.Remap.Count > 0) s = s with { Buttons = GamepadButtons.Remap(s.Buttons, corr.Remap) };
         var o = new List<EvOut>();
         foreach (var (name, code) in Buttons)
         {
             bool now = s.Buttons.Contains(name);
             if (now ? down.Add(code) : down.Remove(code)) o.Add(new(Uinput.EvKey, code, now ? 1 : 0));
         }
-        var (lx, ly) = deadzone > 0 ? GamepadMath.ApplyDeadzone(s.LeftX ?? 0, s.LeftY ?? 0, deadzone) : (s.LeftX ?? 0, s.LeftY ?? 0);
-        var (rx, ry) = deadzone > 0 ? GamepadMath.ApplyDeadzone(s.RightX ?? 0, s.RightY ?? 0, deadzone) : (s.RightX ?? 0, s.RightY ?? 0);
+        var (lx, ly) = GamepadMath.ApplyResponse(s.LeftX ?? 0, s.LeftY ?? 0, corr.Deadzone, corr.Curve);
+        var (rx, ry) = GamepadMath.ApplyResponse(s.RightX ?? 0, s.RightY ?? 0, corr.Deadzone, corr.Curve);
         Axis(o, AbsX, Stick(lx)); Axis(o, AbsY, Stick(ly)); Axis(o, AbsRx, Stick(rx)); Axis(o, AbsRy, Stick(ry));
         Axis(o, AbsZ, Trigger(GamepadView.Trigger(s, true))); Axis(o, AbsRz, Trigger(GamepadView.Trigger(s, false)));
         Axis(o, AbsHat0X, (s.Buttons.Contains(GamepadButtons.DPadRight) ? 1 : 0) - (s.Buttons.Contains(GamepadButtons.DPadLeft) ? 1 : 0));
@@ -156,27 +158,26 @@ public sealed class UinputGamepad : IEmulatedPad
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static UinputGamepad Open(GamepadInfo physical, EmulationIdentity id, double deadzone)
+    public static UinputGamepad Open(GamepadInfo physical, EmulationIdentity id, ControllerCorrections corrections)
     {
         if (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess) throw new IOException(L.T("A emulação só funciona no Linux de 64 bits."));
-        if (physical.Family == GamepadFamily.Xbox) throw new IOException(L.T("Este controle já é um Xbox."));
         var phys = File.OpenHandle(physical.EventPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
         SafeFileHandle? ui = null;
         try
         {
             ui = File.OpenHandle("/dev/uinput", FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-            return new UinputGamepad(physical, id, deadzone, phys, ui);
+            return new UinputGamepad(physical, id, corrections, phys, ui);
         }
         catch { ui?.Dispose(); phys.Dispose(); throw; }
     }
 
-    private unsafe UinputGamepad(GamepadInfo physical, EmulationIdentity id, double deadzone, SafeFileHandle phys, SafeFileHandle ui)
+    private unsafe UinputGamepad(GamepadInfo physical, EmulationIdentity id, ControllerCorrections corrections, SafeFileHandle phys, SafeFileHandle ui)
     {
         this.physical = physical; physHandle = phys; uiHandle = ui; physFd = (int)phys.DangerousGetHandle(); uiFd = (int)ui.DangerousGetHandle();
-        mapper = new XboxMapper(deadzone);
+        mapper = new XboxMapper(corrections);
         try
         {
-            acc = new GamepadAccumulator(ReadRanges(physFd));
+            acc = new GamepadAccumulator(ReadRanges(physFd), physical.Family == GamepadFamily.Xbox);
             var keys = new byte[96];
             fixed (byte* kp = keys) if (IoctlPtr(physFd, IoctlCode(2, keys.Length, 0x18), kp) == 0) acc.ApplyKeyBitmap(keys);
             SetBit(Uinput.SetEvBit, Uinput.EvKey); SetBit(Uinput.SetEvBit, Uinput.EvAbs); SetBit(Uinput.SetEvBit, Uinput.EvFf); SetBit(Uinput.SetEvBit, Uinput.EvSyn);

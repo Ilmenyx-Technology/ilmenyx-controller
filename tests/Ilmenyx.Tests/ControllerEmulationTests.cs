@@ -172,11 +172,11 @@ public sealed class ControllerEmulationTests
     [Fact]
     public async Task EachNonXboxPadGetsItsOwnVirtualPadAndDisposeReleasesAll()
     {
-        var pads = new List<FakePad>(); var asked = new List<(GamepadInfo, EmulationIdentity, double)>();
+        var pads = new List<FakePad>(); var asked = new List<(GamepadInfo, EmulationIdentity, ControllerCorrections)>();
         var svc = new ControllerEmulation(() => [Ds4, X360, Ds5], () => true, (g, id, dz) => { asked.Add((g, id, dz)); var p = new FakePad(); pads.Add(p); return p; });
-        var h = await svc.StartAsync("xboxone", 0.9, CancellationToken.None);
+        var h = await svc.StartAsync("xboxone", ControllerCorrections.None, CancellationToken.None);
         Assert.Equal(EmulationStatus.Active, h.Status); Assert.Equal(2, pads.Count);
-        Assert.Equal(["Wireless Controller", "DualSense"], asked.Select(a => a.Item1.Name)); Assert.All(asked, a => { Assert.Equal("xboxone", a.Item2.Id); Assert.Equal(0.5, a.Item3); });
+        Assert.Equal(["Wireless Controller", "DualSense"], asked.Select(a => a.Item1.Name)); Assert.All(asked, a => { Assert.Equal("xboxone", a.Item2.Id); Assert.Equal(0, a.Item3.Deadzone); });
         Assert.Equal(2, ControllerEmulation.ActivePads.Count(n => n is "Wireless Controller" or "DualSense"));
         await h.DisposeAsync(); await h.DisposeAsync();
         Assert.All(pads, p => Assert.True(p.Disposed)); Assert.DoesNotContain("DualSense", ControllerEmulation.ActivePads);

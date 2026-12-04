@@ -220,7 +220,14 @@ public sealed class LauncherPage : Grid
     private readonly StackPanel emuBox = new() { Name = "LEmuBox" };
     private readonly TextBlock emuDeadzoneText = new() { Name = "LEmuDeadzoneText", FontSize = 12, Foreground = Palette.Muted };
     private readonly Slider emuDeadzone = new() { Name = "LEmuDeadzone", Minimum = 0, Maximum = ControllerEmulationModel.MaxDeadzone, Value = 0, SmallChange = 0.01, LargeChange = 0.05, MinWidth = 160 };
-    private UiKit.ChipGroup<string>? emuChips;
+    private UiKit.ChipGroup<string>? emuChips, curveChips;
+    private readonly StackPanel remapBox = new() { Name = "LRemapBox", Spacing = 4 };
+    private readonly Dictionary<string, ComboBox> remapCombos = [];
+    private readonly Dictionary<string, List<Border>> badges = [];
+    /// <summary>Whether any pad is connected (the badge LED). One poll for all covers, only while the page is on screen. Settable for fixtures.</summary>
+    public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
+    private bool? padsOn;
+    public bool? PadLedOn => padsOn;
     private readonly Dictionary<string, string> emuNotes = [];
     /// <summary>Reads the quality the game itself uses (default: its Unreal/Unity settings file). Settable for fixtures.</summary>
     public Func<LibGame, GameProfile, Task<DetectedQuality?>>? DetectQuality { get; init; }
@@ -440,7 +447,7 @@ public sealed class LauncherPage : Grid
         AutomationProperties.SetLiveSetting(suggestText, AutomationLiveSetting.Polite);
         stopWatch.Click += async (_, _) => await StopWatchingAsync();
 
-        AttachedToVisualTree += (_, _) => { attached = true; EnsureTimer(); if (current is { } c) _ = DetectSelectedAsync(c); };
+        AttachedToVisualTree += (_, _) => { attached = true; EnsureTimer(); _ = PollPadsAsync(); if (current is { } c) _ = DetectSelectedAsync(c); };
         DetachedFromVisualTree += (_, _) => { attached = false; EnsureTimer(); };
 
         // Hero: the selected game (local Steam artwork when there is one, the brand gradient otherwise), its tags and the main action.
@@ -511,7 +518,7 @@ public sealed class LauncherPage : Grid
             }
         });
 
-        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); }
+        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); RefreshBadge(current); }
         modeChips = new("LModePanel", [(L.T("Padrão do jogo"), "default"), (L.T("Tela cheia"), "full"), (L.T("Sem bordas"), "borderless"), (L.T("Janela"), "window")], "default", v => Chosen(p => p.WinMode = v));
         resChips = new("LResPanel", [(L.T("Padrão"), "default"), ("1280x720", "1280x720"), ("1920x1080", "1920x1080"), ("2560x1440", "2560x1440"), ("3840x2160", "3840x2160")], "default", v => Chosen(p => p.Res = v));
         // What the user plays with inside the game (not applied): recorded with each MangoHud session, which the measured-FPS card groups by resolution and quality.
@@ -632,8 +639,11 @@ public sealed class LauncherPage : Grid
             Chosen(p => p.ControllerDeadzone = emuDeadzone.Value > 0 ? Math.Round(emuDeadzone.Value, 2) : null);
         };
         emuDeadzoneText.Text = L.T("Zona morta: a do próprio controle");
+        curveChips = new("LCurvePanel", [(L.T("Linear"), ResponseCurves.Linear), (L.T("Suave"), ResponseCurves.Soft), (L.T("Agressiva"), ResponseCurves.Aggressive)], ResponseCurves.Linear, v => Chosen(p => p.ResponseCurve = v == ResponseCurves.Linear ? null : v));
         emuBox.Children.Add(Row(L.T("Emular como"), Wrap(emuChips.Panel)));
         emuBox.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { emuDeadzoneText, emuDeadzone } });
+        emuBox.Children.Add(Row(L.T("Curva de resposta dos analógicos"), Wrap(curveChips.Panel)));
+        BuildRemapEditor(Chosen);
         emuBox.Children.Add(new TextBlock { Text = L.T("Só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução. O controle original fica escondido do jogo e volta ao fechar. Em Controles, na aba Emular, veja a permissão necessária (/dev/uinput)."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap });
         var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), emuCardNote, emuSteamHint, emuBox } });
         var quality = UiKit.Card(new StackPanel
@@ -843,7 +853,7 @@ public sealed class LauncherPage : Grid
     {
         if (showcase) { FilterPosters(); return; }
         string? keep = current?.Key;
-        list.Children.Clear();
+        list.Children.Clear(); badges.Clear();
         var shown = Shown();
         // Asymmetric grid: the selected game (or the first one) is a wide featured tile, the others pair up below it.
         string? big = current is null ? null : shown.Any(g => g.Key == keep) ? keep : shown.FirstOrDefault()?.Key; // browsing: all covers equal
@@ -875,6 +885,7 @@ public sealed class LauncherPage : Grid
                 new TextBlock { Text = g.Subtitle, FontSize = 11, Foreground = Palette.Faint, Margin = new Thickness(2, 0, 2, 0) },
             },
         };
+        if (body.Children[0] is Border { Height: not 0 } cov) { body.Children.RemoveAt(0); body.Children.Insert(0, new Grid { Children = { cov, CoverBadge(g) } }); }
         if (body.Children[0] is Border { Height: 0 } none) none.IsVisible = false; // compact one-column list: names only, except the featured tile
         return new Button
         {
@@ -935,7 +946,7 @@ public sealed class LauncherPage : Grid
         if (recent is not null) recent.IsVisible = anyRecent;
         if (!anyRecent && filter == GameFilter.Recent) filter = GameFilter.All;
         foreach (var chip in chips.Children.OfType<ToggleButton>()) { bool on = chip.Name == "LFilter_" + filter; chip.IsChecked = on; UiKit.ChipStyle(chip, on); }
-        posters.Children.Clear(); posterStates.Clear();
+        posters.Children.Clear(); posterStates.Clear(); badges.Clear();
         var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf)).ToList();
         if (filter == GameFilter.Recent) shown = shown.OrderByDescending(g => LastPlayedOf(g)).ToList();
         foreach (var g in shown)
@@ -967,7 +978,7 @@ public sealed class LauncherPage : Grid
         var ring = new Border { CornerRadius = new CornerRadius(12 + RingWidth + RingGap), BorderBrush = Palette.Fg, BorderThickness = new Thickness(RingWidth), Margin = new Thickness(-(RingWidth + RingGap)), Opacity = 0, IsHitTestVisible = false, Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium }] };
         var cover = new Grid
         {
-            Width = w, Height = h, Children = { ring, face }, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)"),
+            Width = w, Height = h, Children = { ring, face, CoverBadge(g) }, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)"),
             Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium }],
         };
         var name = new TextBlock { Text = g.Name, FontSize = 12.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -1114,7 +1125,7 @@ public sealed class LauncherPage : Grid
         if (g.IsWindowsManual) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
-        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
+        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
@@ -1907,6 +1918,7 @@ public sealed class LauncherPage : Grid
         ticking = true;
         try
         {
+            if (attached && IsEffectivelyVisible) await PollPadsAsync();
             var keys = new HashSet<string>(following.Keys); keys.UnionWith(watchers.Keys); keys.UnionWith(running);
             if (attached && IsEffectivelyVisible && current is { } c) keys.Add(c.Key);
             foreach (var key in keys)
@@ -1985,9 +1997,9 @@ public sealed class LauncherPage : Grid
     /// </summary>
     private async Task<EmulationHandle?> StartEmulationAsync(LibGame g, GameProfile launchProfile, CancellationToken ct)
     {
-        if (ControllerEmulationModel.Identity(launchProfile.EmulateAs) is null) return null;
+        if (!ControllerEmulationModel.ShouldRun(launchProfile.EmulateAs, launchProfile.Corrections)) return null;
         if (g.IsSteam) { SetEmuNote(g.Key, L.T("Na Steam, use o Steam Input: a emulação do Ilmenyx não vale para jogos da Steam.")); return null; }
-        var h = await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.ControllerDeadzone, ct);
+        var h = await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
         if (h.Status != EmulationStatus.Active)
         {
             SetEmuNote(g.Key, L.T($"Emulação de controle não iniciada: {h.Reason}") + (h.Status == EmulationStatus.NoUinputAccess ? L.T(" Veja a aba Controles, Emular, para liberar.") : "") + L.T(" O jogo abre com o controle original."));
@@ -1997,6 +2009,74 @@ public sealed class LauncherPage : Grid
         SetEmuNote(g.Key, L.T($"Emulação de controle ativa: {h.Reason}"));
         return h;
     }
+
+    /// <summary>"Remapear botões": one dropdown per remappable button (default = itself) and presets. Everything goes through <paramref name="chosen"/>, which saves the profile.</summary>
+    private void BuildRemapEditor(Action<Action<GameProfile>> chosen)
+    {
+        var presets = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 4, 0, 6) };
+        Button Preset(string name, string label, Action<GameProfile> act)
+        {
+            var b = new Button { Name = name, Content = label, FontSize = 11, Padding = new Thickness(11, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = Palette.Card, Foreground = Palette.Muted, BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
+            b.Click += (_, _) => { chosen(act); if (profile is not null) ShowRemap(profile); }; return b;
+        }
+        presets.Children.Add(Preset("LRemapSwapAB", L.T("Trocar A↔B"), p => p.ButtonRemap = Clean(ControllerEmulationModel.Swap(p.ButtonRemap, GamepadButtons.South, GamepadButtons.East))));
+        presets.Children.Add(Preset("LRemapSwapXY", L.T("Trocar X↔Y"), p => p.ButtonRemap = Clean(ControllerEmulationModel.Swap(p.ButtonRemap, GamepadButtons.West, GamepadButtons.North))));
+        presets.Children.Add(Preset("LRemapReset", L.T("Restaurar"), p => p.ButtonRemap = null));
+        var grid = new WrapPanel { ItemSpacing = 14, LineSpacing = 6 };
+        foreach (var btn in GamepadButtons.Remappable)
+        {
+            var combo = new ComboBox { Name = "LRemap_" + btn, ItemsSource = GamepadButtons.Remappable.Select(ControllerEmulationModel.ButtonLabel).ToList(), SelectedIndex = GamepadButtons.Remappable.ToList().IndexOf(btn), MinWidth = 96, FontSize = 12 };
+            AutomationProperties.SetName(combo, L.T($"Botão {ControllerEmulationModel.ButtonLabel(btn)} age como"));
+            string src = btn; combo.SelectionChanged += (_, _) =>
+            {
+                if (loading || combo.SelectedIndex < 0) return;
+                string target = GamepadButtons.Remappable[combo.SelectedIndex];
+                chosen(p => { var r = new Dictionary<string, string>(p.ButtonRemap ?? []); if (target == src) r.Remove(src); else r[src] = target; p.ButtonRemap = Clean(r); });
+            };
+            remapCombos[btn] = combo;
+            grid.Children.Add(new StackPanel { Spacing = 2, Children = { new TextBlock { Text = ControllerEmulationModel.ButtonLabel(btn), FontSize = 11, Foreground = Palette.Muted }, combo } });
+        }
+        remapBox.Children.Add(new TextBlock { Text = L.T("REMAPEAR BOTÕES"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Palette.Faint, Margin = new Thickness(0, 6, 0, 0) });
+        remapBox.Children.Add(new TextBlock { Text = L.T("Cada botão pode agir como outro dentro do jogo. Gatilhos e direcional não mudam."), FontSize = 11, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap });
+        remapBox.Children.Add(presets); remapBox.Children.Add(grid);
+        emuBox.Children.Add(remapBox);
+    }
+
+    private static Dictionary<string, string>? Clean(Dictionary<string, string> r) => ControllerCorrections.Of(null, null, r).Remap is { Count: > 0 } c ? new(c) : null;
+
+    /// <summary>Syncs the dropdowns with the profile without saving.</summary>
+    private void ShowRemap(GameProfile p)
+    {
+        bool was = loading; loading = true;
+        foreach (var (btn, combo) in remapCombos) combo.SelectedIndex = GamepadButtons.Remappable.ToList().IndexOf(p.ButtonRemap?.GetValueOrDefault(btn, btn) is { } t && GamepadButtons.Remappable.Contains(t) ? t : btn);
+        loading = was;
+    }
+
+    /// <summary>Gamepad pill at the bottom-right of a cover, shown while the game's profile has emulation, remap or corrections (never for Steam games).</summary>
+    private Border CoverBadge(LibGame g)
+    {
+        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 7, 7), Padding = new Thickness(6, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = new SolidColorBrush(Color.Parse("#B8101218")), Child = UiKit.Icon(Icons.Gamepad, 14, Brushes.White) };
+        if (!badges.TryGetValue(g.Key, out var l)) badges[g.Key] = l = [];
+        l.Add(b); PaintBadge(g, b); return b;
+    }
+
+    private void PaintBadge(LibGame g, Border b)
+    {
+        string? t = ControllerEmulationModel.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, padsOn);
+        b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
+        // LED: lit (soft green-white) with a pad connected, dim and muted without one.
+        b.Child = UiKit.Icon(Icons.Gamepad, 14, padsOn == true ? new SolidColorBrush(Color.Parse("#C9F2D6")) : Palette.Muted); b.Child.Opacity = padsOn == true ? 1 : 0.4;
+    }
+
+    private async Task PollPadsAsync()
+    {
+        bool on; try { on = await Task.Run(PadsConnected, lifetime); } catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { return; }
+        if (on == padsOn) return;
+        padsOn = on;
+        foreach (var (key, l) in badges) if (games.FirstOrDefault(x => x.Key == key) is { } g) foreach (var b in l) PaintBadge(g, b);
+    }
+
+    private void RefreshBadge(LibGame? g) { if (g is not null && badges.TryGetValue(g.Key, out var l)) foreach (var b in l) PaintBadge(g, b); }
 
     private void SetEmuNote(string key, string? text)
     {

@@ -43,16 +43,16 @@ public sealed record ControllersServices(
     private static IReadOnlyList<MarkedGame> Marked()
     {
         var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath());
-        return s.GameProfiles.Where(kv => ControllerEmulationModel.Identity(kv.Value.EmulateAs) is not null).Select(kv =>
+        return s.GameProfiles.Where(kv => ControllerEmulationModel.ShouldRun(kv.Value.EmulateAs, kv.Value.Corrections)).Select(kv =>
         {
             int i = kv.Key.IndexOf(':'); string store = i < 0 ? "" : kv.Key[..i], id = i < 0 ? kv.Key : kv.Key[(i + 1)..];
             string name = store == "Manual" ? s.CustomGames.FirstOrDefault(c => c.Exe == id) is { Name.Length: > 0 } c ? c.Name : System.IO.Path.GetFileNameWithoutExtension(id) : id;
-            return new MarkedGame(name, kv.Value.EmulateAs!, store == "Steam");
+            return new MarkedGame(name, kv.Value.EmulateAs ?? "", store == "Steam", ControllerEmulationModel.Summary(kv.Value.EmulateAs, kv.Value.Corrections));
         }).OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 }
 
-public sealed record MarkedGame(string Name, string Mode, bool Steam);
+public sealed record MarkedGame(string Name, string Mode, bool Steam, string? Details = null);
 
 public sealed class ControllersPage : StackPanel
 {
@@ -79,6 +79,7 @@ public sealed class ControllersPage : StackPanel
     private readonly Grid sticksGrid = new() { ColumnSpacing = 16, RowSpacing = 16 };
     private readonly StickView[] sticks = [new(true), new(false)];
     private Grid pillRow = null!;
+    private UiKit.ChipGroup<string>? curveGroup;
     private (ushort Strong, ushort Weak) motors = (0xA000, 0xA000);
 
     private IReadOnlyList<GamepadInfo> list = [];
@@ -202,7 +203,7 @@ public sealed class ControllersPage : StackPanel
             new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("PERMISSÃO")), emuAccess, emuAccessHelp } },
             new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("AGORA")), emuNow } },
             new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("JOGOS MARCADOS")), emuGames } },
-            new TextBlock { Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação não vale para eles. Controles que já são Xbox não são emulados."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação não vale para eles. Controles que já são Xbox só passam pelo Ilmenyx quando o jogo tem remapeamento, zona morta ou curva (com a mesma identidade). Edite tudo em Configurações do jogo, seção Controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
         } }));
     }
 
@@ -216,7 +217,7 @@ public sealed class ControllersPage : StackPanel
         emuGames.Children.Clear();
         if (games.Count == 0) emuGames.Children.Add(new TextBlock { Name = "CtrlEmuNoGames", Text = L.T("Nenhum jogo marcado ainda."), FontSize = 12.5, Foreground = Palette.Muted });
         foreach (var g in games)
-            emuGames.Children.Add(new TextBlock { Text = $"{g.Name} · {ControllerEmulationModel.Identity(g.Mode)?.Label}" + (g.Steam ? L.T(" (Steam: use o Steam Input)") : ""), FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
+            emuGames.Children.Add(new TextBlock { Text = $"{g.Name} · {g.Details ?? ControllerEmulationModel.Identity(g.Mode)?.Label ?? L.T("Original")}" + (g.Steam ? L.T(" (Steam: use o Steam Input)") : ""), FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
     }
 
     private void BuildRumble()
@@ -235,7 +236,8 @@ public sealed class ControllersPage : StackPanel
     private void BuildCalibrate()
     {
         deadzone.PropertyChanged += (_, e) => { if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) { UpdateDeadzoneText(); foreach (var s in sticks) s.Deadzone = deadzone.Value; } };
-        AutomationProperties.SetName(deadzone, L.T("Zona morta (referência visual)"));
+        foreach (var s in sticks) s.Deadzone = deadzone.Value;
+        AutomationProperties.SetName(deadzone, L.T("Zona morta (prévia)"));
         var reset = new Button { Name = "BtnCalibReset", Content = L.T("Limpar rastro"), Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill) };
         reset.Click += (_, _) => { foreach (var s in sticks) s.Reset(); };
         sticksGrid.ColumnDefinitions = new("*,*");
@@ -246,11 +248,13 @@ public sealed class ControllersPage : StackPanel
             for (int i = 0; i < 2; i++) { Grid.SetColumn(sticks[i], one ? 0 : i); Grid.SetRow(sticks[i], one ? i : 0); }
         };
         UpdateDeadzoneText();
+        curveGroup = new UiKit.ChipGroup<string>("CtrlCurvePanel", [(L.T("Linear"), ResponseCurves.Linear), (L.T("Suave"), ResponseCurves.Soft), (L.T("Agressiva"), ResponseCurves.Aggressive)], ResponseCurves.Linear, c => { foreach (var s in sticks) s.Curve = c; });
+        AutomationProperties.SetName(curveGroup.Panel, L.T("Curva de resposta (prévia)"));
         calibView.Children.Add(UiKit.Card(new StackPanel { Spacing = 12, Children =
         {
             new TextBlock { Text = L.T("Solte os analógicos e todos os botões para medir a deriva. Gire cada analógico em círculo, devagar, para medir a circularidade."), TextWrapping = TextWrapping.Wrap, FontSize = 13 },
             sticksGrid,
-            new StackPanel { Spacing = 4, Children = { deadzoneText, deadzone, new TextBlock { Text = L.T("A zona morta é só uma referência visual por enquanto: não altera o controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } } },
+            new StackPanel { Spacing = 4, Children = { deadzoneText, deadzone, curveGroup.Panel, new TextBlock { Name = "CtrlCalibNote", Text = L.T("Prévia: o ponto cheio é o que o jogo recebe com esta zona morta e esta curva; o ponto vazado é a posição real do analógico. Nada é alterado aqui: para valer num jogo, ajuste em Configurações do jogo, seção Controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } } },
             new WrapPanel { Children = { reset } },
         } }));
     }
@@ -516,9 +520,15 @@ public sealed class ControllersPage : StackPanel
         private readonly TrailBuffer trail = new((int)TrailSize);
         private DriftDetector drift = new(0.15, 120);
         private readonly Polyline line = new() { Stroke = Palette.Muted, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round };
-        private readonly Ellipse dot = new() { Width = 14, Height = 14, Fill = Palette.Fg }, dz = new() { Stroke = Palette.Faint, StrokeThickness = 1, StrokeDashArray = [3, 3] };
-        private readonly TextBlock circ, verdict;
+        private readonly Ellipse dot = new() { Width = 14, Height = 14, Fill = Brushes.Transparent, Stroke = Palette.Fg, StrokeThickness = 2 }, dz = new() { Stroke = Palette.Faint, StrokeThickness = 1, StrokeDashArray = [3, 3] };
+        private readonly Ellipse outDot = new() { Width = 10, Height = 10, Fill = Palette.Accent };
+        private readonly TextBlock circ, verdict, outText;
+        private double dzValue; private string curve = ResponseCurves.Linear;
         public (double X, double Y) Last { get; private set; }
+        /// <summary>Where the stick lands after the dead zone and curve (what a corrected virtual pad would send).</summary>
+        public (double X, double Y) Output => GamepadMath.ApplyResponse(Last.X, Last.Y, dzValue, curve);
+        public string OutputText => outText.Text ?? "";
+        public string Curve { set { curve = value; Draw(); } }
         public string VerdictText => verdict.Text ?? "";
         public string CircularityText => circ.Text ?? "";
         public DriftVerdict Verdict => drift.Verdict;
@@ -529,18 +539,19 @@ public sealed class ControllersPage : StackPanel
             Name = "CtrlStick_" + tag; HorizontalAlignment = HorizontalAlignment.Center;
             circ = new TextBlock { Name = "CtrlCirc_" + tag, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
             verdict = new TextBlock { Name = "CtrlDrift_" + tag, FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            outText = new TextBlock { Name = "CtrlOutText_" + tag, FontSize = 12, Foreground = Palette.Muted, TextAlignment = TextAlignment.Center, FontFamily = IlmenyxTheme.Mono };
             var c = new Canvas { Width = Pad, Height = Pad };
             c.Children.Add(new Ellipse { Width = Pad, Height = Pad, Fill = Palette.Panel, Stroke = Palette.Line, StrokeThickness = 1.5 });
             c.Children.Add(new Line { StartPoint = new Point(Pad / 2, 4), EndPoint = new Point(Pad / 2, Pad - 4), Stroke = Palette.Line, StrokeThickness = 1 });
             c.Children.Add(new Line { StartPoint = new Point(4, Pad / 2), EndPoint = new Point(Pad - 4, Pad / 2), Stroke = Palette.Line, StrokeThickness = 1 });
-            c.Children.Add(dz); c.Children.Add(line); c.Children.Add(dot);
+            c.Children.Add(dz); c.Children.Add(line); c.Children.Add(dot); c.Children.Add(outDot);
             AutomationProperties.SetName(c, left ? L.T("Analógico esquerdo") : L.T("Analógico direito"));
             Children.Add(new TextBlock { Text = left ? L.T("ANALÓGICO ESQUERDO") : L.T("ANALÓGICO DIREITO"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Palette.Faint, HorizontalAlignment = HorizontalAlignment.Center, LetterSpacing = 0.6 });
-            Children.Add(c); Children.Add(circ); Children.Add(verdict);
+            Children.Add(c); Children.Add(outText); Children.Add(circ); Children.Add(verdict);
             Deadzone = 0.1; Reset();
         }
 
-        public double Deadzone { set { double d = Pad / 2 * value * 2; dz.Width = dz.Height = d; Canvas.SetLeft(dz, Pad / 2 - d / 2); Canvas.SetTop(dz, Pad / 2 - d / 2); } }
+        public double Deadzone { set { dzValue = value; Draw(); double d = Pad / 2 * value * 2; dz.Width = dz.Height = d; Canvas.SetLeft(dz, Pad / 2 - d / 2); Canvas.SetTop(dz, Pad / 2 - d / 2); } }
 
         public void Reset() { trail.Clear(); drift = new DriftDetector(0.15, 120); Last = (0, 0); Draw(); }
 
@@ -555,6 +566,9 @@ public sealed class ControllersPage : StackPanel
             var pts = trail.Snapshot();
             line.Points = pts.Select(p => new Point(Pad / 2 + p.X * R, Pad / 2 + p.Y * R)).ToList();
             Canvas.SetLeft(dot, Pad / 2 + Last.X * R - 7); Canvas.SetTop(dot, Pad / 2 + Last.Y * R - 7);
+            var o = Output; Canvas.SetLeft(outDot, Pad / 2 + o.X * R - 5); Canvas.SetTop(outDot, Pad / 2 + o.Y * R - 5);
+            string fx = o.X.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture), fy = o.Y.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture);
+            outText.Text = L.T($"Saída: {fx}, {fy}");
             circ.Text = GamepadMath.Circularity(pts) is { } c ? L.T($"Circularidade: {(int)Math.Round(c * 100)}%") : L.T("Circularidade: gire o analógico");
             var v = drift.Verdict;
             verdict.Text = GamepadView.DriftText(v) + (v != DriftVerdict.None ? L.T($" ({(int)Math.Round(drift.OffsetMagnitude * 100)}%)") : "");

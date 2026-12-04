@@ -771,14 +771,14 @@ public sealed class UiSmokeApp : Application
             st.FpsSessions.Add(new FpsSession("Second Game With A Very Long Name To Trim", DateTimeOffset.UtcNow, 55, 41, 900, "Fixture GPU", "2560x1440", "Médio", P10Fps: 48, P90Fps: 63, ValidSeconds: 800));
             st.GameProfiles["Steam:100"] = new GameProfile { LastPlayed = DateTimeOffset.UtcNow.AddDays(-1), PlayedSeconds = 3 * 3600 + 20 * 60 };
         });
-        LauncherPage? page = null; CanRunPage? canRunPage = null; int canRunFetches = 0;
+        bool ledPads = true; LauncherPage? page = null; CanRunPage? canRunPage = null; int canRunFetches = 0;
         string canRunRoot = Path.Combine(root, "canrun"); Directory.CreateDirectory(canRunRoot);
         var pcFixture = new Ilmenyx.Core.LocalPc("AMD Ryzen 5 5600 6-Core Processor", "NVIDIA GeForce RTX 3060", 12UL << 30, false, (long)(15.5 * 1073741824), 200L << 30, "home", true);
         var (makeAchievements, _) = AchievementFixture();
         var window = new GamesWindow((owner, ct) => page = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, c) => throw new InvalidOperationException("The games window check must never launch a game."), owner, "AMD", true, ct, LauncherLayout.Showcase)
         {
-            FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
+            PadsConnected = () => ledPads, FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
             UmuProton = () => null, WaylandSession = () => true, IsRunning = (_, _, _) => Task.FromResult(false),
         }, makeAchievements, _ => canRunPage = new CanRunPage(CanRunFixtureServices(canRunRoot, () => pcFixture, () => false, () => canRunFetches++,
             "<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Memory:</strong> 8 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce GTX 1060 6GB</li><li><strong>Storage:</strong> 60 GB available space</li></ul>",
@@ -862,6 +862,19 @@ public sealed class UiSmokeApp : Application
         Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen); await Task.Delay(60);
         FocusIs(window, settingsButton); Check(Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "closing the drawer must enable the vitrine again");
         Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen); FocusIs(window, settingsButton);
+        // Remap editor in the drawer of a non-Steam game, then the cover badge on its poster (vitrine).
+        string badgeName = "LBadge_" + LauncherPage.SafeName("Manual:" + native);
+        Check(!Find<Border>(window, badgeName).IsVisible, "no cover badge before anything is configured");
+        Click(window, "LGame_" + LauncherPage.SafeName("Manual:" + native)); await Until(() => Text("LTitle") == "Native Game");
+        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
+        Find<Control>(window, "LRemapBox").BringIntoView(); await Task.Delay(300); Capture(window, "remap-drawer-1180x780.png");
+        Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen); await Task.Delay(250);
+        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle configurado: botões remapeados (controle conectado)");
+        Check(Find<Border>(window, badgeName).IsVisible, "cover badge after remapping");
+        Find<Border>(window, badgeName).BringIntoView(); await Task.Delay(250); Capture(window, "cover-badge-vitrine.png");
+        ledPads = false; await Until(() => page!.PadLedOn == false && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle configurado: botões remapeados (nenhum controle conectado)"); await Task.Delay(250); Capture(window, "cover-badge-vitrine-off.png"); ledPads = true;
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Task.Delay(250);
         async Task Size(double w, double h)
         {
             for (int i = 0; i < 3; i++) { window.Width = w + 2; window.Height = h + 2; await Task.Delay(120); window.Width = w; window.Height = h; await Task.Delay(300); if (Math.Abs(window.Bounds.Width - w) < 3) break; }
@@ -1823,6 +1836,15 @@ public sealed class UiSmokeApp : Application
         Find<Slider>(host, "CtrlDeadzone").Value = 0.25; await Until(() => Find<TextBlock>(host, "CtrlDeadzoneText").Text == "Zona morta: 25%");
         Check(Math.Abs(page.DeadzoneValue - 0.25) < 1e-9, "dead zone is kept in the page state");
         await Task.Delay(150); Capture(host, "controllers-calibrate.png");
+        // Preview of dead zone + curve: raw point (hollow) and output point (filled). 0.5 right, dead zone 25%, soft curve: ((0.5-0.25)/0.75)^2 = 0.11.
+        Find<StackPanel>(host, "CtrlCurvePanel").Children.OfType<Button>().ElementAt(1).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fake.Push!(FakeControllers.State(lx: 0.5, ly: 0));
+        await Until(() => Find<TextBlock>(host, "CtrlOutText_L").Text == "Saída: +0.11, 0.00");
+        Find<StackPanel>(host, "CtrlCurvePanel").Children.OfType<Button>().ElementAt(2).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => Find<TextBlock>(host, "CtrlOutText_L").Text == "Saída: +0.58, 0.00"); // sqrt(0.333)
+        fake.Push!(FakeControllers.State(lx: 0.1, ly: 0)); await Until(() => Find<TextBlock>(host, "CtrlOutText_L").Text == "Saída: 0.00, 0.00"); // inside the dead zone
+        fake.Push!(FakeControllers.State(lx: 0.7, ly: -0.3)); await Task.Delay(250); Capture(host, "controllers-calibrate-preview.png");
+        Find<StackPanel>(host, "CtrlCurvePanel").Children.OfType<Button>().ElementAt(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click(host, "BtnCalibReset"); await Until(() => Find<TextBlock>(host, "CtrlCirc_L").Text == "Circularidade: gire o analógico");
         // Light read-only note appears on the next refresh (poll every ~2 s).
         Click(host, "CtrlPill_test");
@@ -2954,14 +2976,14 @@ public sealed class UiSmokeApp : Application
         File.WriteAllText(Path.Combine(steam, "config", "config.vdf"), "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"200\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton10-25\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n");
         string localConfig = Path.Combine(steam, "userdata/1/config/localconfig.vdf"); File.WriteAllText(localConfig, "\"UserLocalConfigStore\"\n{\n}\n");
         string settingsPath = Path.Combine(root, "cfg2/settings.json");
-        Window? lhost = null; var emuPad = new FakeEmuPad(); string? emuEnv = null, emuNote = null; bool emuPadAlive = false; int emuOpened = 0;
+        bool padsFixture = true; Window? lhost = null; var emuPad = new FakeEmuPad(); string? emuEnv = null, emuNote = null; bool emuPadAlive = false; int emuOpened = 0;
         var launcher = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, ct) =>
             {
                 emuEnv = p.SessionEnvironment is null ? "" : string.Join(";", p.SessionEnvironment.Select(e => e.Key + "=" + e.Value)); emuNote = Find<TextBlock>(lhost!, "LEmuStatus").Text; emuPadAlive = !emuPad.Disposed;
                 return Task.FromResult<FpsSession?>(null);
             }, () => lhost, "NVIDIA", false, CancellationToken.None)
-        { WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3", Emulation = new ControllerEmulation(() => [FakeDualSense], () => true, (_, _, _) => { emuOpened++; return emuPad; }) };
+        { PadsConnected = () => padsFixture, WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3", Emulation = new ControllerEmulation(() => [FakeDualSense], () => true, (_, _, _) => { emuOpened++; return emuPad; }) };
         lhost = new Window { Width = 1100, Height = 800, Content = launcher }; lhost.Show();
         await Until(() => launcher.Games.Count == 1);
         Click(lhost, "LGame_Steam_200");
@@ -2997,7 +3019,23 @@ public sealed class UiSmokeApp : Application
         emuChoices[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => launcher.Profile!.EmulateAs == "xbox360");
         Find<Slider>(lhost, "LEmuDeadzone").Value = 0.2; await Until(() => launcher.Profile!.ControllerDeadzone == 0.2 && Find<TextBlock>(lhost, "LEmuDeadzoneText").Text == "Zona morta: 20%");
         Check(IlmenyxSettings.Load(settingsPath).GameProfiles.Values.Any(gp => gp is { EmulateAs: "xbox360", ControllerDeadzone: 0.2 }), "emulation choice persisted");
+        // Remap editor: presets and dropdowns edit the profile; the cover badge (classic list) appears with the configuration.
+        Click(lhost, "LRemapSwapAB"); await Until(() => launcher.Profile!.ButtonRemap is { Count: 2 } r && r["South"] == "East" && r["East"] == "South");
+        Check(Find<ComboBox>(lhost, "LRemap_South").SelectedIndex == 1 && Find<ComboBox>(lhost, "LRemap_East").SelectedIndex == 0, "dropdowns follow the preset");
+        Find<ComboBox>(lhost, "LRemap_West").SelectedIndex = 3; await Until(() => launcher.Profile!.ButtonRemap!.GetValueOrDefault("West") == "North");
+        Click(lhost, "LRemapSwapXY"); await Until(() => launcher.Profile!.ButtonRemap!.GetValueOrDefault("North") == "West");
+        Find<WrapPanel>(lhost, "LCurvePanel").Children.OfType<Button>().ElementAt(1).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => launcher.Profile!.ResponseCurve == "suave");
+        Check(IlmenyxSettings.Load(settingsPath).GameProfiles.Values.Any(gp => gp is { ResponseCurve: "suave", ButtonRemap.Count: 4 }), "remap and curve persisted");
+        await Until(() => launcher.PadLedOn == true);
+        var badge = lhost.GetVisualDescendants().OfType<Border>().Single(b => b.Name?.StartsWith("LBadge_", StringComparison.Ordinal) == true && b.IsVisible);
+        Check(Avalonia.Controls.ToolTip.GetTip(badge) as string == "Controle configurado: Xbox 360, botões remapeados, zona morta 20%, curva suave (controle conectado)" && Avalonia.Automation.AutomationProperties.GetName(badge) == (string)Avalonia.Controls.ToolTip.GetTip(badge)!, "badge tooltip/name: " + Avalonia.Controls.ToolTip.GetTip(badge));
         await Themes(lhost, "emulation-card-win", Find<StackPanel>(lhost, "LControllerCard"));
+        await Themes(lhost, "remap-editor-card", Find<StackPanel>(lhost, "LRemapBox"));
+        await Task.Delay(200); Capture(lhost, "cover-badge-classic.png");
+        padsFixture = false; await Until(() => launcher.PadLedOn == false && (Avalonia.Controls.ToolTip.GetTip(badge) as string)!.EndsWith("(nenhum controle conectado)", StringComparison.Ordinal)); await Task.Delay(200); Capture(lhost, "cover-badge-classic-off.png"); padsFixture = true;
+        Click(lhost, "LRemapReset"); await Until(() => launcher.Profile!.ButtonRemap is null);
+        Find<WrapPanel>(lhost, "LCurvePanel").Children.OfType<Button>().ElementAt(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => launcher.Profile!.ResponseCurve is null);
+        Find<Slider>(lhost, "LEmuDeadzone").Value = 0.2;
         Click(lhost, "BtnPlay"); await Until(() => emuEnv is not null && emuPad.Disposed);
         Check(emuOpened == 1 && emuPadAlive && emuEnv!.Contains("SDL_JOYSTICK_HIDAPI=0") && emuEnv.Contains("SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x0ce6"), "launch with emulation: env " + emuEnv);
         Check(emuNote!.StartsWith("Emulação de controle ativa", StringComparison.Ordinal), "status line while active: " + emuNote);
