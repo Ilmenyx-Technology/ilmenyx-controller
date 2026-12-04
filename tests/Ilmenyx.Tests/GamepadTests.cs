@@ -230,4 +230,26 @@ public sealed class GamepadTests
         Assert.True(LinuxGamepads.SetLight(fs, ds, 300, 0, 7)); Assert.Equal("255 0 7", fs.Written.Single().Value);
         Assert.Null(LinuxGamepads.ReadLight(fs, LinuxGamepads.Enumerate(fs)[1]));
     }
+
+    [Fact]
+    public void DualShock4SplitLedsAreScaledAndWrittenOnlyWhenAllThreeAreWritable()
+    {
+        var fs = Sys(); var ds = LinuxGamepads.Enumerate(fs)[0];
+        fs.Links.Remove("/sys/class/leds/input9:rgb:indicator"); fs.Files.Remove("/sys/class/leds/input9:rgb:indicator/multi_intensity");
+        foreach (var (c, v) in new[] { ("red", "0"), ("green", "0"), ("blue", "64") })
+        {
+            fs.Links[$"/sys/class/leds/input9:{c}"] = Dev + $"/leds/input9:{c}";
+            fs.Files[$"/sys/class/leds/input9:{c}/brightness"] = v + "\n"; fs.Files[$"/sys/class/leds/input9:{c}/max_brightness"] = "255\n";
+        }
+        var l = LinuxGamepads.ReadLight(fs, ds)!;
+        Assert.Equal((0, 0, 64), (l.Red, l.Green, l.Blue)); Assert.False(l.CanWrite);
+        Assert.False(LinuxGamepads.SetLight(fs, ds, 255, 0, 0)); Assert.Empty(fs.Written);
+        fs.Writable.Add("/sys/class/leds/input9:red/brightness"); fs.Writable.Add("/sys/class/leds/input9:green/brightness");
+        Assert.False(LinuxGamepads.ReadLight(fs, ds)!.CanWrite);
+        fs.Writable.Add("/sys/class/leds/input9:blue/brightness");
+        Assert.True(LinuxGamepads.ReadLight(fs, ds)!.CanWrite);
+        Assert.True(LinuxGamepads.SetLight(fs, ds, 255, 0, 7));
+        Assert.Equal(["255", "0", "7"], new[] { "red", "green", "blue" }.Select(c => fs.Written[$"/sys/class/leds/input9:{c}/brightness"]));
+        Assert.Null(LinuxGamepads.ReadLight(fs, LinuxGamepads.Enumerate(fs)[1])); // another pad (no input9 folder above its event node)
+    }
 }

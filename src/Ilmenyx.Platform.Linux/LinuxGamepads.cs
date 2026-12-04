@@ -244,21 +244,51 @@ public static class LinuxGamepads
         return null;
     }
 
-    /// <summary>Multicolor LED (DualSense). DualShock 4 exposes separate red/green/blue LEDs, not handled: null.</summary>
+    /// <summary>Split red/green/blue LEDs (DualShock 4 on hid-playstation): <c>input&lt;N&gt;:red|green|blue</c>, N being the pad's own input device (the folder above its event node). Returns the three led folders, or null.</summary>
+    private static string[]? SplitLeds(IGamepadFs fs, GamepadInfo g, string root)
+    {
+        string? input = EventReal(fs, g)?.Split('/').Reverse().FirstOrDefault(x => x.Length > 5 && x.StartsWith("input", StringComparison.Ordinal) && x[5..].All(char.IsAsciiDigit));
+        if (input is null) return null;
+        var list = fs.List(root);
+        var dirs = new[] { "red", "green", "blue" }.Select(c => root + "/" + input + ":" + c).ToArray();
+        return dirs.All(list.Contains) ? dirs : null;
+    }
+
+    private static int MaxBrightness(IGamepadFs fs, string dir) => int.TryParse(fs.ReadText(dir + "/max_brightness")?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int m) && m > 0 ? m : 255;
+
+    /// <summary>Pad light: the multicolor LED (DualSense) or the three split LEDs (DualShock 4), values scaled to 0..255; CanWrite only when every file is writable by the user.</summary>
     public static GamepadLight? ReadLight(IGamepadFs fs, GamepadInfo g, string root = "/sys/class/leds")
     {
         string? file = LightFile(fs, g, root);
+        if (file is null && SplitLeds(fs, g, root) is { } dirs)
+        {
+            var v = new int[3];
+            for (int i = 0; i < 3; i++)
+                if (!int.TryParse(fs.ReadText(dirs[i] + "/brightness")?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int b)) return null;
+                else v[i] = Math.Clamp((int)Math.Round(b * 255.0 / MaxBrightness(fs, dirs[i])), 0, 255);
+            return new(v[0], v[1], v[2], dirs.All(d => fs.IsWritable(d + "/brightness")));
+        }
         var parts = file is null ? null : fs.ReadText(file)?.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts is not { Length: 3 } || !parts.All(s => int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out _))) return null;
         return new(int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), int.Parse(parts[2], CultureInfo.InvariantCulture), fs.IsWritable(file!));
     }
 
-    /// <summary>Writes only when the file is writable by the user (no sudo/pkexec). Returns false otherwise.</summary>
+    /// <summary>Writes only when the file(s) are writable by the user (no sudo/pkexec). Returns false otherwise.</summary>
     public static bool SetLight(IGamepadFs fs, GamepadInfo g, int r, int gr, int b, string root = "/sys/class/leds")
     {
         string? file = LightFile(fs, g, root);
-        if (file is null || !fs.IsWritable(file)) return false;
-        try { fs.WriteText(file, string.Create(CultureInfo.InvariantCulture, $"{Math.Clamp(r, 0, 255)} {Math.Clamp(gr, 0, 255)} {Math.Clamp(b, 0, 255)}")); return true; }
+        try
+        {
+            if (file is null && SplitLeds(fs, g, root) is { } dirs)
+            {
+                if (!dirs.All(d => fs.IsWritable(d + "/brightness"))) return false;
+                var v = new[] { r, gr, b };
+                for (int i = 0; i < 3; i++) fs.WriteText(dirs[i] + "/brightness", (Math.Clamp(v[i], 0, 255) * MaxBrightness(fs, dirs[i]) / 255).ToString(CultureInfo.InvariantCulture));
+                return true;
+            }
+            if (file is null || !fs.IsWritable(file)) return false;
+            fs.WriteText(file, string.Create(CultureInfo.InvariantCulture, $"{Math.Clamp(r, 0, 255)} {Math.Clamp(gr, 0, 255)} {Math.Clamp(b, 0, 255)}")); return true;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
