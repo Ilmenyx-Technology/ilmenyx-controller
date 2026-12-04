@@ -212,3 +212,17 @@ public class KeyboardMouseTests
         Assert.Equal(17, K("W")); Assert.Equal(30, K("A")); Assert.Equal(31, K("S")); Assert.Equal(32, K("D")); Assert.Equal(57, K("Space")); Assert.Equal(103, K("Up")); Assert.Equal(2, K("1")); Assert.Equal(11, K("0")); Assert.Equal(0x110, K(KbmKeys.MouseLeft));
     }
 }
+
+public class StickClickViewTests
+{
+    [Fact]
+    public void ClickAndMovementAreSeparateLitParts()
+    {
+        var click = GamepadView.Lit(new GamepadState(0, 0, 0, 0, 0, 0, 0, 0, new HashSet<string> { GamepadButtons.L3 }));
+        Assert.Contains(GamepadButtons.L3, click); Assert.DoesNotContain("LeftStick", click); // click alone: no movement
+        var move = GamepadView.Lit(new GamepadState(0.8, 0, 0, 0.9, 0, 0, 0, 0, new HashSet<string>()));
+        Assert.Contains("LeftStick", move); Assert.Contains("RightStick", move); Assert.DoesNotContain(GamepadButtons.L3, move);
+        var both = GamepadView.Lit(new GamepadState(0.8, 0, 0, 0, 0, 0, 0, 0, new HashSet<string> { GamepadButtons.L3, GamepadButtons.R3 }));
+        Assert.Contains(GamepadButtons.L3, both); Assert.Contains(GamepadButtons.R3, both); Assert.Contains("LeftStick", both); Assert.DoesNotContain("RightStick", both);
+    }
+}

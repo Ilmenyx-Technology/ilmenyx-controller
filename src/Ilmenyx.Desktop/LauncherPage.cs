@@ -23,7 +23,7 @@ namespace Ilmenyx.Desktop;
 /// <summary>Classic: the full app's library (list + hero). Showcase: the games-only window, a console-style vitrine (big hero of the selected game, filter chips, grid of landscape covers, per-game settings in a side drawer).</summary>
 public enum LauncherLayout { Classic, Showcase }
 
-public sealed class LauncherPage : Grid
+public sealed partial class LauncherPage : Grid
 {
     public delegate Task<FpsSession?> LaunchFunc(LibGame game, GameProfile profile, string gpuVendor, Action<string> status, Action<string> learnedExe, CancellationToken ct);
 
@@ -216,7 +216,7 @@ public sealed class LauncherPage : Grid
     public ControllerEmulation Emulation { get; init; } = ControllerEmulation.Real();
     private readonly TextBlock emuStatus = new() { Name = "LEmuStatus", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
     private readonly TextBlock emuCardNote = new() { Name = "LEmuCardNote", FontSize = 12, Foreground = Palette.AccentText, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly TextBlock emuSteamHint = new() { Name = "LEmuSteamHint", Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação não vale para eles."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock emuSteamHint = new() { Name = "LEmuSteamHint", Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação e o teclado e mouse pelo controle não valem para eles."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly StackPanel emuBox = new() { Name = "LEmuBox" };
     private readonly TextBlock emuDeadzoneText = new() { Name = "LEmuDeadzoneText", FontSize = 12, Foreground = Palette.Muted };
     private readonly Slider emuDeadzone = new() { Name = "LEmuDeadzone", Minimum = 0, Maximum = ControllerEmulationModel.MaxDeadzone, Value = 0, SmallChange = 0.01, LargeChange = 0.05, MinWidth = 160 };
@@ -705,8 +705,9 @@ public sealed class LauncherPage : Grid
         emuBox.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { emuDeadzoneText, emuDeadzone } });
         emuBox.Children.Add(Row(L.T("Curva de resposta dos analógicos"), Wrap(curveChips.Panel)));
         BuildRemapEditor(Chosen);
+        BuildKeyboardMouseEditor(Chosen);
         emuBox.Children.Add(new TextBlock { Text = L.T("Só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução. O controle original fica escondido do jogo e volta ao fechar. Em Controles, na aba Emular, veja a permissão necessária (/dev/uinput)."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap });
-        var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), storeControllerNote, chkAccepts, emuCardNote, emuSteamHint, emuBox } });
+        var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), storeControllerNote, chkAccepts, emuCardNote, emuSteamHint, kbmBox, emuBox } });
         var quality = UiKit.Card(new StackPanel
         {
             Name = "QualityCard",
@@ -1188,7 +1189,7 @@ public sealed class LauncherPage : Grid
         if (g.IsWindowsManual) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
-        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
+        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam && !p.KeyboardMouseOn; ShowKeyboardMouse(p); emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
@@ -2066,9 +2067,10 @@ public sealed class LauncherPage : Grid
     /// </summary>
     private async Task<EmulationHandle?> StartEmulationAsync(LibGame g, GameProfile launchProfile, CancellationToken ct)
     {
-        if (!ControllerEmulationModel.ShouldRun(launchProfile.EmulateAs, launchProfile.Corrections)) return null;
+        bool kbm = launchProfile.KeyboardMouseOn; // wins over the Xbox emulation of the same game
+        if (!kbm && !ControllerEmulationModel.ShouldRun(launchProfile.EmulateAs, launchProfile.Corrections)) return null;
         if (g.IsSteam) { SetEmuNote(g.Key, L.T("Na Steam, use o Steam Input: a emulação do Ilmenyx não vale para jogos da Steam.")); return null; }
-        var h = await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
+        var h = kbm ? await Emulation.StartKeyboardMouseAsync(KeyboardMouseConfig.Parse(launchProfile.KeyboardMouseMap), ct) : await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
         if (h.Status != EmulationStatus.Active)
         {
             SetEmuNote(g.Key, L.T($"Emulação de controle não iniciada: {h.Reason}") + (h.Status == EmulationStatus.NoUinputAccess ? L.T(" Veja a aba Controles, Emular, para liberar.") : "") + L.T(" O jogo abre com o controle original."));

@@ -21,6 +21,12 @@ public sealed class ControllerDrawing : Canvas
     private Ellipse? leftKnob, rightKnob; private Rectangle? l2Fill, r2Fill;
     private readonly List<Path> leftCap = [], rightCap = [], lightbars = [];
     private Point leftC, rightC;
+    private Rect leftCapRect, rightCapRect;
+    private Point leftCapC, rightCapC; // art caps: center, for the pressed (scaled) look
+    private Rect leftWell, rightWell; private Ellipse? leftKnobRing, rightKnobRing; private Path? leftRing, rightRing;
+    /// <summary>Stick click (L3/R3): the cap shrinks to this, and a ring shows around the well.</summary>
+    private const double ClickScale = 0.9;
+    private static readonly IBrush RingBrush = Brushes.White;
     private double travel;
     private GamepadFamily family;
     private ArtModel model;
@@ -69,7 +75,7 @@ public sealed class ControllerDrawing : Canvas
     private void Reset(GamepadFamily f, ArtModel m)
     {
         family = f; model = m; Children.Clear(); paint.Clear(); live.Clear(); leftCap.Clear(); rightCap.Clear(); lightbars.Clear();
-        leftKnob = rightKnob = null; l2Fill = r2Fill = null; touchPad = null; touchDots.Clear(); Touches = []; TouchClick = false;
+        leftKnob = rightKnob = null; leftRing = rightRing = null; leftWell = rightWell = leftCapRect = rightCapRect = default; l2Fill = r2Fill = null; touchPad = null; touchDots.Clear(); Touches = []; TouchClick = false;
     }
 
     private void Build(GamepadFamily f, ArtModel m)
@@ -92,6 +98,7 @@ public sealed class ControllerDrawing : Canvas
             var geo = Geometry.Parse(s.Data); geo.Transform = new MatrixTransform(m);
             var p = new Path { Data = geo, StrokeThickness = art.Stroke, StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false };
             Children.Add(p);
+            if (s.Part is GamepadButtons.L3 or GamepadButtons.R3 || s.Kind == ArtKind.Cap) Track(s, Geometry.Parse(s.Data).Bounds.TransformToAABB(m));
             if (s.Clip is { } clip) { var cg = Geometry.Parse(clip); cg.Transform = new MatrixTransform(m); p.Clip = cg; }
             if (s.Kind == ArtKind.Trigger && s.Style?.Lit is { } tl)
             {
@@ -106,7 +113,7 @@ public sealed class ControllerDrawing : Canvas
                 case ArtKind.Plate: p.Fill = Palette.Card; p.Stroke = Palette.Line; break;
                 case ArtKind.Detail: p.Stroke = Palette.Line; p.StrokeThickness = art.Stroke * 0.8; break;
                 case ArtKind.Part: p.Stroke = Palette.Line; p.Fill = Palette.Hover; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Hover); break;
-                case ArtKind.Well: p.Stroke = Palette.Line; p.Fill = Palette.Bg; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Bg); break;
+                case ArtKind.Well: p.Stroke = Palette.Line; p.Fill = Palette.Bg; break; // L3/R3 shows as a ring (see BuildRings), not as a fill
                 case ArtKind.Glyphline: p.Stroke = Palette.Muted; p.StrokeThickness = art.Stroke * 0.8; OnPart(s.Part, on => p.Stroke = on ? Palette.OnFg : Palette.Muted); break;
                 case ArtKind.Glyphfill: p.Fill = Palette.Muted; p.StrokeThickness = 0; OnPart(s.Part, on => p.Fill = on ? Palette.OnFg : Palette.Muted); break;
                 case ArtKind.Cap:
@@ -120,6 +127,7 @@ public sealed class ControllerDrawing : Canvas
                     break;
             }
         }
+        BuildRings();
         if (ControllerArt.TouchRect(model) is var (tx, ty, tw, th))
         {
             touchPad = new Border { Name = "CtrlTouchpad", Width = tw, Height = th, CornerRadius = new CornerRadius(th * 0.08), Background = Brushes.Transparent, BorderBrush = Palette.Faint, BorderThickness = new Thickness(art.Stroke), IsHitTestVisible = false };
@@ -138,6 +146,30 @@ public sealed class ControllerDrawing : Canvas
         }
     }
 
+    private void Track(ArtShape s, Rect r)
+    {
+        static Rect U(Rect a, Rect b) => a == default ? b : a.Union(b);
+        if (s.Part == GamepadButtons.L3) leftWell = U(leftWell, r); else if (s.Part == GamepadButtons.R3) rightWell = U(rightWell, r);
+        else if (s.Part == "LeftStick") leftCapRect = U(leftCapRect, r); else if (s.Part == "RightStick") rightCapRect = U(rightCapRect, r);
+    }
+
+    private Path? Ring(Rect well)
+    {
+        if (well == default) return null;
+        double rad = Math.Max(well.Width, well.Height) / 2;
+        var r = new Path { Data = new EllipseGeometry(new Rect(well.Center.X - rad - 3, well.Center.Y - rad - 3, 2 * rad + 6, 2 * rad + 6)), Stroke = RingBrush, StrokeThickness = Math.Max(2.5, rad * 0.09), IsVisible = false, IsHitTestVisible = false, Name = "CtrlRing" };
+        Children.Add(r); return r;
+    }
+
+    /// <summary>White ring around each stick well while L3/R3 is clicked; separate from the cap, which only moves with the axes.</summary>
+    private void BuildRings()
+    {
+        leftCapC = leftCapRect.Center; rightCapC = rightCapRect.Center;
+        leftRing = Ring(leftWell); rightRing = Ring(rightWell);
+        if (leftRing is { } l) OnPart(GamepadButtons.L3, on => l.IsVisible = on);
+        if (rightRing is { } r) OnPart(GamepadButtons.R3, on => r.IsVisible = on);
+    }
+
     /// <summary>Shape with its own colours (Pro Controller art): fixed fill/stroke, lit colour while its part is pressed, stick caps move with the axes.</summary>
     private void Styled(Path p, ArtShape s, ArtStyle st)
     {
@@ -145,7 +177,7 @@ public sealed class ControllerDrawing : Canvas
         p.Fill = idle; p.Stroke = st.Stroke is null ? null : new SolidColorBrush(Color.Parse(st.Stroke)); p.StrokeThickness = st.StrokeWidth;
         if (s.Kind == ArtKind.Cap) (s.Part == "LeftStick" ? leftCap : rightCap).Add(p);
         if (st.StrokeWidth >= 3) p.StrokeJoin = PenLineJoin.Miter; else p.StrokeLineCap = PenLineCap.Round; // thick strokes are the letters (square ends, mitred); thin ones are glyphs
-        if (st.Lit is { } lit && s.Part.Length > 0) { var on = new SolidColorBrush(Color.Parse(lit)); OnPart(s.Part, v => p.Fill = v ? on : idle); }
+        if (st.Lit is { } lit && s.Part.Length > 0 && s.Part is not (GamepadButtons.L3 or GamepadButtons.R3)) { var on = new SolidColorBrush(Color.Parse(lit)); OnPart(s.Part, v => p.Fill = v ? on : idle); }
         if (st.LitStroke is { } ls && s.Part.Length > 0) { var onS = new SolidColorBrush(Color.Parse(ls)); var idleS = p.Stroke; OnPart(s.Part, v => p.Stroke = v ? onS : idleS); }
     }
 
@@ -227,10 +259,13 @@ public sealed class ControllerDrawing : Canvas
         foreach (bool left in new[] { true, false })
         {
             var c = left ? ls : rs;
-            Part(left ? GamepadButtons.L3 : GamepadButtons.R3, new Ellipse { Width = StickR * 2, Height = StickR * 2 }, c.X - StickR, c.Y - StickR);
+            var well = new Ellipse { Width = StickR * 2, Height = StickR * 2, Stroke = Palette.Line, StrokeThickness = 1.5, Fill = Palette.Hover }; Add(well, c.X - StickR, c.Y - StickR); // L3/R3 shows as the ring below
             var knob = Add(new Ellipse { Width = KnobR * 2, Height = KnobR * 2, Fill = Palette.Muted, Stroke = Palette.Line, StrokeThickness = 1.5 }, c.X - KnobR, c.Y - KnobR);
             if (left) leftKnob = knob; else rightKnob = knob;
             OnPart(left ? "LeftStick" : "RightStick", on => knob.Fill = on ? Palette.Fg : Palette.Muted);
+            var ring = Add(new Ellipse { Width = StickR * 2 + 6, Height = StickR * 2 + 6, Stroke = RingBrush, StrokeThickness = 2.5, IsVisible = false, IsHitTestVisible = false, Name = "CtrlRing" }, c.X - StickR - 3, c.Y - StickR - 3);
+            if (left) leftKnobRing = ring; else rightKnobRing = ring;
+            OnPart(left ? GamepadButtons.L3 : GamepadButtons.R3, on => { ring.IsVisible = on; knob.RenderTransform = on ? new ScaleTransform(ClickScale, ClickScale) : null; });
         }
     }
 
@@ -255,7 +290,13 @@ public sealed class ControllerDrawing : Canvas
         foreach (var (name, p) in paint) p(Lit.Contains(name));
         Left = Unit(s.LeftX, s.LeftY); Right = Unit(s.RightX, s.RightY);
         Move(leftKnob, leftC, Left); Move(rightKnob, rightC, Right);
-        foreach (var (caps, v) in new[] { (leftCap, Left), (rightCap, Right) }) foreach (var p in caps) p.RenderTransform = new TranslateTransform(v.X * travel, v.Y * travel);
+        foreach (var (caps, v, center, click) in new[] { (leftCap, Left, leftCapC, Lit.Contains(GamepadButtons.L3)), (rightCap, Right, rightCapC, Lit.Contains(GamepadButtons.R3)) })
+            foreach (var p in caps)
+            {
+                // moving = translate only; clicking = also a slight shrink about the cap center (pressed in)
+                p.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute);
+                p.RenderTransform = new MatrixTransform((click ? Matrix.CreateTranslation(-center.X, -center.Y) * Matrix.CreateScale(ClickScale, ClickScale) * Matrix.CreateTranslation(center.X, center.Y) : Matrix.Identity) * Matrix.CreateTranslation(v.X * travel, v.Y * travel));
+            }
         foreach (var a in live) a(s);
         foreach (var (fill, left) in new[] { (l2Fill, true), (r2Fill, false) })
         {
