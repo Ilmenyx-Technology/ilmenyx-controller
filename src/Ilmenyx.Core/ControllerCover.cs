@@ -17,7 +17,7 @@ public static class ControllerCover
     public static CoverControllerReason Reason(GameProfile? p, bool isSteam, StoreControllerSupport store) =>
         store != StoreControllerSupport.Unknown || p?.AcceptsController == true ? CoverControllerReason.Accepts
         : !isSteam && !string.IsNullOrEmpty(p?.EmulateAs) ? CoverControllerReason.Emulation
-        : p?.KeyboardMouseMap is { Count: > 0 } ? CoverControllerReason.KeyboardMouse
+        : p?.KeyboardMouseOn == true ? CoverControllerReason.KeyboardMouse
         : CoverControllerReason.None;
 
     /// <summary>The icon shows only with a pad connected and a reason; the text is the reason (tooltip and accessible name). Null = hidden.</summary>

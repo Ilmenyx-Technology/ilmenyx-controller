@@ -66,7 +66,9 @@ public sealed class GameProfile
     public Dictionary<string, string>? ButtonRemap { get; set; }
     /// <summary>The user says this game accepts controllers (the switch for non-Steam games, or for a Steam game whose store page does not say). See <see cref="ControllerCover"/>.</summary>
     public bool AcceptsController { get; set; }
-    /// <summary>"Controller as keyboard/mouse" mapping (pad input → key/mouse name). Only the field and the cover rule exist so far; the editor comes later. Null or empty = none.</summary>
+    /// <summary>"Controller as keyboard/mouse" is on for this game (non-Steam, opened by Ilmenyx). Wins over "Emular como". See <see cref="KeyboardMouseConfig"/>.</summary>
+    public bool KeyboardMouseOn { get; set; }
+    /// <summary>The mapping (pad input → text, see <see cref="KeyboardMouseConfig.Parse"/>): LeftStick/RightStick/DPad modes and button → key or mouse button. Null or empty = blank.</summary>
     public Dictionary<string, string>? KeyboardMouseMap { get; set; }
     /// <summary>The corrections of this profile, normalized. See <see cref="ControllerCorrections"/>.</summary>
     [JsonIgnore] public ControllerCorrections Corrections => ControllerCorrections.Of(ControllerDeadzone, ResponseCurve, ButtonRemap);

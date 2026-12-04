@@ -28,7 +28,7 @@ public sealed class ControllerCoverTests : IDisposable
     [InlineData(false, true, U, true, true, CoverControllerReason.Accepts)]
     public void ReasonTruthTable(bool steam, bool accepts, StoreControllerSupport store, bool emulate, bool kbm, CoverControllerReason expected)
     {
-        var p = new GameProfile { AcceptsController = accepts, EmulateAs = emulate ? "xbox360" : null, KeyboardMouseMap = kbm ? Kbm : null };
+        var p = new GameProfile { AcceptsController = accepts, EmulateAs = emulate ? "xbox360" : null, KeyboardMouseOn = kbm, KeyboardMouseMap = kbm ? Kbm : null };
         Assert.Equal(expected, ControllerCover.Reason(p, steam, store));
         Assert.Equal(expected != CoverControllerReason.None, ControllerCover.Qualifies(p, steam, store));
     }
@@ -43,7 +43,7 @@ public sealed class ControllerCoverTests : IDisposable
         Assert.Null(ControllerCover.BadgeText(accepts, false, U, padConnected: false)); // no pad: hidden, no matter the reason
         Assert.Equal("Controle conectado · o jogo aceita controle", ControllerCover.BadgeText(accepts, false, U, true));
         Assert.Equal("Controle conectado · emulação como Xbox 360", ControllerCover.BadgeText(new GameProfile { EmulateAs = "xbox360" }, false, U, true));
-        Assert.Equal("Controle conectado · teclado e mouse pelo controle", ControllerCover.BadgeText(new GameProfile { KeyboardMouseMap = Kbm }, false, U, true));
+        Assert.Equal("Controle conectado · teclado e mouse pelo controle", ControllerCover.BadgeText(new GameProfile { KeyboardMouseOn = true, KeyboardMouseMap = Kbm }, false, U, true));
         Assert.Null(ControllerCover.BadgeText(new GameProfile(), false, U, true));
         Assert.Equal("Controle conectado · o jogo aceita controle", ControllerCover.BadgeText(null, true, Full, true));
     }

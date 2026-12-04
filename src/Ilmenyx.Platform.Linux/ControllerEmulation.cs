@@ -31,7 +31,7 @@ public sealed class EmulationHandle : IAsyncDisposable
 /// Starts a virtual pad for every connected pad that needs it (non-Xbox pads when emulating, any pad when corrections are active), only on request (the launcher, while a game it opened runs). Seams are injected so tests
 /// never touch /dev.
 /// </summary>
-public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumerate, Func<bool> hasAccess, Func<GamepadInfo, EmulationIdentity, ControllerCorrections, IEmulatedPad> open)
+public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumerate, Func<bool> hasAccess, Func<GamepadInfo, EmulationIdentity, ControllerCorrections, IEmulatedPad> open, Func<GamepadInfo, KeyboardMouseConfig, IEmulatedPad>? openKeyboardMouse = null)
 {
     private static readonly List<EmulationHandle> ActiveHandles = [];
     /// <summary>Names of the real pads being emulated right now (any game).</summary>
@@ -42,7 +42,7 @@ public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumera
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], () => false, (_, _, _) => throw new IOException());
         var fs = new GamepadFs();
-        return new(() => LinuxGamepads.Enumerate(fs), UinputGamepad.HasAccess, (g, id, c) => UinputGamepad.Open(g, id, c));
+        return new(() => LinuxGamepads.Enumerate(fs), UinputGamepad.HasAccess, (g, id, c) => UinputGamepad.Open(g, id, c), UinputKeyboardMouse.Open);
     }
 
     public bool HasAccess() => hasAccess();
@@ -69,6 +69,29 @@ public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumera
         var pads = plan.Select(t => t.Pad).ToList();
         var reason = string.Join("; ", plan.Select(t => t.Identity.Id == "original" ? L.T($"{t.Pad.Name} com as correções de botões e analógicos") : L.T($"{t.Pad.Name} aparece para o jogo como {t.Identity.Label}")));
         var handle = new EmulationHandle(EmulationStatus.Active, reason, pads, opened);
+        lock (ActiveHandles) ActiveHandles.Add(handle);
+        handle.Bind(ct);
+        return handle;
+    }
+
+    /// <summary>
+    /// "Controller as keyboard and mouse": every connected pad is grabbed and drives one virtual keyboard+mouse. Same lifecycle as <see cref="StartAsync"/>
+    /// (dispose when the game closes; cancelling <paramref name="ct"/> disposes too). Wins over the Xbox emulation for the game that asks for it.
+    /// </summary>
+    public async Task<EmulationHandle> StartKeyboardMouseAsync(KeyboardMouseConfig config, CancellationToken ct)
+    {
+        var all = await Task.Run(enumerate, ct);
+        if (all.Count == 0) return Done(EmulationStatus.NoPads, L.T("Nenhum controle conectado."));
+        if (openKeyboardMouse is null || !await Task.Run(hasAccess, ct)) return Done(EmulationStatus.NoUinputAccess, L.T("Sem permissão para criar controles virtuais (/dev/uinput)."));
+        var opened = new List<IEmulatedPad>();
+        try { foreach (var g in all) opened.Add(await Task.Run(() => openKeyboardMouse(g, config), ct)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            foreach (var p in opened) await p.DisposeAsync();
+            if (e is OperationCanceledException) throw;
+            return Done(EmulationStatus.Failed, e.Message);
+        }
+        var handle = new EmulationHandle(EmulationStatus.Active, string.Join("; ", all.Select(g => L.T($"{g.Name} age como teclado e mouse"))), all, opened);
         lock (ActiveHandles) ActiveHandles.Add(handle);
         handle.Bind(ct);
         return handle;

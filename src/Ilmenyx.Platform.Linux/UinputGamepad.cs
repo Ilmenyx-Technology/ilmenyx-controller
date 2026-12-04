@@ -15,13 +15,13 @@ public readonly record struct EvOut(ushort Type, ushort Code, int Value);
 /// <summary>ioctl numbers and byte builders for /dev/uinput.</summary>
 public static class Uinput
 {
-    public const ushort EvSyn = 0, EvKey = 1, EvAbs = 3, EvFf = 0x15, EvUinput = 0x0101, UiFfUpload = 1, UiFfErase = 2, FfRumble = 0x50, FfGain = 0x60;
+    public const ushort EvSyn = 0, EvKey = 1, EvAbs = 3, EvRel = 2, EvFf = 0x15, EvUinput = 0x0101, UiFfUpload = 1, UiFfErase = 2, FfRumble = 0x50, FfGain = 0x60;
     public const int SetupSize = 92, AbsSetupSize = 28, FfEffectSize = 48, FfUploadSize = 104, FfEraseSize = 12, MaxFfEffects = 16;
     /// <summary>A game may ask for an endless rumble (length 0) or a very long one: forwarded effects are capped at this length.</summary>
     public const int MaxForwardedRumbleMs = 10_000;
 
     private static nuint Ioc(uint dir, char type, int nr, int size) => (nuint)((dir << 30) | ((uint)size << 16) | ((uint)type << 8) | (uint)nr);
-    public static readonly nuint SetEvBit = Ioc(1, 'U', 100, 4), SetKeyBit = Ioc(1, 'U', 101, 4), SetAbsBit = Ioc(1, 'U', 103, 4), SetFfBit = Ioc(1, 'U', 107, 4),
+    public static readonly nuint SetEvBit = Ioc(1, 'U', 100, 4), SetKeyBit = Ioc(1, 'U', 101, 4), SetAbsBit = Ioc(1, 'U', 103, 4), SetRelBit = Ioc(1, 'U', 102, 4), SetFfBit = Ioc(1, 'U', 107, 4),
         DevSetup = Ioc(1, 'U', 3, SetupSize), AbsSetup = Ioc(1, 'U', 4, AbsSetupSize), DevCreate = Ioc(0, 'U', 1, 0), DevDestroy = Ioc(0, 'U', 2, 0),
         BeginFfUpload = Ioc(3, 'U', 200, FfUploadSize), EndFfUpload = Ioc(1, 'U', 201, FfUploadSize),
         BeginFfErase = Ioc(3, 'U', 202, FfEraseSize), EndFfErase = Ioc(1, 'U', 203, FfEraseSize),
