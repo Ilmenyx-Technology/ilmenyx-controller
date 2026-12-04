@@ -228,6 +228,64 @@ public sealed class LauncherPage : Grid
     public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
     private bool? padsOn;
     public bool? PadLedOn => padsOn;
+    // Steam store controller_support per AppID: cache first (7 days), then one slow queue; offline or rate-limited stops it for the session. Never on a timer.
+    private readonly Dictionary<string, StoreControllerSupport> storeSupport = [];
+    private readonly HashSet<string> supportTried = new(StringComparer.Ordinal);
+    private System.Threading.Channels.Channel<string>? supportQueue;
+    private static readonly CompatOnline SupportCache = new(CompatPaths.Folder());
+    /// <summary>Reads Steam's controller_support of an AppID (default: the Steam store through the Compatibility cache; FromCache = no network used). Settable for fixtures.</summary>
+    public Func<string, CancellationToken, Task<(StoreControllerSupport Support, bool FromCache)>>? FetchControllerSupport { get; init; }
+    private readonly CheckBox chkAccepts = new() { Name = "LChkAcceptsController", Content = L.T("Este jogo aceita controle"), FontSize = 13, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock storeControllerNote = new() { Name = "LStoreController", Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), IsVisible = false };
+
+    private StoreControllerSupport StoreSupportOf(LibGame g) => g.IsSteam ? storeSupport.GetValueOrDefault(g.Id) : StoreControllerSupport.Unknown;
+    private bool UsesController(LibGame g) => ControllerCover.Qualifies(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g));
+
+    /// <summary>Once per AppID and session, when its cover is first painted (the same moment as the other art lookups).</summary>
+    private void QueueControllerSupport(LibGame g)
+    {
+        if (!g.IsSteam || g.Id.Length is 0 or > 12 || !g.Id.All(char.IsAsciiDigit) || !supportTried.Add(g.Id)) return;
+        if (supportQueue is null) { supportQueue = System.Threading.Channels.Channel.CreateUnbounded<string>(); _ = Task.Run(SupportLoopAsync); }
+        supportQueue.Writer.TryWrite(g.Id);
+    }
+
+    private async Task SupportLoopAsync()
+    {
+        var fetch = FetchControllerSupport ?? ((id, ct) => SupportCache.ControllerSupportAsync(id, ct));
+        try
+        {
+            await foreach (var id in supportQueue!.Reader.ReadAllAsync(lifetime))
+            {
+                (StoreControllerSupport Support, bool FromCache) r;
+                try { r = await fetch(id, lifetime); }
+                catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or ArgumentException || e is TaskCanceledException && !lifetime.IsCancellationRequested) { supportQueue.Writer.TryComplete(); return; }
+                if (r.Support != StoreControllerSupport.Unknown)
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        storeSupport[id] = r.Support;
+                        foreach (var g in games.Where(x => x.IsSteam && x.Id == id)) RefreshBadge(g);
+                        if (showcase && (filter == GameFilter.Controller || !ControllerChipShown())) Filter();
+                        if (current?.Id == id && current.IsSteam) ShowControllerAccepts(current);
+                    });
+                if (!r.FromCache) await Task.Delay(1500, lifetime); // the store allows about 200 requests per 5 minutes
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private ToggleButton? ControllerChip() => chips.Children.OfType<ToggleButton>().FirstOrDefault(c => c.Name == "LFilter_" + GameFilter.Controller);
+    private bool ControllerChipShown() => ControllerChip()?.IsVisible == true;
+
+    /// <summary>Shows the Controle chip only while some game qualifies; returns whether one does.</summary>
+    private bool SyncControllerChip() { bool any = Visible().Any(UsesController); if (ControllerChip() is { } c) c.IsVisible = any; return any; }
+
+    private void ShowControllerAccepts(LibGame g)
+    {
+        var store = StoreSupportOf(g);
+        storeControllerNote.IsVisible = store != StoreControllerSupport.Unknown;
+        storeControllerNote.Text = store == StoreControllerSupport.Full ? L.T("A loja da Steam informa suporte a controle (completo).") : store == StoreControllerSupport.Partial ? L.T("A loja da Steam informa suporte a controle (parcial).") : "";
+        chkAccepts.IsVisible = store == StoreControllerSupport.Unknown;
+    }
     private readonly Dictionary<string, string> emuNotes = [];
     /// <summary>Reads the quality the game itself uses (default: its Unreal/Unity settings file). Settable for fixtures.</summary>
     public Func<LibGame, GameProfile, Task<DetectedQuality?>>? DetectQuality { get; init; }
@@ -382,10 +440,11 @@ public sealed class LauncherPage : Grid
         var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 22, 0, 12), Children = { new StackPanel { Spacing = 2, Children = { title, count } }, manage } };
         Grid.SetColumn(manage, 1);
 
-        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent) })
+        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
         {
             var chip = new ToggleButton { Name = "LFilter_" + value, Content = label, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
-            AutomationProperties.SetName(chip, label);
+            AutomationProperties.SetName(chip, value == GameFilter.Controller ? L.T("Jogáveis com controle") : label);
+            if (value == GameFilter.Controller) ToolTip.SetTip(chip, L.T("Jogáveis com controle"));
             // ToggleButton's template recolours the checked state itself: pin every state to the chip colours.
             foreach (var (key, brush) in new (string, IBrush)[] {
                 ("ToggleButtonBackgroundChecked", Palette.Fg), ("ToggleButtonBackgroundCheckedPointerOver", Palette.Fg), ("ToggleButtonBackgroundCheckedPressed", Palette.Fg),
@@ -518,7 +577,9 @@ public sealed class LauncherPage : Grid
             }
         });
 
-        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); RefreshBadge(current); }
+        chkAccepts.IsCheckedChanged += (_, _) => Chosen(p => p.AcceptsController = chkAccepts.IsChecked == true);
+        ToolTip.SetTip(chkAccepts, L.T("Marque se o jogo funciona com controle. A capa mostra o ícone de controle quando há um controle conectado."));
+        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); RefreshBadge(current); if (showcase && !SyncControllerChip() && filter == GameFilter.Controller) Filter(); }
         modeChips = new("LModePanel", [(L.T("Padrão do jogo"), "default"), (L.T("Tela cheia"), "full"), (L.T("Sem bordas"), "borderless"), (L.T("Janela"), "window")], "default", v => Chosen(p => p.WinMode = v));
         resChips = new("LResPanel", [(L.T("Padrão"), "default"), ("1280x720", "1280x720"), ("1920x1080", "1920x1080"), ("2560x1440", "2560x1440"), ("3840x2160", "3840x2160")], "default", v => Chosen(p => p.Res = v));
         // What the user plays with inside the game (not applied): recorded with each MangoHud session, which the measured-FPS card groups by resolution and quality.
@@ -645,7 +706,7 @@ public sealed class LauncherPage : Grid
         emuBox.Children.Add(Row(L.T("Curva de resposta dos analógicos"), Wrap(curveChips.Panel)));
         BuildRemapEditor(Chosen);
         emuBox.Children.Add(new TextBlock { Text = L.T("Só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução. O controle original fica escondido do jogo e volta ao fechar. Em Controles, na aba Emular, veja a permissão necessária (/dev/uinput)."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap });
-        var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), emuCardNote, emuSteamHint, emuBox } });
+        var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), storeControllerNote, chkAccepts, emuCardNote, emuSteamHint, emuBox } });
         var quality = UiKit.Card(new StackPanel
         {
             Name = "QualityCard",
@@ -945,9 +1006,11 @@ public sealed class LauncherPage : Grid
         bool anyRecent = Visible().Any(g => LastPlayedOf(g) is not null);
         if (recent is not null) recent.IsVisible = anyRecent;
         if (!anyRecent && filter == GameFilter.Recent) filter = GameFilter.All;
+        // "Controle" only exists once some game qualifies (store says so, the user marked it, emulation or keyboard/mouse mapping); no pad needed.
+        if (!SyncControllerChip() && filter == GameFilter.Controller) filter = GameFilter.All;
         foreach (var chip in chips.Children.OfType<ToggleButton>()) { bool on = chip.Name == "LFilter_" + filter; chip.IsChecked = on; UiKit.ChipStyle(chip, on); }
         posters.Children.Clear(); posterStates.Clear(); badges.Clear();
-        var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf)).ToList();
+        var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf, UsesController)).ToList();
         if (filter == GameFilter.Recent) shown = shown.OrderByDescending(g => LastPlayedOf(g)).ToList();
         foreach (var g in shown)
         {
@@ -1125,7 +1188,7 @@ public sealed class LauncherPage : Grid
         if (g.IsWindowsManual) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
-        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
+        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
@@ -1358,7 +1421,7 @@ public sealed class LauncherPage : Grid
     private Bitmap? ArtFor(LibGame g, bool hero, bool portrait = false)
     {
         if (CoverOf(g) is { } cover && GameArt.FromFile(cover, hero) is { } custom) return custom;
-        if (g.IsSteam) return GameArt.Steam(steamRoot, g.Id, hero, portrait);
+        if (g.IsSteam) { QueueControllerSupport(g); return GameArt.Steam(steamRoot, g.Id, hero, portrait); }
         if (g.Store == "Linux")
         {
             if (nativeArt.Cached(g.Id) is { } shot) return GameArt.FromFile(shot, hero);
@@ -2058,22 +2121,22 @@ public sealed class LauncherPage : Grid
         loading = was;
     }
 
-    /// <summary>Gamepad icon at the bottom-right of a cover, shown while the game's profile has emulation, remap or corrections (never for Steam games).</summary>
+    /// <summary>Gamepad icon at the bottom-right of a cover: white, no backdrop, shown only with a pad connected and a reason (see <see cref="ControllerCover"/>).</summary>
     private Border CoverBadge(LibGame g)
     {
-        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 9, 8), Child = UiKit.Icon(Icons.GamepadSolid, 18, Brushes.White) };
+        var b = new Border
+        {
+            Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 9, 8), Child = UiKit.Icon(Icons.GamepadSolid, 18, Brushes.White),
+            Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 0, BlurRadius = 6, Color = Color.Parse("#000000"), Opacity = 0.55 }, // soft dark halo keeps it readable on any art
+        };
         if (!badges.TryGetValue(g.Key, out var l)) badges[g.Key] = l = [];
         l.Add(b); PaintBadge(g, b); return b;
     }
 
     private void PaintBadge(LibGame g, Border b)
     {
-        string? t = ControllerEmulationModel.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, padsOn);
+        string? t = ControllerCover.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g), padsOn == true);
         b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
-        // On/off like a LED, no backdrop: white with a pad connected, black without one; a soft halo of the opposite tone keeps it readable on any art.
-        bool on = padsOn == true;
-        b.Child = UiKit.Icon(Icons.GamepadSolid, 18, on ? Brushes.White : Brushes.Black);
-        b.Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 0, BlurRadius = 6, Color = on ? Color.Parse("#000000") : Color.Parse("#FFFFFF"), Opacity = on ? 0.55 : 0.35 };
     }
 
     private async Task PollPadsAsync()

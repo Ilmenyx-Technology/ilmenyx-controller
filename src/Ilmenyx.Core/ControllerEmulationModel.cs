@@ -82,11 +82,6 @@ public static class ControllerEmulationModel
         return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
-    /// <summary>The cover badge: only for a game the pipeline can run for (never Steam, where Steam Input rules) and with something configured. Returns the tooltip text.</summary>
-    public static string? BadgeText(GameProfile? p, bool isSteam, bool? connected = null) =>
-        p is null || isSteam || Summary(p.EmulateAs, p.Corrections) is not { } s ? null
-        : L.T($"Controle configurado: {s}") + (connected is null ? "" : connected.Value ? L.T(" (controle conectado)") : L.T(" (nenhum controle conectado)"));
-
     /// <summary>
     /// The evdev grab hides the pad's event node only; SDL (and Proton through it) also reads hidraw. These two variables in the game's own
     /// environment make it ignore the real pads (vid/pid list) and skip HIDAPI, so it sees only the virtual Xbox pad. Empty list = no variables.

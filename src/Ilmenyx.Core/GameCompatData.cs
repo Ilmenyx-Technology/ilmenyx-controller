@@ -246,6 +246,17 @@ public sealed class CompatOnline
         return code == HttpStatusCode.NotFound ? null : DeckStatus.Parse(body);
     }
 
+    /// <summary>Steam's controller_support of a game (only the app id is sent; small filtered answer, cached 7 days with the file time, "absent" cached too).
+    /// FromCache tells the caller no network was used. Network errors throw and are not cached.</summary>
+    public async Task<(StoreControllerSupport Support, bool FromCache)> ControllerSupportAsync(string appId, CancellationToken ct = default)
+    {
+        string id = Id(appId);
+        string file = Path.Combine(cacheFolder, "online", "ctrl-" + id + ".json");
+        bool cached = false; try { cached = File.Exists(file) && utcNow() - File.GetLastWriteTimeUtc(file) < Ttl; } catch (IOException) { }
+        var (code, body) = await GetCachedAsync("ctrl-" + id, $"{SteamHost}/api/appdetails?appids={id}&filters=controller_support", 16384, ct);
+        return (code == HttpStatusCode.OK ? ControllerCover.ParseStore(body, id) : StoreControllerSupport.Unknown, cached);
+    }
+
     /// <summary>The whole AreWeAntiCheatYet list (~0.5 MB) is fetched once a week; null when the game is not in it (most single-player games).</summary>
     public async Task<AntiCheatInfo?> AntiCheatAsync(string appId, CancellationToken ct = default)
     {

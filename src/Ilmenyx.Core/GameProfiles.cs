@@ -64,6 +64,10 @@ public sealed class GameProfile
     public string? ResponseCurve { get; set; }
     /// <summary>Button remap: the pad's button (key) reaches the game as another one (value); canonical names of <see cref="GamepadButtons"/>. Null or empty = none.</summary>
     public Dictionary<string, string>? ButtonRemap { get; set; }
+    /// <summary>The user says this game accepts controllers (the switch for non-Steam games, or for a Steam game whose store page does not say). See <see cref="ControllerCover"/>.</summary>
+    public bool AcceptsController { get; set; }
+    /// <summary>"Controller as keyboard/mouse" mapping (pad input → key/mouse name). Only the field and the cover rule exist so far; the editor comes later. Null or empty = none.</summary>
+    public Dictionary<string, string>? KeyboardMouseMap { get; set; }
     /// <summary>The corrections of this profile, normalized. See <see cref="ControllerCorrections"/>.</summary>
     [JsonIgnore] public ControllerCorrections Corrections => ControllerCorrections.Of(ControllerDeadzone, ResponseCurve, ButtonRemap);
     /// <summary>Variables of this launch only (never saved): set by the launcher after the profile copy, e.g. the controller hiding of an emulated session.</summary>

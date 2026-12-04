@@ -114,18 +114,4 @@ public sealed class ControllerCorrectionsTests
         Assert.Empty(ControllerEmulationModel.Environment([X360]));
         Assert.Equal("0x054c/0x09cc", ControllerEmulationModel.Environment([X360, Ds4]).Single(e => e.Key == "SDL_GAMECONTROLLER_IGNORE_DEVICES").Value);
     }
-
-    [Fact]
-    public void BadgeShowsOnlyWhenSomethingIsConfiguredAndNotOnSteam()
-    {
-        Assert.Null(ControllerEmulationModel.BadgeText(null, false)); Assert.Null(ControllerEmulationModel.BadgeText(new GameProfile(), false));
-        Assert.Null(ControllerEmulationModel.BadgeText(new GameProfile { EmulateAs = "xbox360" }, true));
-        Assert.Equal("Controle configurado: Xbox 360, botões remapeados", ControllerEmulationModel.BadgeText(new GameProfile { EmulateAs = "xbox360", ButtonRemap = SwapAb }, false));
-        var cfg = new GameProfile { ButtonRemap = SwapAb };
-        Assert.Equal("Controle configurado: botões remapeados (controle conectado)", ControllerEmulationModel.BadgeText(cfg, false, true));
-        Assert.Equal("Controle configurado: botões remapeados (nenhum controle conectado)", ControllerEmulationModel.BadgeText(cfg, false, false));
-        Assert.Null(ControllerEmulationModel.BadgeText(new GameProfile(), false, true)); // the LED never makes an unconfigured game show the badge
-        Assert.Contains("curva suave", ControllerEmulationModel.BadgeText(new GameProfile { ResponseCurve = "suave" }, false));
-        Assert.Contains("zona morta 12%", ControllerEmulationModel.BadgeText(new GameProfile { ControllerDeadzone = 0.12 }, false));
-    }
 }
