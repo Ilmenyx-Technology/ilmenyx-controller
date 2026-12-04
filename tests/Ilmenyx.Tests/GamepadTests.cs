@@ -88,6 +88,16 @@ public sealed class GamepadTests
     private static InputEvent Key(int code, int v) => new(1, (ushort)code, v);
 
     [Fact]
+    public void XpadFaceButtonsSwapXAndY()
+    {
+        var r = new Dictionary<int, AbsRange> { [0] = new(0, -32768, 32767, 128) };
+        var xbox = new GamepadAccumulator(r, xpadFace: true); xbox.Apply(Key(0x133, 1));
+        Assert.Contains("West", xbox.Snapshot().Buttons);
+        var ps = new GamepadAccumulator(r); ps.Apply(Key(0x133, 1));
+        Assert.Contains("North", ps.Snapshot().Buttons);
+    }
+
+    [Fact]
     public void Xbox360LayoutTriggersAreZRzAndDpadIsHat()
     {
         var r = new Dictionary<int, AbsRange> { [0] = new(0, -32768, 32767, 128), [1] = new(0, -32768, 32767, 128), [2] = new(0, 0, 255, 0), [3] = new(0, -32768, 32767, 128), [4] = new(0, -32768, 32767, 128), [5] = new(0, 0, 255, 0) };

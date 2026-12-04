@@ -64,9 +64,12 @@ public sealed class GamepadAccumulator
     private readonly HashSet<string> _buttons = [];
     private int? _hatX, _hatY;
 
-    public GamepadAccumulator(IReadOnlyDictionary<int, AbsRange> ranges)
+    private readonly bool _xpadFace;
+
+    /// <param name="xpadFace">xpad (Xbox pads) reports the X button (west) as 0x133 and Y (north) as 0x134, the reverse of hid-playstation's BTN_WEST/BTN_NORTH use.</param>
+    public GamepadAccumulator(IReadOnlyDictionary<int, AbsRange> ranges, bool xpadFace = false)
     {
-        _ranges = ranges;
+        _ranges = ranges; _xpadFace = xpadFace;
         _altRight = !ranges.ContainsKey(3) && !ranges.ContainsKey(4) && ranges.ContainsKey(2) && ranges.ContainsKey(5);
         foreach (var (code, r) in ranges) SetAbs(code, r.Value);
     }
@@ -89,7 +92,8 @@ public sealed class GamepadAccumulator
 
     public void Apply(InputEvent e)
     {
-        if (e.Type == EvKey && ButtonNames.TryGetValue(e.Code, out var name)) { if (e.Value != 0) _buttons.Add(name); else _buttons.Remove(name); }
+        int code = _xpadFace && e.Code is 0x133 or 0x134 ? e.Code ^ 0x133 ^ 0x134 : e.Code;
+        if (e.Type == EvKey && ButtonNames.TryGetValue(code, out var name)) { if (e.Value != 0) _buttons.Add(name); else _buttons.Remove(name); }
         else if (e.Type == EvAbs) SetAbs(e.Code, e.Value);
     }
 
@@ -263,7 +267,7 @@ public static class LinuxGamepads
     {
         using SafeFileHandle h = File.OpenHandle(g.EventPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         int fd = (int)h.DangerousGetHandle();
-        var acc = new GamepadAccumulator(ReadRanges(fd));
+        var acc = new GamepadAccumulator(ReadRanges(fd), g.Family == GamepadFamily.Xbox);
         var keys = new byte[96]; // EVIOCGKEY: KEY_MAX 0x2ff -> 96 bytes
         unsafe { fixed (byte* kp = keys) if (IoctlPtr(fd, IoctlCode(2, keys.Length, 0x18), kp) == 0) acc.ApplyKeyBitmap(keys); }
         var buf = new byte[InputEvent.Size * 64];

@@ -10,7 +10,7 @@ A fase 1 só lê (sem captura exclusiva). A emulação (uinput + EVIOCGRAB) é d
 - **Id estável:** `vid:pid:uniq` (MAC no Bluetooth) ou `vid:pid:phys` (USB); nunca o número do `eventN`.
 - **Família:** por fabricante (045e Xbox, 054c PlayStation, 057e Nintendo, resto Genérico).
 - **Entrada:** `/dev/input/eventN` aberto só para leitura; `struct input_event` de 24 bytes (64 bits); faixas por `EVIOCGABS`. Estado publicado a cada `SYN_REPORT`. Ao iniciar a leitura, `EVIOCGKEY` e `EVIOCGABS` dão o estado atual (botão segurado ou analógico fora do centro aparecem de imediato).
-- **Mapeamento:** ABS_X/Y analógico esquerdo, ABS_RX/RY direito, ABS_Z/RZ gatilhos, ABS_HAT0X/Y direcional, `BTN_*` para nomes canônicos
+- **Mapeamento:** ABS_X/Y analógico esquerdo, ABS_RX/RY direito, ABS_Z/RZ gatilhos, ABS_HAT0X/Y direcional, `BTN_*` para nomes canônicos (no xpad, dos controles Xbox, 0x133 é o X, à esquerda, e 0x134 o Y, em cima: o inverso do hid-playstation, por isso a leitura troca os dois para a família Xbox)
   (South, East, West, North, L1, R1, L2, R2, L3, R3, Select, Start, Guide, DPad*). Vale também para o DualShock 4 (hid-sony desde o kernel 4.10 e
   hid-playstation). Reserva só para controles HID genéricos antigos sem ABS_RX/RY: ABS_Z/RZ vira o analógico direito e não há gatilho analógico. Y positivo = para baixo (convenção do evdev).
 - **Bateria:** `/sys/class/power_supply/*` com `scope=Device` ligado ao controle (nome com o MAC ou ancestral comum do nó de evento). Ausente = nulo.
