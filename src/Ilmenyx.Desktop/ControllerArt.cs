@@ -9,11 +9,11 @@ namespace Ilmenyx.Desktop;
 /// <summary>Role of a shape: how the drawing paints it and what state it follows.</summary>
 public enum ArtKind { Body, Plate, Detail, Part, Well, Glyphline, Glyphfill, Cap, Capdetail, Trigger, Lightbar, Colored }
 
-/// <summary>Explicit colours of a shape (hex): <see cref="Fill"/>/<see cref="Stroke"/> (null: none) and <see cref="Lit"/>, the fill while its part is pressed (null: never changes). Used by arts that keep their own palette (Pro Controller).</summary>
-public sealed record ArtStyle(string? Fill, string? Stroke, double StrokeWidth, string? Lit);
+/// <summary>Explicit colours of a shape (hex): <see cref="Fill"/>/<see cref="Stroke"/> (null: none) and <see cref="Lit"/>, the fill while its part is pressed (null: never changes). <see cref="LitStroke"/> is the stroke while pressed (letters and glyphs drawn as strokes). On a <see cref="ArtKind.Trigger"/> shape, <see cref="Lit"/> is the fill colour that rises from the bottom with the analog value. Used by arts that keep their own palette (Pro Controller, Xbox One/Series).</summary>
+public sealed record ArtStyle(string? Fill, string? Stroke, double StrokeWidth, string? Lit, string? LitStroke = null);
 
-/// <summary>One SVG path (already in the art's coordinates after <see cref="Matrix"/>: a 2x3 SVG matrix a,b,c,d,e,f, or null for identity). <see cref="Part"/> is the name from <see cref="GamepadButtons"/> or "LeftStick"/"RightStick". <see cref="Style"/> overrides the palette colours; <see cref="Group"/> "paddles" marks shapes only some models show.</summary>
-public sealed record ArtShape(ArtKind Kind, string Part, string Data, double[]? Matrix, ArtStyle? Style = null, string? Group = null);
+/// <summary>One SVG path (already in the art's coordinates after <see cref="Matrix"/>: a 2x3 SVG matrix a,b,c,d,e,f, or null for identity). <see cref="Part"/> is the name from <see cref="GamepadButtons"/> or "LeftStick"/"RightStick". <see cref="Style"/> overrides the palette colours; <see cref="Group"/> "paddles" marks shapes only some models show. <see cref="Clip"/> (path data in the same coordinates) limits where the shape is drawn.</summary>
+public sealed record ArtShape(ArtKind Kind, string Part, string Data, double[]? Matrix, ArtStyle? Style = null, string? Group = null, string? Clip = null);
 
 /// <summary>Letter drawn as text centred on a face button of the silhouette (Xbox A/B/X/Y); lit with the button named <see cref="Part"/>.</summary>
 public sealed record ArtLabel(string Part, string Text, double X, double Y, double Size);
@@ -27,7 +27,7 @@ public sealed record ArtSpec(string Name, double X0, double Y0, double Width, do
 
 internal static partial class ControllerArt
 {
-    public static ArtSpec? For(ArtModel m) => m switch { ArtModel.Xbox360 => Xbox360, ArtModel.DualShock4 => DualShock4, ArtModel.DualSense => DualSense, ArtModel.ProController or ArtModel.ProController2 => ProController, _ => null };
+    public static ArtSpec? For(ArtModel m) => m switch { ArtModel.Xbox360 => Xbox360, ArtModel.DualShock4 => DualShock4, ArtModel.DualSense => DualSense, ArtModel.ProController or ArtModel.ProController2 => ProController, ArtModel.XboxSeries => XboxSeries, _ => null };
 
     /// <summary>The touchpad area (x, y, width, height) in the art's own coordinates, for the models that have one; null otherwise.</summary>
     public static (double X, double Y, double W, double H)? TouchRect(ArtModel m) => m switch { ArtModel.DualShock4 => (230, 62, 140, 80), ArtModel.DualSense => (340, 150, 330, 190), _ => null };

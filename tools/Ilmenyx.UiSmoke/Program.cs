@@ -1725,6 +1725,7 @@ public sealed class UiSmokeApp : Application
     private static readonly GamepadInfo FakeNintendo = new("057e:2007:usb-fake-4", "Joy-Con (R)", 0x057e, 0x2007, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake4");
     private static readonly GamepadInfo FakePro = new("057e:2009:usb-fake-5", "Pro Controller", 0x057e, 0x2009, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake5");
     private static readonly GamepadInfo FakePro2 = new("057e:2069:usb-fake-6", "Pro Controller 2", 0x057e, 0x2069, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake6");
+    private static readonly GamepadInfo FakeXboxSeries = new("045e:0b12:usb-fake-7", "Xbox Wireless Controller", 0x045e, 0x0b12, GamepadBus.Usb, GamepadFamily.Xbox, "/dev/input/event-fake7");
     private static readonly GamepadInfo FakeXbox = new("045e:028e:usb-fake-1", "Controller Xbox 360", 0x045e, 0x028e, GamepadBus.Usb, GamepadFamily.Xbox, "/dev/input/event-fake2");
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -1766,15 +1767,15 @@ public sealed class UiSmokeApp : Application
         Check(page.Drawing.Lit.IsSupersetOf(["R3", "DPadLeft", "R1", "Guide", "RightStick"]), "Xbox lit parts");
         await Task.Delay(120); Capture(host, "controllers-test-xbox.png");
         // Model silhouettes: DualSense, DualShock 4, Xbox 360 and the generic (Nintendo) pad get the same injected state; each must pick its own art and light the same parts.
-        fake.Pads.Add(FakeDualShock4); fake.Pads.Add(FakeNintendo); fake.Pads.Add(FakePro); fake.Pads.Add(FakePro2);
-        await Until(() => cardList.Children.Count == 6);
+        fake.Pads.Add(FakeDualShock4); fake.Pads.Add(FakeNintendo); fake.Pads.Add(FakePro); fake.Pads.Add(FakePro2); fake.Pads.Add(FakeXboxSeries);
+        await Until(() => cardList.Children.Count == 7);
         int paths = 0;
-        foreach (var (pad, artModel, shot) in new[] { (FakeDualSense, ArtModel.DualSense, "dualsense"), (FakeDualShock4, ArtModel.DualShock4, "dualshock4"), (FakeXbox, ArtModel.Xbox360, "xbox360"), (FakeNintendo, ArtModel.Generic, "generic"), (FakePro, ArtModel.ProController, "procontroller"), (FakePro2, ArtModel.ProController2, "procontroller2") })
+        foreach (var (pad, artModel, shot) in new[] { (FakeDualSense, ArtModel.DualSense, "dualsense"), (FakeDualShock4, ArtModel.DualShock4, "dualshock4"), (FakeXbox, ArtModel.Xbox360, "xbox360"), (FakeNintendo, ArtModel.Generic, "generic"), (FakePro, ArtModel.ProController, "procontroller"), (FakePro2, ArtModel.ProController2, "procontroller2"), (FakeXboxSeries, ArtModel.XboxSeries, "xboxseries") })
         {
             Click(host, "CtrlCard_" + LauncherPage.SafeName(pad.Id));
             await Until(() => page.Selected!.Id == pad.Id && fake.Readers == 1);
             Check(page.Drawing.Model == artModel, shot + ": silhouette " + page.Drawing.Model);
-            fake.Push!(FakeControllers.State(lx: 0.88, ly: -0.47, rt: 1, buttons: ["South", "R1"]));
+            fake.Push!(artModel == ArtModel.XboxSeries ? FakeControllers.State(lx: -0.6, ly: 0.5, rt: 0.8, buttons: ["South", "R1", "DPadUp"]) : FakeControllers.State(lx: 0.88, ly: -0.47, rt: 1, buttons: ["South", "R1"]));
             await Until(() => page.Drawing.Lit.Contains("South"));
             Check(page.Drawing.Lit.IsSupersetOf(["South", "R1", "R2", "LeftStick"]) && !page.Drawing.Lit.Contains("L2"), shot + ": lit parts");
             // Letters as text on the Xbox 360 and generic drawings (one per face button); the PlayStation arts use shapes and the Pro art draws them as paths.
@@ -1785,17 +1786,18 @@ public sealed class UiSmokeApp : Application
             if (artModel == ArtModel.ProController2) Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Count() == paths + 4, shot + ": GL/GR paddles only on the Switch 2 Pro");
             if (pad.Family == GamepadFamily.PlayStation) { await Until(() => page.Drawing.LightColor == Avalonia.Media.Color.FromRgb(0, 0, 255)); Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(p => p.Fill is Avalonia.Media.ISolidColorBrush b && b.Color == Avalonia.Media.Color.FromRgb(0, 0, 255)), shot + ": lightbar shows the real light colour"); }
             await Task.Delay(150); Capture(host, $"controllers-art-{shot}.png");
-            if (artModel == ArtModel.ProController)
+            if (artModel is ArtModel.ProController or ArtModel.XboxSeries)
             {
-                fake.Push!(FakeControllers.State()); await Until(() => page.Drawing.Lit.Count == 0); await Task.Delay(150); Capture(host, "controllers-art-procontroller-idle.png");
+                fake.Push!(FakeControllers.State()); await Until(() => page.Drawing.Lit.Count == 0); await Task.Delay(150); Capture(host, $"controllers-art-{shot}-idle.png");
             }
+            if (artModel == ArtModel.XboxSeries) Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Count() > 50, "Xbox Series art is drawn with its own shapes");
         }
         // Minimum window at 200% text with the Pro Controller selected (nothing may stick out sideways).
         Click(host, "CtrlCard_" + LauncherPage.SafeName(FakePro.Id)); await Until(() => page.Selected!.Id == FakePro.Id && fake.Readers == 1);
         host.Width = 900; host.Height = 560; await Task.Delay(400);
         { var fonts = ScaleText(host, 2.0); await Task.Delay(300); Capture(host, "controllers-art-procontroller-900x560-text200.png"); foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size); }
         host.Width = 1180; host.Height = 780; await Task.Delay(300);
-        Click(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)); fake.Pads.Remove(FakeDualShock4); fake.Pads.Remove(FakeNintendo); fake.Pads.Remove(FakePro); fake.Pads.Remove(FakePro2);
+        Click(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)); fake.Pads.Remove(FakeDualShock4); fake.Pads.Remove(FakeNintendo); fake.Pads.Remove(FakePro); fake.Pads.Remove(FakePro2); fake.Pads.Remove(FakeXboxSeries);
         await Until(() => cardList.Children.Count == 2 && page.Selected!.Id == FakeXbox.Id && fake.Readers == 1);
         // Keyboard: arrows move between cards (one Tab stop) and between pills.
         Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)).Focus(); Key(host, Avalonia.Input.Key.Down); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)));
@@ -1901,7 +1903,7 @@ public sealed class UiSmokeApp : Application
         }
         host.Close();
         Check(fake.Readers == 0, "closing the page must stop the reader");
-        Console.WriteLine("PASS controllers page: cards by family, model silhouettes (DualSense, DualShock 4, Xbox 360 with its letters, generic, Nintendo Pro Controller with and without the Switch 2 paddles) with the same lit parts and the real lightbar colour, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
+        Console.WriteLine("PASS controllers page: cards by family, model silhouettes (DualSense, DualShock 4, Xbox 360 with its letters, Xbox One/Series, generic, Nintendo Pro Controller with and without the Switch 2 paddles) with the same lit parts and the real lightbar colour, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]

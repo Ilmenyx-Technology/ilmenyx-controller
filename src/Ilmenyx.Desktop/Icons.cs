@@ -9,6 +9,8 @@ public static class Icons
 {
     // Original drawing (not from MDI): rounded pad body with d-pad and two buttons cut out (even-odd).
     public const string Gamepad = "F0 M7,6 H17 A5,5 0 0 1 22,11 V15 A3,3 0 0 1 16.2,16 L15,14 H9 L7.8,16 A3,3 0 0 1 2,15 V11 A5,5 0 0 1 7,6 Z M7,9 H8.5 V10.5 H10 V12 H8.5 V13.5 H7 V12 H5.5 V10.5 H7 Z M16,9.5 A1,1 0 1 0 16,11.5 A1,1 0 1 0 16,9.5 Z M18.5,11.5 A1,1 0 1 0 18.5,13.5 A1,1 0 1 0 18.5,11.5 Z";
+    // Original drawing by the maintainer (PolyForm Noncommercial, not from MDI): solid pad silhouette, two rounded grips, plus and three dots cut out (even-odd). For small sizes (cover badge).
+    public const string GamepadSolid = "F0 M6,6 H18 A4,4 0 0 1 22,10 V16 A3.5,3.5 0 0 1 15.4,17.9 L14.2,15.5 H9.8 L8.6,17.9 A3.5,3.5 0 0 1 2,16 V10 A4,4 0 0 1 6,6 Z M5.9,7.8 H8.1 V9.9 H10.2 V12.1 H8.1 V14.2 H5.9 V12.1 H3.8 V9.9 H5.9 Z M15.9,8.2 A1.6,1.6 0 1 0 19.1,8.2 A1.6,1.6 0 1 0 15.9,8.2 Z M13.200000000000001,12.4 A1.6,1.6 0 1 0 16.400000000000002,12.4 A1.6,1.6 0 1 0 13.200000000000001,12.4 Z M18.599999999999998,12.4 A1.6,1.6 0 1 0 21.8,12.4 A1.6,1.6 0 1 0 18.599999999999998,12.4 Z";
     public const string Overview = "M19,5V7H15V5H19M9,5V11H5V5H9M19,13V19H15V13H19M9,17V19H5V17H9M21,3H13V9H21V3M11,3H3V13H11V3M21,11H13V21H21V11M11,15H3V21H11V15Z"; // mdiViewDashboardOutline
     public const string System = "M4,6H20V16H4M20,18A2,2 0 0,0 22,16V6C22,4.89 21.1,4 20,4H4C2.89,4 2,4.89 2,6V16A2,2 0 0,0 4,18H0V20H24V18H20Z"; // mdiLaptop
     public const string Sensors = "M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z"; // mdiThermometer

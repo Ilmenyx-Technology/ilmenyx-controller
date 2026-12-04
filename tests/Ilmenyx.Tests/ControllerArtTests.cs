@@ -19,6 +19,19 @@ public class ControllerArtTests
     [InlineData(GamepadFamily.PlayStation, 0x054c, 0x0ba0, ArtModel.DualShock4)]
     [InlineData(GamepadFamily.PlayStation, 0x1234, 0x0ce6, ArtModel.DualShock4)]
     [InlineData(GamepadFamily.Xbox, 0x045e, 0x028e, ArtModel.Xbox360)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0719, ArtModel.Xbox360)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x02a1, ArtModel.Xbox360)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x02d1, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x02dd, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x02e3, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x02ea, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b00, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b12, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b13, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b20, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b22, ArtModel.XboxSeries)]
+    [InlineData(GamepadFamily.Xbox, 0x045e, 0x0b0a, ArtModel.Xbox360)]
+    [InlineData(GamepadFamily.Xbox, 0x20d6, 0x0b12, ArtModel.Xbox360)]
     [InlineData(GamepadFamily.Nintendo, 0x057e, 0x2009, ArtModel.ProController)]
     [InlineData(GamepadFamily.Nintendo, 0x057e, 0x2069, ArtModel.ProController2)]
     [InlineData(GamepadFamily.Nintendo, 0x057e, 0x2007, ArtModel.Generic)]
@@ -28,6 +41,7 @@ public class ControllerArtTests
 
     [Theory]
     [InlineData(ArtModel.Xbox360)]
+    [InlineData(ArtModel.XboxSeries)]
     [InlineData(ArtModel.DualShock4)]
     [InlineData(ArtModel.DualSense)]
     [InlineData(ArtModel.ProController)]
@@ -55,6 +69,20 @@ public class ControllerArtTests
         // Digital ZL/ZR light as L2/R2; face buttons are all lit; the separator outline of the triggers has no fill and is never lit.
         Assert.Equal(["L2", "R2"], art.Shapes.Where(s => s.Part is "L2" or "R2").Select(s => s.Part).Distinct().Order());
         Assert.Contains(art.Shapes, s => s.Style is { Fill: null, Stroke: not null, Lit: null } && s.Group is null);
+    }
+
+    [Fact]
+    public void Xbox_Series_art_keeps_its_own_palette_fills_triggers_from_the_bottom_and_leaves_Share_unmapped()
+    {
+        var art = ControllerArt.For(ArtModel.XboxSeries)!;
+        Assert.All(art.Shapes, s => Assert.True(s.Style is not null, "Series art keeps its own palette"));
+        Assert.Equal(["L2", "R2"], art.Shapes.Where(s => s.Kind == ArtKind.Trigger).Select(s => s.Part).Order());
+        Assert.All(art.Shapes.Where(s => s.Kind == ArtKind.Trigger), s => Assert.NotNull(s.Style!.Lit));
+        Assert.Equal(4, art.Shapes.Count(s => s.Style!.LitStroke is not null && s.Part is "South" or "East" or "West" or "North")); // the letters light by stroke
+        Assert.Equal(2, art.Shapes.Count(s => s.Clip is not null)); // bumper separators, clipped to the bumpers
+        Assert.Equal(["DPadDown", "DPadLeft", "DPadRight", "DPadUp"], art.Shapes.Where(s => s.Part.StartsWith("DPad")).Select(s => s.Part).Order()); // each direction by itself, the centre never lights
+        Assert.DoesNotContain(art.Shapes, s => s.Part is "Share" or "Capture"); // KEY_RECORD is not read yet
+        Assert.Null(art.Labels);
     }
 
     [Fact]

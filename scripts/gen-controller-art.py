@@ -36,6 +36,7 @@ def ell_d(cx,cy,rx,ry):
 def iter_shapes(root):
     """yield (id,label,kind,d,matrix,style dict,order) for drawable shapes, matrices flattened from all ancestors."""
     out=[]
+    clips={c.get('id'):next(x for x in c.iter() if x.get('d')).get('d') for c in root.iter(NS+'clipPath')} # clipPath id -> path data (no transform assumed)
     def walk(e,m,gid,glabel):
         tag=e.tag.replace(NS,'')
         if tag in('defs','metadata','namedview','clipPath','title','style','text'): return
@@ -53,7 +54,8 @@ def iter_shapes(root):
         st=dict(p.split(':',1) for p in (a.get('style') or '').split(';') if ':' in p)
         for k in('fill','stroke','stroke-width','fill-rule'):
             if k in a: st[k]=a[k]
-        out.append(dict(id=a.get('id'),label=lab,gid=gid,glabel=glabel,d=d,m=m,style=st))
+        cp=re.match(r'url\(#([^)]+)\)',a.get('clip-path',''))
+        out.append(dict(id=a.get('id'),label=lab,gid=gid,glabel=glabel,d=d,m=m,style=st,clip=clips[cp.group(1)] if cp else None))
     walk(root,I,None,'')
     return out
 # --- rough bbox (curves via control points, arcs via exact center) ---
@@ -208,19 +210,60 @@ def build_pro(srcdir):
     out[0] = (k, p0, d0, m0, ("#2c3242", "#5a6580", 2.0, l0), g0)
     return out
 
-def pro_cs(shapes):
-    spec = PRO; x0, y0, x1, y1 = spec["box"]
+def pro_cs(shapes, spec=None, source=None):
+    spec = spec or PRO; x0, y0, x1, y1 = spec["box"]
+    source = source or "traçado a partir de imagem base gerada com IA pelo mantenedor e ajustada no GIMP, depois traçada; ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor."
     L = ["// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0", "// SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)",
-         "// Source: traçado a partir de imagem base gerada com IA pelo mantenedor e ajustada no GIMP, depois traçada; ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor.",
-         "// Original in Assets/Controllers/source/ProController.svg. Generated file: edit the generator, not this.",
+         f"// Source: {source}",
+         f"// Original in Assets/Controllers/source/{spec['file']}. Generated file: edit the generator, not this.",
          "namespace Ilmenyx.Desktop;", "", "internal static partial class ControllerArt", "{",
-         f"    public static readonly ArtSpec ProController = new(\"ProController\", {fmt(x0)}, {fmt(y0)}, {fmt(x1 - x0)}, {fmt(y1 - y0)}, {fmt(spec['stroke'])}, {fmt(spec['travel'])},", "    ["]
+         f"    public static readonly ArtSpec {spec['name']} = new(\"{spec['name']}\", {fmt(x0)}, {fmt(y0)}, {fmt(x1 - x0)}, {fmt(y1 - y0)}, {fmt(spec['stroke'])}, {fmt(spec['travel'])},", "    ["]
     q = lambda v: "null" if v is None else f'"{v}"'
-    for kind, part, d, m, (fill, stroke, sw, lit), group in shapes:
+    for kind, part, d, m, (fill, stroke, sw, lit, *ls), group, *clip in shapes:
         mm = "null" if m == I else "[" + ", ".join(fmt(v) for v in m) + "]"
-        L.append(f"        new(ArtKind.{CS_KIND[kind]}, \"{part}\", \"{d.strip()}\", {mm}, new({q(fill)}, {q(stroke)}, {fmt(sw)}, {q(lit)}){', ' + chr(34) + group + chr(34) if group else ''}),")
+        extra = (", " + q(ls[0])) if ls and ls[0] else ""
+        L.append(f"        new(ArtKind.{CS_KIND[kind]}, \"{part}\", \"{d.strip()}\", {mm}, new({q(fill)}, {q(stroke)}, {fmt(sw)}, {q(lit)}{extra}){', ' + chr(34) + group + chr(34) if group else ''}{', Clip: ' + q(clip[0].strip()) if clip and clip[0] else ''}),")
     L += ["    ]);", "}", ""]
     return "\n".join(L)
+
+# Xbox One / Series: same idea as the Pro Controller (own colours in the source SVG), plus the analog trigger fill (a "trigger_fill" shape per trigger,
+# painted with a gradient by the app), letters/glyphs drawn as strokes (ArtStyle.LitStroke) and the bumper separators clipped to the bumpers.
+XS = dict(file="XboxSeries.svg", out="XboxSeries", name="XboxSeries", box=(110, 215, 914, 835), stroke=1.5, travel=9)
+XS_PART = dict(bumper_l="L1", bumper_r="R1", stick_l_well="L3", stick_r_well="R3", stick_l_cap="LeftStick", stick_r_cap="RightStick",
+               btn_view="Select", btn_menu="Start", btn_guide="Guide", btn_a="South", btn_b="East", btn_x="West", btn_y="North",
+               dpad_up="DPadUp", dpad_down="DPadDown", dpad_left="DPadLeft", dpad_right="DPadRight")
+def build_xs(srcdir):
+    root = ET.parse(os.path.join(srcdir, XS["file"])).getroot()
+    out = []
+    for s in iter_shapes(root):
+        if s["id"] == "bg": continue
+        g = s["gid"] or s["id"]; i = s["id"] or ""
+        st = s["style"]; fill = st.get("fill", "none"); stroke = st.get("stroke")
+        part = XS_PART.get(i) or XS_PART.get(g, ""); lit = lit_stroke = None; kind = "colored"
+        if g in ("trigger_lt", "trigger_rt"):
+            if i == "trigger_fill": kind, part, lit = "trigger", "L2" if g == "trigger_lt" else "R2", MID
+            else: part = ""
+        elif g.startswith("bumper_") and not g.endswith("_sep"): lit = LIT
+        elif g.startswith("stick_") and g.endswith("_well"): lit = "#8b93a7" if i.startswith("fl_") else None
+        elif g.startswith("stick_"): kind = "cap" if part else "colored" # the cap only follows the axes: it keeps its colours
+        elif i.startswith("dpad_") and i != "dpad_mid": part = XS_PART[i]; lit = LIT
+        elif i.startswith("dpad_"): part = ""
+        elif g in ("btn_view", "btn_menu"):
+            if i.startswith("bf_"): lit = LIT
+            elif i == "" and stroke: lit_stroke = ICON
+        elif g == "btn_guide":
+            if i.startswith("bf_"): lit = LIT
+            elif i == "" and stroke: lit_stroke = "#8b93a7"
+            elif i == "": lit = "#c9cfdd"
+        elif g in ("btn_a", "btn_b", "btn_x", "btn_y"):
+            if i.startswith("bf_"): lit = LIT
+            elif i.startswith("letter_"): lit_stroke = ICON
+        if g == "btn_share": part = ""
+        if not (lit or lit_stroke or kind in ("cap", "trigger")): part = ""
+        d = ("F0 " if st.get("fill-rule") == "evenodd" else "") + s["d"]
+        style = (None if fill == "none" else fill, stroke, float(st.get("stroke-width", 0)) if stroke else 0, lit, lit_stroke)
+        out.append((kind, part, d, s["m"], style, None, s["clip"]))
+    return out
 
 KINDS = ["body", "plate", "detail", "part", "well", "glyphline", "glyphfill", "cap", "capdetail", "trigger", "lightbar", "colored"]
 CS_KIND = {k: k.capitalize() for k in KINDS}
@@ -292,5 +335,9 @@ def main():
     shapes = build_pro(src)
     with open(os.path.join(out, "ControllerArt.ProController.cs"), "w", encoding="utf-8") as f: f.write(pro_cs(shapes))
     print("ProController", len(shapes), "shapes")
+    shapes = build_xs(src)
+    with open(os.path.join(out, "ControllerArt.XboxSeries.cs"), "w", encoding="utf-8") as f:
+        f.write(pro_cs(shapes, XS, "traçado a partir de imagem base gerada com IA pelo mantenedor; gatilhos, letras, botões Ver/Menu/Compartilhar e Guia (sem logotipo) desenhados pelo mantenedor."))
+    print("XboxSeries", len(shapes), "shapes")
 
 if __name__ == "__main__": main()

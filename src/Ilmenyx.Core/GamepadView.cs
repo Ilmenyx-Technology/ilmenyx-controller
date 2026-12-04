@@ -3,14 +3,18 @@
 namespace Ilmenyx.Core;
 
 /// <summary>Which drawing the Controles page uses: a model-specific silhouette, or the generic vector pad.</summary>
-public enum ArtModel { Generic, Xbox360, DualShock4, DualSense, ProController, ProController2 }
+public enum ArtModel { Generic, Xbox360, XboxSeries, DualShock4, DualSense, ProController, ProController2 }
 
 /// <summary>View logic of the Controles page, kept free of UI types so it can be unit tested.</summary>
 public static class GamepadView
 {
-    /// <summary>Xbox family: the Xbox 360 silhouette; PlayStation: DualSense (054c:0ce6, 0df2) or the DualShock 4 one (also the default for other PlayStation pads); Nintendo Pro Controller (057e:2009) the Pro silhouette, and the Switch 2 Pro Controller (057e:2069) the same with the GL/GR paddles; other Nintendo/generic pads: the generic drawing.</summary>
+    /// <summary>Microsoft (045e) Xbox One, Elite and Series pads, from the kernel's xpad/hid tables: 02d1, 02dd, 02e0, 02e3, 02ea, 02fd, 0b00, 0b05, 0b12, 0b13, 0b20, 0b21, 0b22. The Adaptive Controller (0b0a) has another shape and is left out.</summary>
+    private static readonly HashSet<int> XboxSeriesPids = [0x02d1, 0x02dd, 0x02e0, 0x02e3, 0x02ea, 0x02fd, 0x0b00, 0x0b05, 0x0b12, 0x0b13, 0x0b20, 0x0b21, 0x0b22];
+
+    /// <summary>Xbox family: the Xbox One/Series silhouette for the pids above, otherwise the Xbox 360 one; PlayStation: DualSense (054c:0ce6, 0df2) or the DualShock 4 one (also the default for other PlayStation pads); Nintendo Pro Controller (057e:2009) the Pro silhouette, and the Switch 2 Pro Controller (057e:2069) the same with the GL/GR paddles; other Nintendo/generic pads: the generic drawing.</summary>
     public static ArtModel ArtFor(GamepadInfo g) => g.Family switch
     {
+        GamepadFamily.Xbox when g.Vid == 0x045e && XboxSeriesPids.Contains(g.Pid) => ArtModel.XboxSeries,
         GamepadFamily.Xbox => ArtModel.Xbox360,
         GamepadFamily.PlayStation => g.Vid == 0x054c && g.Pid is 0x0ce6 or 0x0df2 ? ArtModel.DualSense : ArtModel.DualShock4,
         GamepadFamily.Nintendo when g.Vid == 0x057e && g.Pid == 0x2009 => ArtModel.ProController,

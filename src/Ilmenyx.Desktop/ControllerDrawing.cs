@@ -92,6 +92,13 @@ public sealed class ControllerDrawing : Canvas
             var geo = Geometry.Parse(s.Data); geo.Transform = new MatrixTransform(m);
             var p = new Path { Data = geo, StrokeThickness = art.Stroke, StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false };
             Children.Add(p);
+            if (s.Clip is { } clip) { var cg = Geometry.Parse(clip); cg.Transform = new MatrixTransform(m); p.Clip = cg; }
+            if (s.Kind == ArtKind.Trigger && s.Style?.Lit is { } tl)
+            {
+                var rise = Color.Parse(tl); bool left = s.Part == GamepadButtons.L2; p.StrokeThickness = 0;
+                live.Add(st => p.Fill = RisingBrush(rise, GamepadView.Trigger(st, left)));
+                continue;
+            }
             if (s.Style is { } st) { Styled(p, s, st); continue; }
             switch (s.Kind)
             {
@@ -137,7 +144,20 @@ public sealed class ControllerDrawing : Canvas
         IBrush? idle = st.Fill is null ? null : new SolidColorBrush(Color.Parse(st.Fill));
         p.Fill = idle; p.Stroke = st.Stroke is null ? null : new SolidColorBrush(Color.Parse(st.Stroke)); p.StrokeThickness = st.StrokeWidth;
         if (s.Kind == ArtKind.Cap) (s.Part == "LeftStick" ? leftCap : rightCap).Add(p);
+        if (st.StrokeWidth >= 3) p.StrokeJoin = PenLineJoin.Miter; else p.StrokeLineCap = PenLineCap.Round; // thick strokes are the letters (square ends, mitred); thin ones are glyphs
         if (st.Lit is { } lit && s.Part.Length > 0) { var on = new SolidColorBrush(Color.Parse(lit)); OnPart(s.Part, v => p.Fill = v ? on : idle); }
+        if (st.LitStroke is { } ls && s.Part.Length > 0) { var onS = new SolidColorBrush(Color.Parse(ls)); var idleS = p.Stroke; OnPart(s.Part, v => p.Stroke = v ? onS : idleS); }
+    }
+
+    /// <summary>Colour that rises from the bottom of the shape with the analog value over a transparent top (the art draws the idle trigger underneath).</summary>
+    private static IBrush RisingBrush(Color c, double v)
+    {
+        if (v <= 0.01) return Brushes.Transparent;
+        if (v >= 0.99) return new SolidColorBrush(c);
+        return new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops =
+        {
+            new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Transparent, 1 - v), new GradientStop(c, 1 - v), new GradientStop(c, 1),
+        } };
     }
 
     /// <summary>Fill that rises from the bottom of the shape with the analog value (two hard gradient stops).</summary>

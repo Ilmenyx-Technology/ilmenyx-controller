@@ -82,3 +82,10 @@ path = "src/Ilmenyx.Desktop/Assets/Controllers/source/ProController.svg"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)"
 SPDX-License-Identifier = "PolyForm-Noncommercial-1.0.0"
+
+# Xbox One/Series drawing: the maintainer's own work (base image generated with AI by the maintainer, traced and redrawn by the maintainer).
+[[annotations]]
+path = "src/Ilmenyx.Desktop/Assets/Controllers/source/XboxSeries.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)"
+SPDX-License-Identifier = "PolyForm-Noncommercial-1.0.0"

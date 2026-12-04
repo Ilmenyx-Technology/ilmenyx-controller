@@ -2061,7 +2061,7 @@ public sealed class LauncherPage : Grid
     /// <summary>Gamepad pill at the bottom-right of a cover, shown while the game's profile has emulation, remap or corrections (never for Steam games).</summary>
     private Border CoverBadge(LibGame g)
     {
-        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 7, 7), Padding = new Thickness(6, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = new SolidColorBrush(Color.Parse("#B8101218")), Child = UiKit.Icon(Icons.Gamepad, 14, Brushes.White) };
+        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 7, 7), Padding = new Thickness(6, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = new SolidColorBrush(Color.Parse("#B8101218")), Child = UiKit.Icon(Icons.GamepadSolid, 16, Brushes.White) };
         if (!badges.TryGetValue(g.Key, out var l)) badges[g.Key] = l = [];
         l.Add(b); PaintBadge(g, b); return b;
     }
@@ -2071,7 +2071,7 @@ public sealed class LauncherPage : Grid
         string? t = ControllerEmulationModel.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, padsOn);
         b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
         // LED: lit (soft green-white) with a pad connected, dim and muted without one.
-        b.Child = UiKit.Icon(Icons.Gamepad, 14, padsOn == true ? new SolidColorBrush(Color.Parse("#C9F2D6")) : Palette.Muted); b.Child.Opacity = padsOn == true ? 1 : 0.4;
+        b.Child = UiKit.Icon(Icons.GamepadSolid, 16, padsOn == true ? new SolidColorBrush(Color.Parse("#C9F2D6")) : Palette.Muted); b.Child.Opacity = padsOn == true ? 1 : 0.4;
     }
 
     private async Task PollPadsAsync()
