@@ -1,7 +1,7 @@
-# Controles (gamepads) — Fase 1: leitura e matemática
+# Controles (gamepads): leitura, página e emulação como Xbox
 
-Estado: IMPLEMENTADO e testado só com fixtures; NÃO TESTADO com controle real (ver CTRL-01 e CTRL-02 em `Sem_teste.md`).
-Esta fase não tem interface, emulação (uinput) nem captura exclusiva (EVIOCGRAB).
+Estado: IMPLEMENTADO e testado só com fixtures e fakes; NÃO TESTADO com controle real (ver CTRL-01, CTRL-02 e CTRL-03 em `Sem_teste.md`).
+A fase 1 só lê (sem captura exclusiva). A emulação (uinput + EVIOCGRAB) é da fase 3, mais abaixo, e só existe durante um jogo marcado.
 
 ## O que é lido
 - **Lista:** `/proc/bus/input/devices` (blocos I/N/P/U/H/B). Controle = tem `BTN_SOUTH` e `ABS_X` e um `eventN`. Os irmãos de sensor de
@@ -29,13 +29,13 @@ Sem EVIOCGKEY inicial (botões já pressionados ao abrir só aparecem no próxim
 controles; só testado por fixture. Nintendo e controles genéricos usam o mapeamento padrão, sem validação.
 
 ## Segurança
-Nenhum teste abre `/dev`. Sem grab, sem uinput, sem escrita fora de LED gravável e do efeito de vibração por pedido explícito.
+Nenhum teste abre `/dev`. A leitura da página não usa grab nem uinput; só escreve em LED gravável e no efeito de vibração por pedido explícito. Grab e uinput só existem na emulação (fase 3).
 
 ## Página "Controles" (Desktop, fase 2)
 `ControllersPage.cs`, no app completo (grupo JOGOS, chave `controllers`) e como aba da janela só de Jogos (depois de "Meu PC roda isso?").
 Serviços injetáveis (`ControllersServices`: enumerar, ler, vibrar, bateria, luz); o smoke usa um falso, nunca abre `/dev/input`.
 
-- **Pílulas** Testar · Vibração · Calibrar (a ativa em branco, setas esquerda/direita; um só Tab). Emular entra na fase 3.
+- **Pílulas** Testar · Emular · Vibração · Calibrar (a ativa em branco, setas esquerda/direita; um só Tab; anel de foco redondo, dentro da pílula).
 - **Esquerda:** um cartão por controle (nome, USB/Bluetooth · família, bateria quando existe); o escolhido (ou com foco) ganha o anel branco. Setas cima/baixo.
 - **Centro (Testar):** desenho vetorial genérico, sem arte de marca. Xbox/Nintendo/genérico com letras (A B X Y; Nintendo na posição física), PlayStation com ✕ ○ □ △ desenhados como formas.
   Botões, direcional, bumpers, Select/Start/Guide e L3/R3 acendem; gatilhos enchem pelo valor; o ponto do analógico acompanha o eixo. A lógica (`GamepadView.Lit`, `Trigger`, `FaceLabel`, `DriftText`, `TrailBuffer`) fica no Core e tem testes.
@@ -44,5 +44,40 @@ Serviços injetáveis (`ControllersServices`: enumerar, ler, vibrar, bateria, lu
   (`DriftDetector`, alimentado a ~60 Hz por 120 amostras, ~2 s): "Sem deriva", "Possível deriva…", "Deriva: o analógico não volta ao centro". Segurar o analógico parece deriva: a tela pede para soltar analógicos e botões.
 - **Estados:** sem controle, mensagem amigável com dica de USB/Bluetooth; nó de evento que não abre, o motivo do sistema e a orientação (sem sudo: regras udev/`steam-devices` ou grupo `input`).
 - **Ciclo de vida:** a leitura começa quando a página fica visível e para ao ocultar (inclusive um ancestral oculto, como na janela de Jogos), ao sair ou ao fechar a janela. A interface aplica o estado mais novo a ~60 Hz (timer de 16 ms).
-  Hot-plug: nova enumeração a cada ~2 s enquanto visível (leitura de `/proc`), que também reinicia uma leitura encerrada. Janela minimizada continua lendo (não observamos o estado da janela).
+  Hot-plug: nova enumeração a cada ~2 s enquanto visível (leitura de `/proc`), que também reinicia uma leitura encerrada. Janela minimizada para a leitura e retoma ao restaurar (observa `WindowState`; no Wayland o compositor não informa o estado minimizado, então lá só vale a regra de visibilidade).
 
+## Emulação como Xbox por jogo (fase 3)
+Decisão do mantenedor: a emulação roda **somente** enquanto um jogo aberto pelo Ilmenyx está em execução **e** somente para jogos marcados no perfil. Ao fechar o jogo ela para.
+Nada é global e nada acontece ao abrir o app.
+
+- **Perfil do jogo** (`GameProfile`): `EmulateAs` (`null` = original, `xbox360`, `xboxone`) e `ControllerDeadzone` (0 a 0,5, opcional). Perfis antigos sem os campos continuam válidos.
+  Configurado na gaveta Configurações do jogo, seção **Controle** ("Emular como" e zona morta); vale na próxima abertura do jogo.
+- **Como funciona** (`UinputGamepad.cs`, `ControllerEmulation.cs`, Platform.Linux): para cada controle conectado que não seja Xbox, cria um controle virtual em `/dev/uinput`
+  com o nome e o id USB do xpad real (Xbox 360: "Microsoft X-Box 360 pad" 045e:028e; Xbox Series: "Microsoft Xbox One Controller" 045e:02ea), faixas do xpad
+  (analógicos −32768..32767, gatilhos 0..255 em ABS_Z/RZ, direcional ABS_HAT0X/Y −1..1) e `EV_FF`/`FF_RUMBLE`. O controle real recebe `EVIOCGRAB` (o jogo deixa de vê-lo
+  pelo evdev). Os eventos reais passam pelo mapa canônico para os códigos do xpad (Cross→BTN_A 0x130, Circle→BTN_B 0x131, Square→BTN_X 0x133, Triangle→BTN_Y 0x134,
+  L1/R1 0x136/0x137, Create/Options/PS 0x13a/0x13b/0x13c, L3/R3 0x13d/0x13e, gatilhos analógicos, direcional como hat) e pela zona morta radial do perfil.
+- **Vibração:** os pedidos do jogo ao controle virtual (`UI_BEGIN_FF_UPLOAD`/`UI_END_FF_UPLOAD`, apagar efeito e reprodução `EV_FF`) vão ao controle real **pelo mesmo descritor do grab**
+  (escritas por outro descritor são descartadas enquanto há grab). Duração limitada a 10 s (efeito sem fim também vira 10 s); efeitos são parados e apagados ao encerrar.
+- **hidraw:** o grab do evdev não esconde o hidraw que SDL/Proton leem. O jogo aberto pelo Ilmenyx recebe no ambiente `SDL_GAMECONTROLLER_IGNORE_DEVICES=0xVVVV/0xPPPP,…`
+  (os controles reais) e `SDL_JOYSTICK_HIDAPI=0` (`ControllerEmulationModel.Environment`, entregue por `GameProfile.SessionEnvironment`, que nunca é gravado).
+  Vale para jogos que o Ilmenyx abre diretamente (nativos, Proton/umu, Wine). Jogo Flatpak ou aberto por atalho de loja (`xdg-open`) não herda o ambiente.
+- **Limpeza:** tudo é liberado em `finally`: efeitos parados, `EVIOCGRAB` solto, `UI_DEV_DESTROY`, descritores fechados; também ao cancelar e quando o controle real é desconectado.
+  O controle virtual some ao fechar o jogo.
+- **Sem emulação (no-op com motivo):** controle que já é Xbox (vendor 045e) não é emulado; sem controle conectado; sem permissão no `/dev/uinput`; falha ao criar (o jogo abre normalmente com o controle original, e a linha de status diz o motivo).
+- **Jogos da Steam:** o ambiente deles não passa pelo Ilmenyx, então a emulação não vale; a gaveta e a aba mostram "Na Steam, use o Steam Input".
+- **Permissão no `/dev/uinput`:** sem sudo no Ilmenyx. A aba **Emular** mostra "Liberada" ou "Bloqueada" e, bloqueada, um comando para o usuário colar no Terminal (exibido, nunca executado):
+  uma regra udev (`KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"`) que dá acesso ao usuário da sessão, a mesma ideia do pacote `steam-devices`,
+  mais `modprobe uinput`. Instalar o `steam-devices` da distribuição também resolve. Depois pode ser preciso reconectar o controle ou reiniciar a sessão.
+- **Aba Emular:** explica o recurso, mostra a permissão, se há emulação ativa agora e os jogos marcados (nome e modo); não há chave global.
+
+### Estrutura de bytes e números usados (suposições conferidas contra os cabeçalhos do kernel)
+`uinput_setup` 92 bytes (input_id 4×u16, nome[80], ff_effects_max u32); `uinput_abs_setup` 28 bytes (code u16 + 2 de preenchimento + input_absinfo 6×s32);
+`uinput_ff_upload` 104 bytes (request_id, retval, effect 48, old 48); `uinput_ff_erase` 12 bytes; `input_event` 24 bytes (64 bits). Ioctls: `UI_DEV_SETUP` 0x405C5503, `UI_ABS_SETUP` 0x401C5504,
+`UI_DEV_CREATE` 0x5501, `UI_DEV_DESTROY` 0x5502, `UI_SET_EVBIT/KEYBIT/ABSBIT/FFBIT` 0x40045564/65/67/6B, `UI_BEGIN/END_FF_UPLOAD` 0xC06855C8/0x406855C9, `UI_BEGIN/END_FF_ERASE` 0xC00C55CA/0x400C55CB,
+`EVIOCGRAB` 0x40044590. Só 64 bits (como a vibração da fase 1). Os testes conferem os números e os layouts byte a byte, sem abrir dispositivo.
+
+### Limites e o que não foi testado
+Nenhum teste cria dispositivo virtual nem agarra controle real; o ciclo é testado com fakes (sem permissão, só Xbox, cancelamento, falha no meio). Com controle real: ver CTRL-03.
+O mapa de botões assume controles que seguem a convenção de posição do kernel (DualShock 4, DualSense); Nintendo e genéricos não foram validados. Controle sem gatilho analógico usa L2/R2 como 0/1.
+Zona morta é aplicada na emulação; a leitura da página Controles continua sem ela. Jogo com anti-cheat pode reagir a um controle virtual (não avaliado).

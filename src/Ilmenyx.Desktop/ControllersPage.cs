@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -26,13 +27,32 @@ public sealed record ControllersServices(
     Func<GamepadInfo, GamepadLight?> Light,
     Func<GamepadInfo, int, int, int, bool> SetLight)
 {
+    /// <summary>Whether /dev/uinput can be opened for writing (virtual pads), and the games marked for emulation (name, mode id, Steam game) and the real pads emulated right now.</summary>
+    public Func<bool> UinputAccess { get; init; } = () => false;
+    public Func<IReadOnlyList<MarkedGame>> MarkedGames { get; init; } = () => [];
+    public Func<IReadOnlyList<string>> ActivePads { get; init; } = () => [];
+
     public static ControllersServices Real()
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], (_, _, _) => Task.CompletedTask, (_, _, _, _, _) => Task.FromResult(false), _ => null, _ => null, (_, _, _, _) => false);
         var fs = new GamepadFs();
-        return new(() => LinuxGamepads.Enumerate(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b));
+        return new(() => LinuxGamepads.Enumerate(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b))
+        { UinputAccess = UinputGamepad.HasAccess, MarkedGames = Marked, ActivePads = () => ControllerEmulation.ActivePads };
+    }
+
+    private static IReadOnlyList<MarkedGame> Marked()
+    {
+        var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath());
+        return s.GameProfiles.Where(kv => ControllerEmulationModel.Identity(kv.Value.EmulateAs) is not null).Select(kv =>
+        {
+            int i = kv.Key.IndexOf(':'); string store = i < 0 ? "" : kv.Key[..i], id = i < 0 ? kv.Key : kv.Key[(i + 1)..];
+            string name = store == "Manual" ? s.CustomGames.FirstOrDefault(c => c.Exe == id) is { Name.Length: > 0 } c ? c.Name : System.IO.Path.GetFileNameWithoutExtension(id) : id;
+            return new MarkedGame(name, kv.Value.EmulateAs!, store == "Steam");
+        }).OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 }
+
+public sealed record MarkedGame(string Name, string Mode, bool Steam);
 
 /// <summary>Generic vector pad (no brand art). Parts light up from <see cref="GamepadState"/>; the family only changes the layout and the face-button glyphs.</summary>
 public sealed class ControllerDrawing : Canvas
@@ -136,7 +156,7 @@ public sealed class ControllerDrawing : Canvas
         foreach (var (fill, left) in new[] { (l2Fill, true), (r2Fill, false) })
         {
             if (fill is null) continue;
-            double v = GamepadView.Trigger(s, left); fill.Height = 24 * v; SetTop(fill, 26 - 24 * v);
+            double v = GamepadView.Trigger(s, left); fill.IsVisible = v > 0.01; fill.Height = 24 * v; SetTop(fill, 26 - 24 * v); // a zero-height rounded rect still draws slivers
         }
     }
 
@@ -145,7 +165,7 @@ public sealed class ControllerDrawing : Canvas
 
 public sealed class ControllersPage : StackPanel
 {
-    public enum PageMode { Test, Rumble, Calibrate }
+    public enum PageMode { Test, Emulate, Rumble, Calibrate }
     private const double Pad = 190, TrailSize = 200;
     private readonly ControllersServices services;
     private readonly CancellationToken lifetime;
@@ -156,7 +176,7 @@ public sealed class ControllersPage : StackPanel
     private readonly Grid body = new() { Name = "CtrlBody", ColumnSpacing = 18, RowSpacing = 18 };
     private readonly Border empty, errorBox;
     private readonly TextBlock errorText = new() { Name = "CtrlError", TextWrapping = TextWrapping.Wrap, Foreground = Palette.Warn, FontSize = 12.5 };
-    private readonly Panel testView = new(), rumbleView = new(), calibView = new();
+    private readonly Panel testView = new(), emulateView = new(), rumbleView = new(), calibView = new();
     private readonly TextBlock pressed = new() { Name = "CtrlPressed", FontSize = 12.5, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
     private readonly TextBlock selectedName = new() { Name = "CtrlSelectedName", FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly Dictionary<bool, (ProgressBar Bar, TextBlock Value)> triggers = [];
@@ -191,9 +211,9 @@ public sealed class ControllersPage : StackPanel
 
         var pillPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Name = "CtrlPills" };
         AutomationProperties.SetName(pillPanel, L.T("Modo de exibição"));
-        foreach (var (mode, label) in new[] { (PageMode.Test, L.T("Testar")), (PageMode.Rumble, L.T("Vibração")), (PageMode.Calibrate, L.T("Calibrar")) })
+        foreach (var (mode, label) in new[] { (PageMode.Test, L.T("Testar")), (PageMode.Emulate, L.T("Emular")), (PageMode.Rumble, L.T("Vibração")), (PageMode.Calibrate, L.T("Calibrar")) })
         {
-            var b = new Button { Name = "CtrlPill_" + mode.ToString().ToLowerInvariant(), Content = label, FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(15, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0) };
+            var b = new Button { Name = "CtrlPill_" + mode.ToString().ToLowerInvariant(), Content = label, FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(15, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0), FocusAdorner = RoundFocus() };
             AutomationProperties.SetName(b, label); var m = mode; b.Click += (_, _) => SetMode(m);
             pills[mode] = b; pillPanel.Children.Add(b);
         }
@@ -213,8 +233,8 @@ public sealed class ControllersPage : StackPanel
         // Left: cards. Center: the three views. Right: live facts and the Vibrar button.
         KeyboardNavigation.SetTabNavigation(cardList, KeyboardNavigationMode.Once); AutomationProperties.SetName(cardList, L.T("Controles conectados"));
         cardList.KeyDown += (_, e) => ArrowFocus(cardList, e, Key.Up, Key.Down);
-        var center = new Panel { Children = { testView, rumbleView, calibView } };
-        BuildTest(); BuildRumble(); BuildCalibrate();
+        var center = new Panel { Children = { testView, emulateView, rumbleView, calibView } };
+        BuildTest(); BuildEmulate(); BuildRumble(); BuildCalibrate();
         var right = BuildRight();
         body.Children.Add(cardList); body.Children.Add(center); body.Children.Add(right);
         Relayout(false);
@@ -225,16 +245,25 @@ public sealed class ControllersPage : StackPanel
 
         // A hidden ancestor (the games window hides the page's scroll host) changes IsEffectivelyVisible without raising an event here, so watch IsVisible up the tree.
         List<Visual> watched = [];
+        Window? window = null;
         void OnVisible(object? _, AvaloniaPropertyChangedEventArgs e) { if (e.Property == IsVisibleProperty) Sync(); }
+        void OnState(object? _, AvaloniaPropertyChangedEventArgs e) { if (e.Property == Window.WindowStateProperty) Sync(); }
         AttachedToVisualTree += (_, _) =>
         {
             foreach (var v in watched) v.PropertyChanged -= OnVisible;
             watched = [this, .. this.GetVisualAncestors()]; foreach (var v in watched) v.PropertyChanged += OnVisible;
+            // Minimized windows are not looked at: stop reading, and resume when restored.
+            if (window is not null) window.PropertyChanged -= OnState;
+            window = TopLevel.GetTopLevel(this) as Window; if (window is not null) window.PropertyChanged += OnState;
             Dispatcher.UIThread.Post(Sync);
         };
-        DetachedFromVisualTree += (_, _) => { foreach (var v in watched) v.PropertyChanged -= OnVisible; watched = []; Stop(); };
+        DetachedFromVisualTree += (_, _) => { foreach (var v in watched) v.PropertyChanged -= OnVisible; watched = []; if (window is not null) window.PropertyChanged -= OnState; window = null; Stop(); };
         lifetime.Register(() => Dispatcher.UIThread.Post(Stop));
     }
+
+    /// <summary>Rounded focus ring inside the pill's own bounds (an outside ring is clipped by the page); the accent colour shows on the white active pill too.</summary>
+    private static Avalonia.Controls.Templates.FuncTemplate<Control> RoundFocus() =>
+        new(() => new Border { CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Accent, BorderThickness = new Thickness(2), IsHitTestVisible = false });
 
     private static Control Center(Control c) { c.HorizontalAlignment = HorizontalAlignment.Center; c.VerticalAlignment = VerticalAlignment.Center; return c; }
 
@@ -260,6 +289,43 @@ public sealed class ControllersPage : StackPanel
         var view = new Viewbox { Child = drawing, MaxWidth = 520, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Margin = new Thickness(0, 6, 0, 10) };
         AutomationProperties.SetName(view, L.T("Desenho do controle: as partes acendem quando você as usa"));
         testView.Children.Add(UiKit.Card(new StackPanel { Spacing = 6, Children = { view, pressed } }));
+    }
+
+    private readonly TextBlock emuAccess = new() { Name = "CtrlEmuAccess", FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel emuAccessHelp = new() { Name = "CtrlEmuAccessHelp", Spacing = 8, IsVisible = false };
+    private readonly TextBlock emuNow = new() { Name = "CtrlEmuNow", FontSize = 13, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel emuGames = new() { Name = "CtrlEmuGames", Spacing = 4 };
+
+    private void BuildEmulate()
+    {
+        var cmd = new TextBox { Name = "CtrlEmuCommand", Text = ControllerEmulationModel.UinputAccessCommand, IsReadOnly = true, FontFamily = IlmenyxTheme.Mono, FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(cmd, L.T("Comando para liberar o /dev/uinput"));
+        var copy = new Button { Name = "BtnCopyUinput", Content = L.T("Copiar comando"), Padding = new Thickness(12, 7), HorizontalAlignment = HorizontalAlignment.Left };
+        copy.Click += async (_, _) => { if (TopLevel.GetTopLevel(this)?.Clipboard is { } cb) await cb.SetTextAsync(ControllerEmulationModel.UinputAccessCommand); };
+        emuAccessHelp.Children.Add(new TextBlock { Text = L.T("O Linux só deixa criar um controle virtual a quem tem permissão no /dev/uinput. Cole o comando no Terminal (ele pede a sua senha; o Ilmenyx nunca roda isso sozinho). É a mesma regra que o pacote steam-devices instala. Depois, desconecte e reconecte o controle ou reinicie a sessão."), TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Palette.Muted });
+        emuAccessHelp.Children.Add(cmd); emuAccessHelp.Children.Add(copy);
+        emulateView.Children.Add(UiKit.Card(new StackPanel { Spacing = 12, Children =
+        {
+            UiKit.Label(L.T("EMULAR COMO XBOX")),
+            new TextBlock { Text = L.T("Alguns jogos só reconhecem controle Xbox. Em Configurações do jogo, seção Controle, escolha \"Emular como\": enquanto esse jogo estiver aberto pelo Ilmenyx, o seu controle aparece para ele como um Xbox. Ao fechar o jogo, tudo volta ao normal. Não há opção global e nada acontece ao abrir o Ilmenyx."), TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+            new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("PERMISSÃO")), emuAccess, emuAccessHelp } },
+            new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("AGORA")), emuNow } },
+            new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("JOGOS MARCADOS")), emuGames } },
+            new TextBlock { Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação não vale para eles. Controles que já são Xbox não são emulados."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+        } }));
+    }
+
+    private async Task RefreshEmulationAsync(CancellationToken ct)
+    {
+        var (access, games, active) = await Task.Run(() => (Safe(() => services.UinputAccess()), Safe(() => services.MarkedGames()) ?? [], Safe(() => services.ActivePads()) ?? []), ct);
+        if (ct.IsCancellationRequested) return;
+        emuAccess.Text = access ? L.T("Liberada: o Ilmenyx pode criar controles virtuais.") : L.T("Bloqueada: sem permissão para criar controles virtuais (/dev/uinput).");
+        emuAccess.Foreground = access ? Palette.Success : Palette.Warn; emuAccessHelp.IsVisible = !access;
+        emuNow.Text = active.Count > 0 ? L.T($"Emulando agora: {string.Join(", ", active)}.") : L.T("Nenhuma emulação ativa. Ela só existe enquanto um jogo marcado, aberto pelo Ilmenyx, está em execução.");
+        emuGames.Children.Clear();
+        if (games.Count == 0) emuGames.Children.Add(new TextBlock { Name = "CtrlEmuNoGames", Text = L.T("Nenhum jogo marcado ainda."), FontSize = 12.5, Foreground = Palette.Muted });
+        foreach (var g in games)
+            emuGames.Children.Add(new TextBlock { Text = $"{g.Name} · {ControllerEmulationModel.Identity(g.Mode)?.Label}" + (g.Steam ? L.T(" (Steam: use o Steam Input)") : ""), FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
     }
 
     private void BuildRumble()
@@ -327,9 +393,10 @@ public sealed class ControllersPage : StackPanel
     private void SetMode(PageMode m)
     {
         Mode = m;
-        testView.IsVisible = m == PageMode.Test; rumbleView.IsVisible = m == PageMode.Rumble; calibView.IsVisible = m == PageMode.Calibrate;
+        testView.IsVisible = m == PageMode.Test; emulateView.IsVisible = m == PageMode.Emulate; rumbleView.IsVisible = m == PageMode.Rumble; calibView.IsVisible = m == PageMode.Calibrate;
         foreach (var (k, b) in pills) GamesWindow.PaintTab(b, k == m);
         if (m == PageMode.Calibrate) foreach (var s in sticks) s.Reset();
+        if (m == PageMode.Emulate && run is not null) _ = RefreshEmulationAsync(run.Token);
     }
 
     private void ShowList()
@@ -340,7 +407,7 @@ public sealed class ControllersPage : StackPanel
     }
 
     /// <summary>Starts reading while the page is on screen, stops when hidden or detached.</summary>
-    private void Sync() { if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not null) Start(); else Stop(); }
+    private void Sync() { if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is { } top && !(top is Window { WindowState: WindowState.Minimized })) Start(); else Stop(); }
 
     private void Start()
     {
@@ -372,6 +439,7 @@ public sealed class ControllersPage : StackPanel
                     var light = await Task.Run(() => Safe(() => services.Light(sel)), ct);
                     if (!ct.IsCancellationRequested) ShowFacts(facts.FirstOrDefault(f => f.Info.Id == sel.Id).Battery, light);
                 }
+                if (Mode == PageMode.Emulate) await RefreshEmulationAsync(ct);
                 await Task.Delay(2000, ct);
             }
         }

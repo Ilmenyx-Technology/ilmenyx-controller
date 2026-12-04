@@ -509,6 +509,7 @@ public sealed class LinuxGameLauncher(string procRoot = "/proc")
         var env = new List<KeyValuePair<string, string>>(p.GpuHigh ? GameLaunchOptions.GpuEnvironment(gpuVendor) : []);
         if (mango && mangoConfig is not null && wrappers.Contains(find("mangohud") ?? "") ) env.Add(new("MANGOHUD_CONFIGFILE", mangoConfig));
         env.AddRange(proton);
+        if (p.SessionEnvironment is { } session) env.AddRange(session.Where(v => env.All(e => e.Key != v.Key))); // e.g. hides the real pads while emulating
         if (shaderCache) env.AddRange(ShaderCacheTweak.Variables.Where(v => env.All(e => e.Key != v.Key)));
         if (extras is not null && proton.Count > 0)
         {

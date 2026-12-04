@@ -219,9 +219,10 @@ public static partial class HelpContent
                 "Test the buttons, sticks, vibration and drift of controllers connected by USB or Bluetooth. It only reads the controller: nothing vibrates or changes without your click.",
                 [
                     "With a controller connected, its card appears on the left (name, connection and battery when reported). With more than one, click a card or use the arrow keys to choose. With none, the page explains how to connect one.",
-                    "Test shows a drawing of the controller where each button, trigger and stick lights up when you use it; beside it are the triggers, battery, light and the Rumble button. Vibration lets you pick the motor, and Calibrate shows each stick's circle, its circularity and whether there is drift.",
+                    "Test shows a drawing of the controller where each button, trigger and stick lights up when you use it; beside it are the triggers, battery, light and the Rumble button. Vibration lets you pick the motor, and Calibrate shows each stick's circle, its circularity and whether there is drift. Emulate explains the per-game Xbox emulation and shows the permission it needs.",
                 ],
-                Q("controllersread", "Does it keep reading only while the page is open?", "Yes. Reading starts when the tab opens and stops when you leave it or close the window; Ilmenyx only reads the controller, with no sudo.")),
+                Q("controllersread", "Does it keep reading only while the page is open?", "Yes. Reading starts when the tab opens and stops when you leave it or close the window; Ilmenyx only reads the controller, with no sudo."),
+                Q("controllersemulate", "How do I make a game see my controller as an Xbox?", "Open the game in Games, Game settings, Controller section, and choose Emulate as: Xbox 360 or Xbox Series (and, if you like, a dead zone). Emulation only exists while that game, opened by Ilmenyx, is running: the real controller is hidden from the game and a virtual Xbox controller appears instead; when the game closes, everything goes back to normal. It does not apply to games opened through Steam (use Steam Input) and it needs permission on /dev/uinput; the Emulate tab in Controllers shows whether it is allowed and, if not, the command to paste into the Terminal. Ilmenyx never runs that command by itself.")),
 
             S("bottleneck", "games", "Bottleneck detector",
                 "Finds out what is limiting your FPS: GPU, CPU, memory or temperature.",

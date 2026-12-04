@@ -212,6 +212,16 @@ public sealed class LauncherPage : Grid
     private readonly TextBlock qualityDetected = new() { Name = "QualityDetected", FontSize = 12, Foreground = Palette.Fg, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBlock qualityActive = new() { Name = "QualityActive", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
     private DetectedQuality? detectedQuality; private int detectGen;
+    /// <summary>Starts the per-game Xbox emulation (default: the real /dev/uinput one). Settable so fixtures never touch a device.</summary>
+    public ControllerEmulation Emulation { get; init; } = ControllerEmulation.Real();
+    private readonly TextBlock emuStatus = new() { Name = "LEmuStatus", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock emuCardNote = new() { Name = "LEmuCardNote", FontSize = 12, Foreground = Palette.AccentText, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock emuSteamHint = new() { Name = "LEmuSteamHint", Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação não vale para eles."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly StackPanel emuBox = new() { Name = "LEmuBox" };
+    private readonly TextBlock emuDeadzoneText = new() { Name = "LEmuDeadzoneText", FontSize = 12, Foreground = Palette.Muted };
+    private readonly Slider emuDeadzone = new() { Name = "LEmuDeadzone", Minimum = 0, Maximum = ControllerEmulationModel.MaxDeadzone, Value = 0, SmallChange = 0.01, LargeChange = 0.05, MinWidth = 160 };
+    private UiKit.ChipGroup<string>? emuChips;
+    private readonly Dictionary<string, string> emuNotes = [];
     /// <summary>Reads the quality the game itself uses (default: its Unreal/Unity settings file). Settable for fixtures.</summary>
     public Func<LibGame, GameProfile, Task<DetectedQuality?>>? DetectQuality { get; init; }
     private UiKit.ChipGroup<string>? modeChips, resChips, styleChips, gfxPresetChips, gfxUpChips; private UiKit.ChipGroup<int>? hzChips;
@@ -613,6 +623,19 @@ public sealed class LauncherPage : Grid
                 new TextBlock { Text = "Extras", Foreground = Palette.Muted, FontSize = 12, Margin = new Thickness(0, 0, 0, 6) }, extra, presets, UiKit.Label(L.T("LINHA FINAL")), code, steamBox, gfxNote
             }
         });
+        emuChips = new("LEmuPanel", [(L.T("Original"), ""), ("Xbox 360", ControllerEmulationModel.Xbox360), (L.T("Xbox Series"), ControllerEmulationModel.XboxOne)], "", v => Chosen(p => p.EmulateAs = v.Length == 0 ? null : v));
+        AutomationProperties.SetName(emuDeadzone, L.T("Zona morta dos analógicos"));
+        emuDeadzone.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            emuDeadzoneText.Text = emuDeadzone.Value <= 0 ? L.T("Zona morta: a do próprio controle") : L.T($"Zona morta: {(int)Math.Round(emuDeadzone.Value * 100)}%");
+            Chosen(p => p.ControllerDeadzone = emuDeadzone.Value > 0 ? Math.Round(emuDeadzone.Value, 2) : null);
+        };
+        emuDeadzoneText.Text = L.T("Zona morta: a do próprio controle");
+        emuBox.Children.Add(Row(L.T("Emular como"), Wrap(emuChips.Panel)));
+        emuBox.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { emuDeadzoneText, emuDeadzone } });
+        emuBox.Children.Add(new TextBlock { Text = L.T("Só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução. O controle original fica escondido do jogo e volta ao fechar. Em Controles, na aba Emular, veja a permissão necessária (/dev/uinput)."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+        var controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), emuCardNote, emuSteamHint, emuBox } });
         var quality = UiKit.Card(new StackPanel
         {
             Name = "QualityCard",
@@ -646,8 +669,8 @@ public sealed class LauncherPage : Grid
         ToolTip.SetTip(coverUrl, L.T("Baixa a imagem do link (só https) quando você confirma."));
         var coverCard = UiKit.Card(new StackPanel { Children = { CardTitle(Icons.Games, L.T("CAPA")), new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { coverFile, coverUrl, coverReset } }, coverStatus } });
         coverCard.Margin = new Thickness(0, 12, 0, 0);
-        if (showcase) { BuildVitrine(coverCard, measured, perf, quality, gfx, help); return; }
-        detail.Content = new StackPanel { Margin = new Thickness(0, 0, 8, 0), Children = { hero, playProgress, status, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, gfx, help } };
+        if (showcase) { BuildVitrine(coverCard, measured, perf, quality, controller, gfx, help); return; }
+        detail.Content = new StackPanel { Margin = new Thickness(0, 0, 8, 0), Children = { hero, playProgress, status, emuStatus, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, controller, gfx, help } };
         Grid.SetColumn(detail, 2); Grid.SetRow(detail, 1); Children.Add(detail);
     }
 
@@ -662,9 +685,9 @@ public sealed class LauncherPage : Grid
     }
 
     /// <summary>The vitrine of the games-only window: the hero of the selected game, the library below it (one scroll) and the per-game settings drawer over both.</summary>
-    private void BuildVitrine(Border coverCard, Border measured, Border perf, Border quality, Border gfx, Border help)
+    private void BuildVitrine(Border coverCard, Border measured, Border perf, Border quality, Border controller, Border gfx, Border help)
     {
-        foreach (var card in new[] { coverCard, measured, perf, quality, gfx, help }) card.Padding = new Thickness(14, 12);
+        foreach (var card in new[] { coverCard, measured, perf, quality, controller, gfx, help }) card.Padding = new Thickness(14, 12);
         title.FontSize = 30; title.MaxLines = 2; title.Foreground = Palette.Fg; title.Margin = new Thickness(0, 6, 0, 0);
         sub.FontSize = 14; sub.Foreground = Palette.Muted; sub.Margin = new Thickness(0, 4, 0, 0); also.Foreground = Palette.Muted;
         play.FontSize = 15; play.Padding = new Thickness(30, 12); play.Margin = new Thickness(0); play.VerticalAlignment = VerticalAlignment.Center; play.HorizontalAlignment = HorizontalAlignment.Left;
@@ -678,7 +701,7 @@ public sealed class LauncherPage : Grid
         ToolTip.SetTip(settingsBtn, L.T("Perfil, gráficos, capa, desempenho medido e as outras opções deste jogo."));
         var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } };
         status.Margin = new Thickness(0, 12, 0, 0); playProgress.Margin = new Thickness(0, 14, 0, 0); playProgress.Width = 320; playProgress.HorizontalAlignment = HorizontalAlignment.Left;
-        var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status } };
+        var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status, emuStatus } };
         var scrimH = new Border { IsHitTestVisible = false, Background = HeroScrim.Horizontal() }; var scrimV = new Border { IsHitTestVisible = false, Background = HeroScrim.Vertical() };
         heroFront.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Normal, Easing = IlmenyxTheme.Premium }];
         hero = new Border
@@ -703,7 +726,7 @@ public sealed class LauncherPage : Grid
         Grid.SetColumn(drawerClose, 1);
         heroTags.Margin = new Thickness(2, 0, 0, 0);
         detail.IsVisible = true; detail.Padding = new Thickness(0, 0, 4, 0);
-        detail.Content = new StackPanel { Margin = new Thickness(16, 0, 12, 20), Children = { heroTags, UiKit.SectionHeader(L.T("Gerenciar")), manage, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, gfx, help } };
+        detail.Content = new StackPanel { Margin = new Thickness(16, 0, 12, 20), Children = { heroTags, UiKit.SectionHeader(L.T("Gerenciar")), manage, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, controller, gfx, help } };
         Grid.SetRow(detail, 1);
         drawerPanel = new Border
         {
@@ -1091,6 +1114,7 @@ public sealed class LauncherPage : Grid
         if (g.IsWindowsManual) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
+        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; emuBox.IsVisible = !g.IsSteam; emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
@@ -1914,6 +1938,7 @@ public sealed class LauncherPage : Grid
         status.Text = L.T($"Abrindo {g.Name}…");
         UpdateButtons(); EnsureTimer();
         var ready = new TaskCompletionSource();
+        EmulationHandle? emulation = null;
         try
         {
             if (running.Contains(key) || await RunningNowAsync(g, follow.Token)) { SetRunning(key, true); status.Text = L.T("Já está em execução."); return; }
@@ -1925,6 +1950,7 @@ public sealed class LauncherPage : Grid
             // The emulator reads its settings at startup: wait a little for the achievement list so the fix is in place for this launch.
             await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(5), follow.Token));
             launched.Add(key);
+            emulation = await StartEmulationAsync(g, launchProfile, follow.Token);
             var session = await launch(g, launchProfile, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (current?.Key == key) status.Text = t;
@@ -1947,9 +1973,41 @@ public sealed class LauncherPage : Grid
         {
             following.Remove(key); follow.Dispose(); launchProfiles.Remove(key);
             RecordPlay(key);
+            if (emulation is not null) { await emulation.DisposeAsync(); SetEmuNote(key, null); } // the virtual pad goes away with the game
             try { ApplyRunning(g, await RunningNowAsync(g, lifetime)); } catch (OperationCanceledException) { } // a running game keeps its watch and the Jogar stays off
             UpdateButtons(); EnsureTimer();
         }
+    }
+
+    /// <summary>
+    /// Xbox emulation of this launch: only a game marked in its profile, opened by Ilmenyx, and not a Steam game (Steam's own environment is not ours).
+    /// Returns the handle to dispose when the game stops being followed, or null (the reason is shown in the status line).
+    /// </summary>
+    private async Task<EmulationHandle?> StartEmulationAsync(LibGame g, GameProfile launchProfile, CancellationToken ct)
+    {
+        if (ControllerEmulationModel.Identity(launchProfile.EmulateAs) is null) return null;
+        if (g.IsSteam) { SetEmuNote(g.Key, L.T("Na Steam, use o Steam Input: a emulação do Ilmenyx não vale para jogos da Steam.")); return null; }
+        var h = await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.ControllerDeadzone, ct);
+        if (h.Status != EmulationStatus.Active)
+        {
+            SetEmuNote(g.Key, L.T($"Emulação de controle não iniciada: {h.Reason}") + (h.Status == EmulationStatus.NoUinputAccess ? L.T(" Veja a aba Controles, Emular, para liberar.") : "") + L.T(" O jogo abre com o controle original."));
+            return null;
+        }
+        launchProfile.SessionEnvironment = ControllerEmulationModel.Environment(h.Emulated);
+        SetEmuNote(g.Key, L.T($"Emulação de controle ativa: {h.Reason}"));
+        return h;
+    }
+
+    private void SetEmuNote(string key, string? text)
+    {
+        if (text is null) emuNotes.Remove(key); else emuNotes[key] = text;
+        if (current?.Key == key) ShowEmuNote();
+    }
+
+    private void ShowEmuNote()
+    {
+        string? t = current is { } g ? emuNotes.GetValueOrDefault(g.Key) : null;
+        emuStatus.Text = emuCardNote.Text = t ?? ""; emuStatus.IsVisible = emuCardNote.IsVisible = t is not null;
     }
 
     /// <summary>Last played and play time: only for a game Ilmenyx opened and followed (its process seen) until it stopped following; games opened elsewhere are not counted.</summary>

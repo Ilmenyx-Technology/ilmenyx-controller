@@ -219,9 +219,10 @@ public static partial class HelpContent
                 "Prueba los botones, joysticks, la vibración y la deriva de los mandos conectados por USB o Bluetooth. Solo lee el mando: nada vibra ni cambia sin tu clic.",
                 [
                     "Con un mando conectado, su tarjeta aparece a la izquierda (nombre, conexión y batería cuando se informa). Con más de uno, haz clic en la tarjeta o usa las flechas para elegir. Sin mando, la página explica cómo conectarlo.",
-                    "Probar muestra un dibujo del mando en el que cada botón, gatillo y joystick se ilumina cuando lo usas; al lado están los gatillos, la batería, la luz y el botón Vibrar. Vibración permite elegir el motor, y Calibrar muestra el círculo de cada joystick, su circularidad y si hay deriva.",
+                    "Probar muestra un dibujo del mando en el que cada botón, gatillo y joystick se ilumina cuando lo usas; al lado están los gatillos, la batería, la luz y el botón Vibrar. Vibración permite elegir el motor, y Calibrar muestra el círculo de cada joystick, su circularidad y si hay deriva. Emular explica la emulación como Xbox por juego y muestra el permiso que necesita.",
                 ],
-                Q("controllersread", "¿Sigue leyendo solo mientras la página está abierta?", "Sí. La lectura empieza al abrir la pestaña y se detiene al salir de ella o cerrar la ventana; Ilmenyx solo lee el mando, sin sudo.")),
+                Q("controllersread", "¿Sigue leyendo solo mientras la página está abierta?", "Sí. La lectura empieza al abrir la pestaña y se detiene al salir de ella o cerrar la ventana; Ilmenyx solo lee el mando, sin sudo."),
+                Q("controllersemulate", "¿Cómo hago que un juego vea mi mando como Xbox?", "Abre el juego en Juegos, Configuración del juego, sección Mando, y elige Emular como: Xbox 360 o Xbox Series (y, si quieres, una zona muerta). La emulación solo existe mientras ese juego, abierto por Ilmenyx, está en ejecución: el mando real queda oculto para el juego y aparece un mando Xbox virtual; al cerrar el juego, todo vuelve a la normalidad. No vale para juegos abiertos por Steam (usa Steam Input) y necesita permiso en /dev/uinput; la pestaña Emular en Mandos muestra si está permitido y, si no, el comando para pegar en la Terminal. Ilmenyx nunca ejecuta ese comando por sí solo.")),
 
             S("bottleneck", "games", "Cuello de botella",
                 "Descubre qué está limitando tu FPS: GPU, CPU, memoria o temperatura.",

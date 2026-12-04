@@ -852,6 +852,10 @@ public sealed class UiSmokeApp : Application
         Check(Find<ScrollViewer>(window, "LDetail").IsEffectivelyVisible && !Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "the drawer must open over a disabled vitrine");
         Check(drawer.TranslatePoint(new Point(drawer.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width + 1 && Math.Abs(drawer.Bounds.Width - 400) < 2, "the drawer must be 400 px wide and inside the window");
         Capture(window, "games-window-drawer-1180x780.png");
+        // Controle section (a Steam game: the Steam Input hint, no chips).
+        Find<Control>(window, "LControllerCard").BringIntoView(); await Task.Delay(250);
+        Check(Find<TextBlock>(window, "LEmuSteamHint").IsEffectivelyVisible && !Find<StackPanel>(window, "LEmuBox").IsEffectivelyVisible && Find<TextBlock>(window, "LEmuSteamHint").Text!.Contains("Steam Input"), "drawer Controle section shows the Steam Input hint for a Steam game");
+        Capture(window, "games-window-drawer-controle-1180x780.png");
         Key(window, Avalonia.Input.Key.Tab, KeyModifiers.Shift); await Task.Delay(60);
         Check(window.FocusManager?.GetFocusedElement() is Control c1 && drawer.IsVisualAncestorOf(c1) && c1.Name != "BtnDrawerClose", "Shift+Tab from the first control must wrap to the last control of the drawer");
         Key(window, Avalonia.Input.Key.Tab); await Task.Delay(60); FocusIs(window, Find<Button>(window, "BtnDrawerClose"));
@@ -1682,17 +1686,20 @@ public sealed class UiSmokeApp : Application
             ArtById);
     }
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private sealed class FakeEmuPad : IEmulatedPad { public bool Disposed; public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; } }
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     private sealed class FakeControllers
     {
         public List<GamepadInfo> Pads = []; public Action<GamepadState>? Push; public int Readers, Rumbles; public (ushort Strong, ushort Weak, int Ms)? LastRumble; public Exception? ReadFailure;
+        public bool Uinput; public List<MarkedGame> Marked = []; public List<string> Active = [];
         public GamepadBattery? Battery = new(73, "Discharging"); public GamepadLight? Light = new(0, 0, 255, true); public List<(int R, int G, int B)> LightSets = [];
         public ControllersServices Services => new(() => Pads.ToArray(), async (g, on, ct) =>
         {
             if (ReadFailure is { } f) throw f;
             Readers++; Push = on;
             try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } finally { Readers--; }
-        }, (g, strong, weak, ms, ct) => { Rumbles++; LastRumble = (strong, weak, ms); return Task.FromResult(true); }, _ => Battery, _ => Light, (g, r, gr, b) => { LightSets.Add((r, gr, b)); Light = new(r, gr, b, true); return true; });
+        }, (g, strong, weak, ms, ct) => { Rumbles++; LastRumble = (strong, weak, ms); return Task.FromResult(true); }, _ => Battery, _ => Light, (g, r, gr, b) => { LightSets.Add((r, gr, b)); Light = new(r, gr, b, true); return true; })
+        { UinputAccess = () => Uinput, MarkedGames = () => Marked, ActivePads = () => Active };
         public static GamepadState State(double lx = 0, double ly = 0, double rx = 0, double ry = 0, double lt = 0, double rt = 0, params string[] buttons) => new(lx, ly, rx, ry, lt, rt, 0, 0, new HashSet<string>(buttons));
     }
     private static readonly GamepadInfo FakeDualSense = new("054c:0ce6:aa:bb:cc:dd:ee:ff", "Controle sem fio DualSense", 0x054c, 0x0ce6, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake1");
@@ -1737,8 +1744,24 @@ public sealed class UiSmokeApp : Application
         // Keyboard: arrows move between cards (one Tab stop) and between pills.
         Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)).Focus(); Key(host, Avalonia.Input.Key.Down); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)));
         Key(host, Avalonia.Input.Key.Up); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeDualSense.Id)));
-        Find<Button>(host, "CtrlPill_test").Focus(); Key(host, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlPill_rumble"));
+        Find<Button>(host, "CtrlPill_test").Focus(); Key(host, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(host, Find<Button>(host, "CtrlPill_emulate"));
+        await Task.Delay(120); Capture(host, "controllers-pill-focus.png");
         Check(ReferenceEquals(Find<Button>(host, "CtrlPill_test").Background, Ilmenyx.Desktop.Palette.Fg) && Find<Button>(host, "CtrlPill_test").CornerRadius.TopLeft >= 100, "active pill is white and round");
+        // Emular: per-game explanation, uinput permission (blocked shows the command, never run), marked games and what is active now.
+        fake.Marked = [new("Jogo Teste", "xbox360", false), new("Jogo Steam", "xboxone", true)];
+        Click(host, "CtrlPill_emulate");
+        await Until(() => (Find<TextBlock>(host, "CtrlEmuAccess").Text ?? "").StartsWith("Bloqueada", StringComparison.Ordinal));
+        Check(page.Mode == ControllersPage.PageMode.Emulate && !Find<Panel>(host, "CtrlDrawing").IsEffectivelyVisible, "Emular view replaces the drawing");
+        Check(Find<StackPanel>(host, "CtrlEmuAccessHelp").IsEffectivelyVisible && Find<TextBox>(host, "CtrlEmuCommand").Text!.Contains("uinput") && Find<TextBox>(host, "CtrlEmuCommand").IsReadOnly, "blocked uinput shows the read-only command");
+        Check(Find<TextBlock>(host, "CtrlEmuNow").Text!.StartsWith("Nenhuma emulação ativa", StringComparison.Ordinal), "nothing active");
+        Check(host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Jogo Teste · Xbox 360") && host.GetVisualDescendants().OfType<TextBlock>().Any(t => (t.Text ?? "").StartsWith("Jogo Steam · Xbox Series") && t.Text!.Contains("Steam Input")), "marked games listed, Steam ones with the hint");
+        Check(!host.GetVisualDescendants().OfType<CheckBox>().Any(c => c.IsEffectivelyVisible && c.Name?.Contains("Emu", StringComparison.Ordinal) == true) && fake.Rumbles == 0, "no global toggle in the Emular view");
+        await Task.Delay(100); Capture(host, "controllers-emulate-blocked.png");
+        fake.Uinput = true; fake.Active = ["Controle sem fio DualSense"];
+        await Until(() => (Find<TextBlock>(host, "CtrlEmuAccess").Text ?? "").StartsWith("Liberada", StringComparison.Ordinal));
+        Check(!Find<StackPanel>(host, "CtrlEmuAccessHelp").IsVisible && Find<TextBlock>(host, "CtrlEmuNow").Text!.StartsWith("Emulando agora: Controle sem fio DualSense", StringComparison.Ordinal), "allowed and active state");
+        await Task.Delay(100); Capture(host, "controllers-emulate.png");
+        fake.Marked = []; fake.Active = [];
         // Vibration view: one short rumble, only on click.
         Click(host, "CtrlPill_rumble"); await Task.Delay(100);
         Check(page.Mode == ControllersPage.PageMode.Rumble && !Find<Panel>(host, "CtrlDrawing").IsEffectivelyVisible && fake.Rumbles == 0, "no rumble before the click");
@@ -1768,6 +1791,13 @@ public sealed class UiSmokeApp : Application
         // Light read-only note appears on the next refresh (poll every ~2 s).
         Click(host, "CtrlPill_test");
         await Until(() => host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlLightReadOnly"));
+        // Minimized window stops reading; restored resumes.
+        // Wayland has no minimized state to report back (the property may stay Normal): the stop is only required where the window really reports Minimized.
+        host.WindowState = WindowState.Minimized; await Task.Delay(500);
+        bool minimizedReported = host.WindowState == WindowState.Minimized;
+        if (minimizedReported) await Until(() => !page.IsReading && fake.Readers == 0);
+        Console.WriteLine("INFO minimize check: window reported Minimized = " + minimizedReported);
+        host.WindowState = WindowState.Normal; await Until(() => page.IsReading && fake.Readers == 1);
         // Hidden page stops reading; shown again resumes.
         page.IsVisible = false; await Until(() => !page.IsReading && fake.Readers == 0);
         page.IsVisible = true; await Until(() => page.IsReading && fake.Readers == 1);
@@ -1789,7 +1819,7 @@ public sealed class UiSmokeApp : Application
         fake.Push!(FakeControllers.State(buttons: "North")); await Until(() => !Find<Border>(host, "CtrlErrorBox").IsVisible && page.Drawing.Lit.Contains("North"));
         // Minimum window and enlarged text: every control reachable, nothing wider than the window.
         host.Width = 900; host.Height = 560; await Task.Delay(500);
-        foreach (var mode in new[] { "test", "rumble", "calibrate" })
+        foreach (var mode in new[] { "test", "emulate", "rumble", "calibrate" })
         {
             Click(host, "CtrlPill_" + mode); await Task.Delay(150);
             foreach (double factor in new[] { 1.0, 1.5, 2.0 })
@@ -2888,9 +2918,14 @@ public sealed class UiSmokeApp : Application
         File.WriteAllText(Path.Combine(steam, "config", "config.vdf"), "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"200\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton10-25\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n");
         string localConfig = Path.Combine(steam, "userdata/1/config/localconfig.vdf"); File.WriteAllText(localConfig, "\"UserLocalConfigStore\"\n{\n}\n");
         string settingsPath = Path.Combine(root, "cfg2/settings.json");
-        Window? lhost = null;
+        Window? lhost = null; var emuPad = new FakeEmuPad(); string? emuEnv = null, emuNote = null; bool emuPadAlive = false; int emuOpened = 0;
         var launcher = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
-            (g, p, v, status, learned, ct) => Task.FromResult<FpsSession?>(null), () => lhost, "NVIDIA", false, CancellationToken.None) { WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3" };
+            (g, p, v, status, learned, ct) =>
+            {
+                emuEnv = p.SessionEnvironment is null ? "" : string.Join(";", p.SessionEnvironment.Select(e => e.Key + "=" + e.Value)); emuNote = Find<TextBlock>(lhost!, "LEmuStatus").Text; emuPadAlive = !emuPad.Disposed;
+                return Task.FromResult<FpsSession?>(null);
+            }, () => lhost, "NVIDIA", false, CancellationToken.None)
+        { WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3", Emulation = new ControllerEmulation(() => [FakeDualSense], () => true, (_, _, _) => { emuOpened++; return emuPad; }) };
         lhost = new Window { Width = 1100, Height = 800, Content = launcher }; lhost.Show();
         await Until(() => launcher.Games.Count == 1);
         Click(lhost, "LGame_Steam_200");
@@ -2918,6 +2953,21 @@ public sealed class UiSmokeApp : Application
         Find<CheckBox>(lhost, "LChkWayland").IsChecked = true; await Answer("ConfirmYes");
         await Until(() => Find<TextBlock>(lhost, "LExtrasNote").Text!.Contains("UMU-Proton-9.0-3"));
         await Themes(lhost, "extras-launcher-umu", Find<StackPanel>(lhost, "LExtrasBox"));
+        void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("Emulation card: " + what); }
+        // Controle: the Windows game has the Emular como chips; a Steam game shows the Steam Input hint instead. Marked game: the launch hides the real pad and the virtual one goes away with the game.
+        Check(Find<StackPanel>(lhost, "LEmuBox").IsEffectivelyVisible && !Find<TextBlock>(lhost, "LEmuSteamHint").IsEffectivelyVisible, "emulation chips for a non-Steam game");
+        var emuChoices = Find<WrapPanel>(lhost, "LEmuPanel").Children.OfType<Button>().ToList();
+        Check(emuChoices.Select(b => b.Content as string).SequenceEqual(["Original", "Xbox 360", "Xbox Series"]), "emulation choices");
+        emuChoices[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => launcher.Profile!.EmulateAs == "xbox360");
+        Find<Slider>(lhost, "LEmuDeadzone").Value = 0.2; await Until(() => launcher.Profile!.ControllerDeadzone == 0.2 && Find<TextBlock>(lhost, "LEmuDeadzoneText").Text == "Zona morta: 20%");
+        Check(IlmenyxSettings.Load(settingsPath).GameProfiles.Values.Any(gp => gp is { EmulateAs: "xbox360", ControllerDeadzone: 0.2 }), "emulation choice persisted");
+        await Themes(lhost, "emulation-card-win", Find<StackPanel>(lhost, "LControllerCard"));
+        Click(lhost, "BtnPlay"); await Until(() => emuEnv is not null && emuPad.Disposed);
+        Check(emuOpened == 1 && emuPadAlive && emuEnv!.Contains("SDL_JOYSTICK_HIDAPI=0") && emuEnv.Contains("SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x0ce6"), "launch with emulation: env " + emuEnv);
+        Check(emuNote!.StartsWith("Emulação de controle ativa", StringComparison.Ordinal), "status line while active: " + emuNote);
+        await Until(() => !Find<TextBlock>(lhost, "LEmuStatus").IsVisible); // gone with the game
+        Click(lhost, "LGame_Steam_200"); await Until(() => Find<TextBlock>(lhost, "LEmuSteamHint").IsEffectivelyVisible && !Find<StackPanel>(lhost, "LEmuBox").IsEffectivelyVisible);
+        await Themes(lhost, "emulation-card-steam", Find<StackPanel>(lhost, "LControllerCard"));
         lhost.Close();
         Console.WriteLine("PASS experimental Proton options: off by default, explained confirmation (declined = not saved), Wayland + low latency in the Steam launch options with GE-Proton 10 + NVIDIA, out-of-use reason shown for UMU-Proton 9 (fixtures)");
     }

@@ -384,3 +384,7 @@ gerado por configuração própria; WHEA → linhas do log do kernel (MCE/EDAC/A
 Core: `Gamepads.cs` (tipos, `GamepadMath`, `DriftDetector`, sem SO); Platform.Linux: `LinuxGamepads.cs` (lista por `/proc/bus/input/devices`,
 leitura evdev somente leitura com estado inicial por `EVIOCGKEY`/`EVIOCGABS`, bateria, luz, vibração sob pedido); `GamepadView.cs` (Core) tem a lógica de tela
 testável. Desktop: `ControllersPage.cs` (página "Controles" no app completo e na janela de Jogos, serviços injetáveis). Detalhes em `docs/controles.md`.
+Emulação como Xbox (fase 3): Core `ControllerEmulationModel.cs` (identidades, zona morta, ambiente SDL que esconde os controles reais) e `GameProfile.EmulateAs`/`ControllerDeadzone`/`SessionEnvironment`;
+Platform.Linux `UinputGamepad.cs` (ioctls e builders de bytes de uinput, `XboxMapper`, dispositivo virtual com `EVIOCGRAB` e repasse de vibração) e `ControllerEmulation.cs` (serviço com
+`StartAsync`, estados Active/NoPads/NoUinputAccess/Failed, alças descartáveis). Desktop: gancho em `LauncherPage.PlayAsync` (inicia antes do jogo, descarta no `finally`, ao lado de `RecordPlay`),
+seção Controle da gaveta e aba Emular. Só por jogo marcado e só com o jogo aberto pelo Ilmenyx; jogos Steam ficam de fora.

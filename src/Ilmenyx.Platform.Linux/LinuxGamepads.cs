@@ -239,16 +239,16 @@ public static class LinuxGamepads
     }
 
     // ---- device access (never called by tests) ----
-    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] private static extern unsafe int IoctlPtr(int fd, nuint request, byte* arg);
-    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] private static extern int IoctlInt(int fd, nuint request, nint arg);
-    [DllImport("libc", SetLastError = true)] private static extern unsafe nint read(int fd, byte* buf, nuint count);
-    [DllImport("libc", SetLastError = true)] private static extern unsafe nint write(int fd, byte* buf, nuint count);
-    [DllImport("libc", SetLastError = true)] private static extern unsafe int poll(PollFd* fds, ulong n, int timeoutMs);
-    [StructLayout(LayoutKind.Sequential)] private struct PollFd { public int Fd; public short Events, Revents; }
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] internal static extern unsafe int IoctlPtr(int fd, nuint request, byte* arg);
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)] internal static extern int IoctlInt(int fd, nuint request, nint arg);
+    [DllImport("libc", SetLastError = true)] internal static extern unsafe nint read(int fd, byte* buf, nuint count);
+    [DllImport("libc", SetLastError = true)] internal static extern unsafe nint write(int fd, byte* buf, nuint count);
+    [DllImport("libc", SetLastError = true)] internal static extern unsafe int poll(PollFd* fds, ulong n, int timeoutMs);
+    [StructLayout(LayoutKind.Sequential)] internal struct PollFd { public int Fd; public short Events, Revents; }
 
-    private static nuint IoctlCode(uint dir, int size, int nr) => (nuint)((dir << 30) | ((uint)size << 16) | ('E' << 8) | (uint)nr);
+    internal static nuint IoctlCode(uint dir, int size, int nr) => (nuint)((dir << 30) | ((uint)size << 16) | ('E' << 8) | (uint)nr);
 
-    private static unsafe Dictionary<int, AbsRange> ReadRanges(int fd)
+    internal static unsafe Dictionary<int, AbsRange> ReadRanges(int fd)
     {
         var ranges = new Dictionary<int, AbsRange>();
         Span<int> info = stackalloc int[6]; // value, min, max, fuzz, flat, resolution

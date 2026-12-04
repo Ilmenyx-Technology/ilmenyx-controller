@@ -56,6 +56,12 @@ public sealed class GameProfile
     public bool ProtonWayland { get; set; }
     /// <summary>Experimental, off by default: NVIDIA Reflex availability through NVAPI (NVIDIA proprietary driver only). See <see cref="GameExtras"/>.</summary>
     public bool LowLatency { get; set; }
+    /// <summary>Per-game controller emulation, only while the game opened by Ilmenyx runs: null = original pad, "xbox360" or "xboxone". See <see cref="ControllerEmulationModel"/>.</summary>
+    public string? EmulateAs { get; set; }
+    /// <summary>Radial dead zone (0..0.5) applied to both sticks of the emulated pad; null = none (the pad's own).</summary>
+    public double? ControllerDeadzone { get; set; }
+    /// <summary>Variables of this launch only (never saved): set by the launcher after the profile copy, e.g. the controller hiding of an emulated session.</summary>
+    [JsonIgnore] public IReadOnlyList<KeyValuePair<string, string>>? SessionEnvironment { get; set; }
     public List<HelperProgram> Helpers { get; set; } = [];
     /// <summary>Files and folders Ilmenyx created next to a game's Steam emulator (steam_settings/achievements.json...), so "Desfazer" removes only those.</summary>
     public List<string> AchievementFixFiles { get; set; } = [];
