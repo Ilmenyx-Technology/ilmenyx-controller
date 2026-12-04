@@ -2058,10 +2058,10 @@ public sealed class LauncherPage : Grid
         loading = was;
     }
 
-    /// <summary>Gamepad pill at the bottom-right of a cover, shown while the game's profile has emulation, remap or corrections (never for Steam games).</summary>
+    /// <summary>Gamepad icon at the bottom-right of a cover, shown while the game's profile has emulation, remap or corrections (never for Steam games).</summary>
     private Border CoverBadge(LibGame g)
     {
-        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 7, 7), Padding = new Thickness(6, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = new SolidColorBrush(Color.Parse("#B8101218")), Child = UiKit.Icon(Icons.GamepadSolid, 16, Brushes.White) };
+        var b = new Border { Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 9, 8), Child = UiKit.Icon(Icons.GamepadSolid, 18, Brushes.White) };
         if (!badges.TryGetValue(g.Key, out var l)) badges[g.Key] = l = [];
         l.Add(b); PaintBadge(g, b); return b;
     }
@@ -2070,8 +2070,10 @@ public sealed class LauncherPage : Grid
     {
         string? t = ControllerEmulationModel.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, padsOn);
         b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
-        // LED: lit (soft green-white) with a pad connected, dim and muted without one.
-        b.Child = UiKit.Icon(Icons.GamepadSolid, 16, padsOn == true ? new SolidColorBrush(Color.Parse("#C9F2D6")) : Palette.Muted); b.Child.Opacity = padsOn == true ? 1 : 0.4;
+        // On/off like a LED, no backdrop: white with a pad connected, black without one; a soft halo of the opposite tone keeps it readable on any art.
+        bool on = padsOn == true;
+        b.Child = UiKit.Icon(Icons.GamepadSolid, 18, on ? Brushes.White : Brushes.Black);
+        b.Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 0, BlurRadius = 6, Color = on ? Color.Parse("#000000") : Color.Parse("#FFFFFF"), Opacity = on ? 0.55 : 0.35 };
     }
 
     private async Task PollPadsAsync()
