@@ -305,3 +305,18 @@ as regras de arquitetura Linux, benchmarks, testes, licenças e segurança anter
   Ilmenyx nunca a vê. Sempre por clique com confirmação, com Desfazer, e com o comando visível para técnicos. Isso substitui, só para esses
   casos, a regra "root = comando exibido". Nenhum outro script, texto livre ou valor vindo de relatórios/rede pode chegar ao `pkexec`.
 <!-- REUSE-IgnoreEnd -->
+
+
+## Decisões 2026-12-04 (prevalecem sobre regras anteriores deste arquivo)
+- **Avisos de "não testado" saem da interface.** Isto substitui a regra "Manter aviso visível na interface: AMD/NVIDIA — Testes não realizados em hardware real".
+  Nenhum texto de status de teste (não testado, hardware real, testes não realizados e variantes em en/es) aparece na UI, na Central de ajuda ou nos
+  catálogos de idioma; a informação fica só em `Sem_teste.md` (o teste `BugReportTests` falha se voltar). Textos de indisponibilidade
+  ("indisponível", "não informado pelo controle") continuam.
+- Em vez dos avisos, a janela principal e a janela de jogos têm o botão **Bug** (canto inferior direito): um popover com avisos gerais e "Relatar um problema",
+  que só abre o programa de e-mail do usuário (`mailto:ilmenyx.technology@gmail.com`) com um modelo e informações básicas opcionais e editáveis
+  (versão, formato do pacote, distribuição, desktop e tipo de sessão). Nada é enviado sozinho; sem serial, caminho, usuário ou nome da máquina.
+- **Ícone de controle na capa:** branco, sem fundo, só com um controle conectado **e** um motivo: o jogo aceita controle (`controller_support` da loja da Steam
+  "full"/"partial", ou a chave "Este jogo aceita controle" do usuário), emulação configurada ("Emular como") ou mapeamento de controle como teclado/mouse
+  (`GameProfile.KeyboardMouseMap`; o editor vem depois da aprovação de um protótipo). Sem motivo ou sem controle: oculto. O filtro "Controle" da biblioteca usa a mesma regra sem exigir controle conectado.
+- O `controller_support` da Steam é lido na loja (`appdetails?filters=controller_support`, só o AppID) quando a capa do jogo é pintada, uma vez por jogo e por sessão, em
+  fila lenta, com cache de 7 dias; falha ou limite de consultas encerra a fila na sessão. Nunca por temporizador. Desconhecido = não aceita.

@@ -23,7 +23,7 @@ public sealed class BlockedPage : StackPanel
     public BlockedPage(Func<MachineProbe> probe)
     {
         this.probe = probe; Spacing = 4;
-        Children.Add(UiKit.PageHeader(L.T("Bloqueados (!)"), L.T("Funções do original que ainda não foram portadas ou validadas, e por quê · clique em (!) para ver o motivo")));
+        Children.Add(UiKit.PageHeader(L.T("Bloqueados (!)"), L.T("Funções do original que ainda não foram portadas, e por quê · clique em (!) para ver o motivo")));
         var overview = UiKit.FeatureCard(summary);
         overview.Margin = new Thickness(0, 0, 0, 14); Children.Add(overview);
         Children.Add(list);

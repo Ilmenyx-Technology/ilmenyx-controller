@@ -78,7 +78,7 @@ public sealed class DrmGpuInfoProvider(IDiagnosticSysfsFiles files) : IGpuInfoPr
     }
     private static string Source(string card, string attr) => $"/sys/class/drm/{card}/device/{attr}";
 
-    /// <summary>PCI vendor IDs of the GPUs (cardN, not the connectors), for <see cref="ValidationNotices.For"/>. Empty when unreadable.</summary>
+    /// <summary>PCI vendor IDs of the GPUs (cardN, not the connectors) (PCI vendor 0x1002 AMD, 0x10de NVIDIA). Empty when unreadable.</summary>
     public static IReadOnlyList<string> Vendors(string root = "/sys/class/drm")
     {
         try

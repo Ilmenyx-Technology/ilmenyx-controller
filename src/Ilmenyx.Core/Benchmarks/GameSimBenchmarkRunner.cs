@@ -91,6 +91,6 @@ public sealed class GameSimBenchmarkRunner
                  L.T("Warmup 2 s avança mundo/RNG com câmera em frame zero; estado não é reinicializado após aquecimento."),
                  L.T("Coleta, serialização e ordenação estatística fora do intervalo medido; overhead de controle do runner incluído."),
                  L.T("Cancelamento/timeout cooperativos entre passos completos; interrompido/limite/tempo inválido suprime todas as métricas."),
-                 L.T("Sem proteção térmica ou controle de afinidade/energia. Execução completa real ainda NÃO TESTADA neste incremento.")]);
+                 L.T("Sem proteção térmica ou controle de afinidade/energia.")]);
     }
 }

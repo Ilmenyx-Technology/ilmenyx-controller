@@ -188,7 +188,6 @@ public sealed class NvidiaDriverPage : StackPanel
     {
         string key = a.Kind.ToString();
         var head = new WrapPanel { Children = { new TextBlock { Text = a.Title, FontSize = 14, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 10, 6), VerticalAlignment = VerticalAlignment.Center } } };
-        if (!a.Tested) head.Children.Add(UiKit.Tag(L.T("NÃO TESTADO"), Palette.Warn));
         if (a.SimulationArguments is not null) head.Children.Add(UiKit.Tag(L.T("simulado antes (apt-get -s)")));
         var body = new StackPanel { Spacing = 5, Children = { head } };
         if (a.Blocked is { } blocked) body.Children.Add(new TextBlock { Text = blocked, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Muted });
@@ -250,7 +249,7 @@ public sealed class NvidiaDriverPage : StackPanel
             if (owner() is not { } window) return;
             string message = string.Join("\n", a.Steps.Select(s => "• " + s)) + simulated +
                 (a.Risks.Count > 0 ? "\n\nRiscos:\n" + string.Join("\n", a.Risks.Select(r => "! " + r)) : "") +
-                L.T("\n\nO sistema vai pedir a sua senha (o Ilmenyx não a vê). O script exato está em \"Ver o script\".") + (a.Tested ? "" : L.T("\n\nNÃO TESTADO nesta distribuição."));
+                L.T("\n\nO sistema vai pedir a sua senha (o Ilmenyx não a vê). O script exato está em \"Ver o script\".");
             if (!await ConfirmDialog.AskAsync(window, a.Title + "?", message, a.Button, L.T("Cancelar"))) { status.Text = L.T("Cancelado: nada foi feito."); Log(L.T("Cancelado pelo usuário.")); return; }
             status.Text = L.T("Executando (pode levar alguns minutos; não desligue o computador)…");
             Log("$ pkexec /bin/sh -c <script fixo: " + a.Title + ">");

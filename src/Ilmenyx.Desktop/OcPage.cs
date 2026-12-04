@@ -96,7 +96,7 @@ public sealed class OcPage : StackPanel
         IReadOnlyList<NvidiaTuningState> found = [];
         try { found = await services.Nvidia(lifetime); } catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException) { }
         gpu = found.FirstOrDefault();
-        if (gpu is null) gpuState.Text = L.T("Ajustes disponíveis só para placas NVIDIA com driver oficial (nvidia-smi). Nenhuma foi encontrada; AMD e Intel não são ajustados por este módulo. Validado numa GeForce 940MX (driver 580); outras placas NVIDIA não foram testadas.");
+        if (gpu is null) gpuState.Text = L.T("Ajustes disponíveis só para placas NVIDIA com driver oficial (nvidia-smi). Nenhuma foi encontrada; AMD e Intel não são ajustados por este módulo.");
         else
         {
             string F(double? v) => v is double d ? d.ToString("0", CultureInfo.InvariantCulture) + " W" : "—";

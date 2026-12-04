@@ -55,7 +55,7 @@ public class BlockedFeaturesTests : IDisposable
         Assert.Equal(0, BlockedCatalog.AvailableCount(gtx940mx));
         Assert.Equal(BlockedState.TestAvailable, BlockedCatalog.All.Single(f => f.Id == "gpu-nvidia").State(gtx940mx with { RayTracingGpu = true }));
         var amd = BlockedCatalog.All.Single(f => f.Id == "gpu-amd");
-        Assert.Contains("integrada foi validada", amd.Reason); Assert.Contains("dedicada não foi testada", amd.Reason);
+        Assert.Contains("integrada foi conferida", amd.Reason); Assert.DoesNotContain("não foi testada", amd.Reason);
         foreach (var word in new[] { "VRAM", "ventoinha", "limite de energia", "sysfs" }) Assert.Contains(word, amd.Reason);
     }
 

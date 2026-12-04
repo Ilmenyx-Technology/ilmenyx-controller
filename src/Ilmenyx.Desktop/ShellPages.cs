@@ -220,8 +220,6 @@ public sealed partial class ShellWindow
         open.Click += (_, _) => Select("bench");
         var openValidations = new Button { Name = "OpenValidations", Content = L.T("Validações reduzidas"), Background = Brushes.Transparent, Foreground = Palette.Fg, FontSize = 12, Padding = new Thickness(10, 8) };
         openValidations.Click += (_, _) => Select("validate");
-        string? gpuNotice = ValidationNotices.For(DrmGpuInfoProvider.Vendors());
-        var notice = new Border { IsVisible = gpuNotice is not null, HorizontalAlignment = HorizontalAlignment.Left, Background = Palette.WarnBg, CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Padding = new Thickness(11, 4), Child = new TextBlock { Name = "OverviewGpuNotice", Text = gpuNotice ?? "", Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap, FontSize = 11, FontWeight = FontWeight.Medium } };
         var memoryRow = Wrapped("OverviewMemory", "—", 12.5, Palette.Fg); var procRow = Wrapped("OverviewProcesses", "—", 12.5, Palette.Fg);
         var cpuName = new TextBlock { Name = "OverviewCpuName", Text = "—", FontSize = 13, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap };
         usage.Updated += UiKit.OnScreen(memoryRow, () => { memoryRow.Text = usage.MemoryLine; procRow.Text = usage.ProcessSummary; cpuName.Text = usage.CpuModel; });
@@ -292,7 +290,6 @@ public sealed partial class ShellWindow
         Grid.SetRow(heroTitle, 1); heroContent.Children.Add(heroTitle);
         var readings = new WrapPanel { Children = { ReadingPill("CPU", heroCpu), ReadingPill("GPU", heroGpu), ReadingPill("RAM", heroRam) } };
         Grid.SetRow(readings, 2); heroContent.Children.Add(readings);
-        Grid.SetRow(notice, 3); notice.Margin = new Thickness(0, 4, 0, 0); heroContent.Children.Add(notice);
         var heroCard = UiKit.Hero(heroContent, height: double.NaN, name: "OverviewHero"); heroCard.MinHeight = 250; heroCard.VerticalAlignment = VerticalAlignment.Stretch;
 
         var feature = UiKit.FeatureCard(new StackPanel { Children = {

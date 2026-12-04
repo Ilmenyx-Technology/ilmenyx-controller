@@ -69,8 +69,6 @@ public sealed class UiSmokeApp : Application
         };
         base.OnFrameworkInitializationCompleted();
     }
-    /// <summary>The GPU validation notice expected on this PC: none on an Intel-only machine.</summary>
-    private static readonly string? ExpectedGpuNotice = ValidationNotices.For(DrmGpuInfoProvider.Vendors());
     private static T Find<T>(Window window, string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
     private static void Click(Window window, string name)
     {
@@ -91,6 +89,28 @@ public sealed class UiSmokeApp : Application
         if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(ProductIdentity.SharingNotice) == true))
             throw new InvalidOperationException("Sharing notice missing from export dialog.");
         return dialog;
+    }
+    /// <summary>The Bug button sits at the bottom-right corner, is a Tab stop with an accessible name, and its popover (opened through the flyout, closed with Esc) lists the notices and the report actions. Nothing is sent or launched.</summary>
+    private static async Task BugPopoverAsync(Window window, string stem)
+    {
+        var bug = Find<Button>(window, "BugButton");
+        if (AutomationProperties.GetName(bug) != "Avisos e relatar problema" || !bug.IsEffectivelyVisible || !bug.Focusable || !bug.IsTabStop) throw new InvalidOperationException("Bug button: name, visibility or Tab stop wrong.");
+        var corner = bug.TranslatePoint(new Point(bug.Bounds.Width, bug.Bounds.Height), window)!.Value;
+        if (window.Bounds.Width - corner.X > 40 || window.Bounds.Height - corner.Y > 40) throw new InvalidOperationException($"Bug button not at the bottom-right corner: {corner} in {window.Bounds.Size}.");
+        Capture(window, stem + "-button.png");
+        var flyout = (Flyout)bug.Flyout!;
+        flyout.ShowAt(bug); await Until(() => flyout.IsOpen); await Task.Delay(300);
+        var panel = (Control)flyout.Content!;
+        T In<T>(string name) where T : Control => panel.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+        if (In<TextBlock>("BugTitle").Text != "Avisos") throw new InvalidOperationException("Bug popover title wrong.");
+        if (!In<StackPanel>("BugNotices").GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text!.Contains("AMD/NVIDIA") && t.Text.Contains("conte para nós"))) throw new InvalidOperationException("Bug popover general notice missing.");
+        string info = In<TextBox>("BugInfoText").Text ?? "";
+        if (!info.Contains("Versão do Ilmenyx Controller") || !info.Contains("Formato do pacote") || info.Contains("/home/") || info.Contains(Environment.UserName)) throw new InvalidOperationException("Bug popover info wrong: " + info);
+        _ = In<Button>("BtnBugReport"); _ = In<Button>("BtnBugCopy");
+        using (var image = new RenderTargetBitmap(new PixelSize((int)panel.Bounds.Width, (int)panel.Bounds.Height), new Vector(96, 96))) { image.Render(panel); image.Save(Path.Combine(Program.OutputDirectory, stem + "-popover.png"), PngBitmapEncoderOptions.Default); }
+        panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape });
+        await Until(() => !flyout.IsOpen);
+        Console.WriteLine("PASS Bug button and popover in " + window.GetType().Name);
     }
     private static void Capture(Window window, string file)
     {
@@ -434,10 +454,10 @@ public sealed class UiSmokeApp : Application
         Console.WriteLine("PASS update window: action follows the install kind (folder package: download page only)");
         if (Find<TextBlock>(shell, "ProductName").Text != "Ilmenyx Controller" || Find<TextBlock>(shell, "MaintainerSignature").Text != "by Ilmenyx Technology")
             throw new InvalidOperationException("Identity missing from shell window.");
-        if (Find<TextBlock>(shell, "OverviewGpuNotice").Text != (ExpectedGpuNotice ?? "")) throw new InvalidOperationException("AMD/NVIDIA notice wrong on overview.");
         if (!Find<TextBlock>(shell, "OverviewValue").Text!.Contains('%')) throw new InvalidOperationException("Overview CPU load not shown.");
         if (Find<TextBlock>(shell, "SideVersion").Text!.Length < 4) throw new InvalidOperationException("Sidebar version missing.");
         await Task.Delay(3500); Capture(shell, "shell-overview.png");
+        await BugPopoverAsync(shell, "bug-shell");
         var chips = shell.GetVisualDescendants().OfType<Button>().Where(b => b.Content?.ToString() is "Temperatura" or "15 min").ToList();
         foreach (var chip in chips) chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => Find<TextBlock>(shell, "OverviewValue").Text!.Contains("°C") || Find<TextBlock>(shell, "OverviewValue").Text == "—");
@@ -455,7 +475,7 @@ public sealed class UiSmokeApp : Application
         }
         else if (Find<Button>(shell, "DashMetricPower").IsEnabled) throw new InvalidOperationException("Unavailable power metric must stay disabled.");
         Click(shell, "GoMemory"); await Until(() => shell.CurrentPage == "system");
-        var expected = new (string Key, string Control)[] { ("dash", "OverviewChart"), ("system", "SysRefresh"), ("sensors", "RefreshSensors"), ("gpu", "GpuValidationNotice"), ("disks", "BtnDiskRefresh"), ("cleanup", "BtnCleanScan"),
+        var expected = new (string Key, string Control)[] { ("dash", "OverviewChart"), ("system", "SysRefresh"), ("sensors", "RefreshSensors"), ("gpu", "GpuName"), ("disks", "BtnDiskRefresh"), ("cleanup", "BtnCleanScan"),
             ("energy", "BtnEnergyRefresh"), ("net", "BtnNetTest"), ("procs", "ProcessRows"), ("launcher", "BtnScanGames"), ("canrun", "BtnCanRunSearch"), ("stress", "BtnStress"), ("optimize", "BtnOptimize"), ("apps", "BtnAppsInstall"), ("bottleneck", "BtnBnSession"), ("validate", "ValidateCpu"), ("makerports", "BtnMakerPortScan"), ("makerdrv", "BtnMakerDrvScan"), ("startup", "BtnStartupScan"), ("driver", "BtnDrvScan"), ("tools", "About") };
         foreach (var (key, control) in expected)
         {
@@ -521,7 +541,6 @@ public sealed class UiSmokeApp : Application
                     Console.WriteLine($"PASS cleanup details: {parts.Count} cache parts listed by program, partial choice changes the total");
                 }
             }
-            if (key == "gpu" && Find<TextBlock>(shell, "GpuValidationNotice").Text != (ExpectedGpuNotice ?? "")) throw new InvalidOperationException("AMD/NVIDIA notice wrong on GPU page.");
             if (key == "net") await Until(() => Find<UsageChart>(shell, "NetChart").Count >= 2);
         }
         // System page (original layout): categories, drive rings, offline RAM inventory import.
@@ -610,7 +629,6 @@ public sealed class UiSmokeApp : Application
         Find<Button>(shell, "Navgpu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => shell.GetVisualDescendants().OfType<StackPanel>().Any(p => p.Name == "GpuSections" && p.Children.Count >= 6));
         if (Find<TextBlock>(shell, "GpuName").Text!.Length == 0 || Find<TextBlock>(shell, "GpuVendor").Text!.Length == 0) throw new InvalidOperationException("GPU highlight card empty.");
-        if (Find<TextBlock>(shell, "GpuValidationNotice").Text != (ExpectedGpuNotice ?? "")) throw new InvalidOperationException("AMD/NVIDIA notice wrong on GPU page.");
         await Until(() => Find<StackPanel>(shell, "GpuLive").Children.Count > 0 || Find<StackPanel>(shell, "GpuExtras").Children.Count > 0);
         await Task.Delay(200); Capture(shell, "shell-gpu.png");
         // At the window minimum (900x560) section values must keep a readable width and live values must not run under their labels.
@@ -778,7 +796,7 @@ public sealed class UiSmokeApp : Application
         var window = new GamesWindow((owner, ct) => page = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, c) => throw new InvalidOperationException("The games window check must never launch a game."), owner, "AMD", true, ct, LauncherLayout.Showcase)
         {
-            PadsConnected = () => ledPads, FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
+            PadsConnected = () => ledPads, FetchControllerSupport = (id, _) => Task.FromResult((id == "100" ? StoreControllerSupport.Full : StoreControllerSupport.Unknown, true)), FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
             UmuProton = () => null, WaylandSession = () => true, IsRunning = (_, _, _) => Task.FromResult(false),
         }, makeAchievements, _ => canRunPage = new CanRunPage(CanRunFixtureServices(canRunRoot, () => pcFixture, () => false, () => canRunFetches++,
             "<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Memory:</strong> 8 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce GTX 1060 6GB</li><li><strong>Storage:</strong> 60 GB available space</li></ul>",
@@ -814,12 +832,23 @@ public sealed class UiSmokeApp : Application
         Check(Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Recent").IsEffectivelyVisible, "Recentes must exist once a game has a last-played time");
         int Covers() => Find<WrapPanel>(window, "LPosterGrid").Children.Count;
         Check(Covers() == 5, "all five games must be covers");
-        foreach (var (chip, n) in new[] { ("LFilter_Steam", 3), ("LFilter_Windows", 1), ("LFilter_Linux", 1), ("LFilter_Recent", 1), ("LFilter_All", 5) })
+        // Steam's controller_support (fixture: Game One = full) is fetched once its cover is painted; the Controle chip appears only while a game qualifies.
+        await Until(() => Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller").IsEffectivelyVisible);
+        Check(AutomationProperties.GetName(Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller")) == "Jogáveis com controle", "Controle chip accessible name");
+        foreach (var (chip, n) in new[] { ("LFilter_Steam", 3), ("LFilter_Windows", 1), ("LFilter_Linux", 1), ("LFilter_Recent", 1), ("LFilter_Controller", 1), ("LFilter_All", 5) })
         {
             Find<Avalonia.Controls.Primitives.ToggleButton>(window, chip).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(120);
             Check(Covers() == n, $"{chip} must show {n} covers, found {Covers()}");
         }
         Capture(window, "games-window-1180x780.png");
+        // Controller icon on the Steam game whose store page says it supports controllers: shown with a pad, hidden without one.
+        string steamBadge = "LBadge_" + LauncherPage.SafeName("Steam:100");
+        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, steamBadge)) as string == "Controle conectado · o jogo aceita controle");
+        Check(Find<Border>(window, steamBadge).IsVisible && Find<Border>(window, steamBadge).Effect is not null, "icon on a Steam game whose store reports controller support");
+        Find<Border>(window, steamBadge).BringIntoView(); await Task.Delay(250); Capture(window, "cover-icon-shown.png");
+        ledPads = false; await Until(() => page!.PadLedOn == false && !Find<Border>(window, steamBadge).IsVisible); await Task.Delay(250); Capture(window, "cover-icon-hidden.png"); ledPads = true;
+        await Until(() => page!.PadLedOn == true && Find<Border>(window, steamBadge).IsVisible);
+        await BugPopoverAsync(window, "bug-games");
         Check(canRunPage is null, "the fixture pages are built on first use only");
         // Clicking a cover puts that game in the hero (its own numbers, no "Continuar jogando").
         Click(window, "LGame_" + LauncherPage.SafeName("Steam:101"));
@@ -869,11 +898,29 @@ public sealed class UiSmokeApp : Application
         Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
         Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
         Find<Control>(window, "LRemapBox").BringIntoView(); await Task.Delay(300); Capture(window, "remap-drawer-1180x780.png");
+        Check(!Find<Border>(window, badgeName).IsVisible, "a remap alone must not show the controller icon");
+        // "Este jogo aceita controle" (non-Steam game, default off) turns the icon on while a pad is connected, with the reason as tooltip.
+        var accepts = Find<CheckBox>(window, "LChkAcceptsController");
+        Check(accepts.IsEffectivelyVisible && accepts.IsChecked != true && !Find<TextBlock>(window, "LStoreController").IsVisible, "non-Steam game: the switch is visible and off");
+        accepts.BringIntoView(); await Task.Delay(250); accepts.IsChecked = true; await Until(() => page!.Profile!.AcceptsController); await Task.Delay(250); Capture(window, "accepts-controller-drawer-1180x780.png");
         Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen); await Task.Delay(250);
-        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle configurado: botões remapeados (controle conectado)");
-        Check(Find<Border>(window, badgeName).IsVisible, "cover badge after remapping");
+        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle conectado · o jogo aceita controle");
+        Check(Find<Border>(window, badgeName).IsVisible && Avalonia.Automation.AutomationProperties.GetName(Find<Border>(window, badgeName)) == "Controle conectado · o jogo aceita controle", "cover icon after marking the game");
         Find<Border>(window, badgeName).BringIntoView(); await Task.Delay(250); Capture(window, "cover-badge-vitrine.png");
-        ledPads = false; await Until(() => page!.PadLedOn == false && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle configurado: botões remapeados (nenhum controle conectado)"); await Task.Delay(250); Capture(window, "cover-badge-vitrine-off.png"); ledPads = true;
+        ledPads = false; await Until(() => page!.PadLedOn == false && !Find<Border>(window, badgeName).IsVisible); await Task.Delay(250); Capture(window, "cover-badge-vitrine-off.png"); ledPads = true;
+        Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(150);
+        Check(Covers() == 2, "the Controle filter must now list the Steam game and the marked game"); Capture(window, "filter-controle-1180x780.png");
+        Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_All").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(150);
+        // A Steam game whose store page is silent: the override switch, no store note; a game the store reports: read-only note, no switch.
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:101")); await Until(() => Text("LTitle").StartsWith("Second Game"));
+        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        Check(Find<CheckBox>(window, "LChkAcceptsController").IsEffectivelyVisible && !Find<TextBlock>(window, "LStoreController").IsEffectivelyVisible, "Steam game with unknown store support offers the override switch");
+        Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen);
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One");
+        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        Check(Find<TextBlock>(window, "LStoreController").IsEffectivelyVisible && Find<TextBlock>(window, "LStoreController").Text!.Contains("completo") && !Find<CheckBox>(window, "LChkAcceptsController").IsEffectivelyVisible, "store-reported support is read-only info");
+        Find<Control>(window, "LControllerCard").BringIntoView(); await Task.Delay(250); Capture(window, "store-controller-drawer-1180x780.png");
+        Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen);
         Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Task.Delay(250);
         async Task Size(double w, double h)
         {
@@ -2456,10 +2503,6 @@ public sealed class UiSmokeApp : Application
             if (gpus.GetArrayLength() > 0 && !Find<TextBlock>(window, "GpuSummary").Text!.Contains(gpus[0].GetProperty("device").GetString()!))
                 throw new InvalidOperationException("GPU identification not presented in dashboard.");
         }
-        var validationNotice = Find<TextBlock>(window, "GpuValidationNotice");
-        if (validationNotice.IsEffectivelyVisible != (ExpectedGpuNotice is not null) || validationNotice.Text != (ExpectedGpuNotice ?? ""))
-            throw new InvalidOperationException("AMD/NVIDIA hardware validation notice wrong for this PC's GPUs.");
-        Console.WriteLine("PASS validation notice for this PC's GPUs: " + (ExpectedGpuNotice ?? "none (no AMD/NVIDIA GPU)"));
         Console.WriteLine("PASS hardware UI export and overwrite refusal");
 
         if (Find<Button>(window, "ExportMemory").IsEnabled || !Find<TextBlock>(window, "MemorySummary").Text!.StartsWith("Nenhuma"))
@@ -2753,7 +2796,7 @@ public sealed class UiSmokeApp : Application
         if (texts.Any(t => t.Contains("NÃO SE APLICA") || t.Contains("WinRAR"))) throw new InvalidOperationException("Blocked page still shows a not-applicable or WinRAR item.");
         var amd = Find<StackPanel>(shell, "BlockedDetails_gpu-amd");
         if (!amd.IsVisible) Click(shell, "BlockedWhy_gpu-amd");
-        if (!amd.Children.OfType<TextBlock>().Any(t => (t.Text ?? "").Contains("integrada foi validada") && (t.Text ?? "").Contains("dedicada não foi testada"))) throw new InvalidOperationException("AMD item must separate integrated (validated) from dedicated (untested).");
+        if (!amd.Children.OfType<TextBlock>().Any(t => (t.Text ?? "").Contains("integrada foi conferida") && !(t.Text ?? "").Contains("não foi testada"))) throw new InvalidOperationException("AMD item must separate integrated from dedicated without a testing-status notice.");
         await Task.Delay(300); Capture(shell, "blocked-dark-900x560.png");
         Click(shell, "ToggleTheme"); await Until(() => Palette.IsLight); await Task.Delay(400); Capture(shell, "blocked-light-900x560.png");
         Click(shell, "ToggleTheme"); await Until(() => !Palette.IsLight);
@@ -3099,11 +3142,11 @@ public sealed class UiSmokeApp : Application
         Check(IlmenyxSettings.Load(settingsPath).GameProfiles.Values.Any(gp => gp is { ResponseCurve: "suave", ButtonRemap.Count: 4 }), "remap and curve persisted");
         await Until(() => launcher.PadLedOn == true);
         var badge = lhost.GetVisualDescendants().OfType<Border>().Single(b => b.Name?.StartsWith("LBadge_", StringComparison.Ordinal) == true && b.IsVisible);
-        Check(Avalonia.Controls.ToolTip.GetTip(badge) as string == "Controle configurado: Xbox 360, botões remapeados, zona morta 20%, curva suave (controle conectado)" && Avalonia.Automation.AutomationProperties.GetName(badge) == (string)Avalonia.Controls.ToolTip.GetTip(badge)!, "badge tooltip/name: " + Avalonia.Controls.ToolTip.GetTip(badge));
+        Check(Avalonia.Controls.ToolTip.GetTip(badge) as string == "Controle conectado · emulação como Xbox 360" && Avalonia.Automation.AutomationProperties.GetName(badge) == (string)Avalonia.Controls.ToolTip.GetTip(badge)!, "badge tooltip/name: " + Avalonia.Controls.ToolTip.GetTip(badge));
         await Themes(lhost, "emulation-card-win", Find<StackPanel>(lhost, "LControllerCard"));
         await Themes(lhost, "remap-editor-card", Find<StackPanel>(lhost, "LRemapBox"));
         await Task.Delay(200); Capture(lhost, "cover-badge-classic.png");
-        padsFixture = false; await Until(() => launcher.PadLedOn == false && (Avalonia.Controls.ToolTip.GetTip(badge) as string)!.EndsWith("(nenhum controle conectado)", StringComparison.Ordinal)); await Task.Delay(200); Capture(lhost, "cover-badge-classic-off.png"); padsFixture = true;
+        padsFixture = false; await Until(() => launcher.PadLedOn == false && !badge.IsVisible); await Task.Delay(200); Capture(lhost, "cover-badge-classic-off.png"); padsFixture = true;
         Click(lhost, "LRemapReset"); await Until(() => launcher.Profile!.ButtonRemap is null);
         Find<WrapPanel>(lhost, "LCurvePanel").Children.OfType<Button>().ElementAt(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => launcher.Profile!.ResponseCurve is null);
         Find<Slider>(lhost, "LEmuDeadzone").Value = 0.2;

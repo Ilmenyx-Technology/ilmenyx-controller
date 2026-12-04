@@ -82,7 +82,7 @@ public sealed class GamesWindow : Window
         host.Children.Add(Page);
         var grid = new Grid { RowDefinitions = new("Auto,*") };
         Grid.SetRow(host, 1); grid.Children.Add(top); grid.Children.Add(host);
-        Content = grid;
+        Content = new Grid { Children = { grid, BugButton.Create() } };
         // Ambient background: dark tint of the selected game's art, eased in ~400 ms; the plain background without art (and in the light theme, which keeps its own surface).
         Transitions = [new Avalonia.Animation.BrushTransition { Property = BackgroundProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = IlmenyxTheme.Premium }];
         Page.AmbientChanged += c => Background = c is { } t && !Palette.IsLight ? new SolidColorBrush(t) : Palette.Bg;

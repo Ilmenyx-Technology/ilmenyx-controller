@@ -84,6 +84,7 @@ public sealed partial class ShellWindow : Window
         foreach (var layer in IlmenyxTheme.AmbientLayers()) root.Children.Add(layer);
         root.Children.Add(body);
         root.Children.Add(tourLayer);
+        root.Children.Add(BugButton.Create());
         Content = root;
         Select("dash");
         Opened += async (_, _) =>

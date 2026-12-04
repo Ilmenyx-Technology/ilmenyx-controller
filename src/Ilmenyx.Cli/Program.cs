@@ -64,7 +64,7 @@ try
         Console.WriteLine(command.Json ? SnapshotReport.Json(plan) :
             L.T($"Plano GameSim completo · NÃO EXECUTADO\nEntidades: {plan.Entities} · Workers: {plan.Threads}\n") +
             L.T($"Warmup: {plan.WarmupSeconds} s · Medição proposta: {plan.DurationSeconds} s · Timeout proposto: {plan.TimeoutSeconds} s\n") +
-            L.T("Plano não executa carga. Runner experimental disponível por opt-in, ainda NÃO VALIDADO com carga real. Consulte Sem_teste.md (SIM-01)."));
+            L.T("Plano não executa carga. Runner experimental disponível por opt-in."));
         return 0;
     }
     if (!new LinuxRuntimeDependencies().CanUseGlobalization(LinuxRuntimeDependencies.IsInvariantModeRequested()))

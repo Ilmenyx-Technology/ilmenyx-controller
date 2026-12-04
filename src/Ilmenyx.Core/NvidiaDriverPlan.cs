@@ -15,7 +15,7 @@ public enum NvidiaActionKind { Install, Repair, Update, Revert }
 /// <param name="Script">The fixed root script (shown to technicians and run by pkexec /bin/sh -c).</param>
 /// <param name="SimulationArguments">apt-get arguments checked first with `apt-get -s` (no root); null when the family has no simulation.</param>
 /// <param name="AllowedRemovals">Packages this action may remove besides the NVIDIA driver packages (repair: the broken kernel only).</param>
-/// <param name="Tested">Exercised for real on a machine (Ubuntu/Mint apt path); false = NÃO TESTADO.</param>
+/// <param name="Tested">Exercised for real on a machine (Ubuntu/Mint apt path); false = not exercised yet (tracked in Sem_teste.md).</param>
 /// <param name="Blocked">Why the action cannot run by one click (guidance only); null when it can.</param>
 public sealed record NvidiaAction(NvidiaActionKind Kind, string Title, string Button, IReadOnlyList<string> Steps, IReadOnlyList<string> Risks, string Script,
     IReadOnlyList<string>? SimulationArguments, IReadOnlyList<string> AllowedRemovals, bool Tested, string? Blocked = null);
@@ -225,7 +225,7 @@ public static class NvidiaPlanner
     {
         var risks = new List<string>();
         if (d.SecureBoot == SecureBootState.Enabled)
-            risks.Add(L.T("Secure Boot ligado: o módulo montado pelo DKMS é assinado com uma chave local (MOK) que precisa ser registrada. Depois de instalar, rode no terminal `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der` (crie uma senha de uso único), reinicie e escolha \"Enroll MOK\" na tela azul. Sem isso a placa continua no nouveau. (NÃO TESTADO nesta máquina, que tem o Secure Boot desligado.)"));
+            risks.Add(L.T("Secure Boot ligado: o módulo montado pelo DKMS é assinado com uma chave local (MOK) que precisa ser registrada. Depois de instalar, rode no terminal `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der` (crie uma senha de uso único), reinicie e escolha \"Enroll MOK\" na tela azul. Sem isso a placa continua no nouveau."));
         if (d.SecureBoot == SecureBootState.Unknown) risks.Add(L.T("Não foi possível ler o estado do Secure Boot (mokutil ausente). Se ele estiver ligado, será preciso registrar uma chave MOK no próximo boot."));
         if (support.Generation == NvidiaGeneration.Kepler) risks.Add(L.T("Driver legado 470: a NVIDIA encerrou o suporte; a distribuição só aplica correções. Pode deixar de compilar em um kernel futuro."));
         else if (support.Legacy) risks.Add(L.T($"Ramo {support.Branch} legado: é o último que suporta {NvidiaGenerations.Name(support.Generation)}. Não troque por um ramo mais novo (590+), que não reconhece esta placa."));
@@ -300,18 +300,18 @@ public static class NvidiaPlanner
                 L.T("Debian com placa Kepler: sem plano automático. Veja https://wiki.debian.org/NvidiaGraphicsDrivers."));
         string[] pkgs = ["nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree", "linux-headers-" + k];
         var steps = new List<string> { L.T("Debian: instala nvidia-driver (a versão que o Debian publica, não necessariamente a 580) com DKMS e os cabeçalhos do kernel em uso."), L.T("Requer os componentes \"contrib non-free non-free-firmware\" habilitados no sources.list; senão a simulação falha e nada é feito.") };
-        var risks = CommonRisks(d, d.Primary.Support); risks.Insert(0, L.T("NÃO TESTADO: plano documentado para Debian, nunca executado de verdade."));
+        var risks = CommonRisks(d, d.Primary.Support); 
         return new NvidiaAction(NvidiaActionKind.Install, L.T("Instalar o driver NVIDIA (Debian)"), L.T("Instalar"), steps, risks,
             NvidiaScripts.Apt(["install", .. pkgs], NvidiaScripts.GuardInstall(k), k, true, false, L.T("concluído. Reinicie o computador.")), ["install", .. pkgs], [], false);
     }
 
-    /// <summary>Fedora (RPM Fusion akmod), Arch (pacman + DKMS) and openSUSE (zypper): fixed scripts, all NÃO TESTADO; no simulation step.</summary>
+    /// <summary>Fedora (RPM Fusion akmod), Arch (pacman + DKMS) and openSUSE (zypper): fixed scripts, no simulation step.</summary>
     private static NvidiaAction? OtherFamilyInstall(NvidiaDiagnosis d, NvidiaGpu gpu)
     {
         string k = d.RunningKernel; var gen = gpu.Generation;
         if (!NvidiaScripts.ValidKernel(k)) return null;
         var risks = CommonRisks(d, gpu.Support);
-        risks.Insert(0, L.T("NÃO TESTADO: plano documentado, nunca executado de verdade nesta distribuição. Sem simulação prévia: confira o script."));
+        risks.Insert(0, L.T("Sem simulação prévia: confira o script."));
         bool turingPlus = gen >= NvidiaGeneration.Turing;
         switch (d.Distro.Family)
         {
@@ -378,7 +378,7 @@ public static class NvidiaPlanner
             _ => null,
         };
         return script is null ? null : new NvidiaAction(NvidiaActionKind.Revert, L.T("Voltar ao nouveau (remover o driver NVIDIA)"), L.T("VOLTAR AO NOUVEAU"),
-            [L.T("Remover os pacotes do driver NVIDIA; no próximo boot a placa volta ao nouveau.")], [L.T("NÃO TESTADO nesta distribuição."), L.T("Sem o driver NVIDIA, CUDA/NVENC e o desempenho em jogos deixam de existir.")], script, null, [], false);
+            [L.T("Remover os pacotes do driver NVIDIA; no próximo boot a placa volta ao nouveau.")], [L.T("Sem o driver NVIDIA, CUDA/NVENC e o desempenho em jogos deixam de existir.")], script, null, [], false);
     }
 
     /// <summary>Arch kernel flavour → headers package (linux, linux-lts, linux-zen, linux-hardened, CachyOS, Manjaro linuxXY). Null when unknown.</summary>

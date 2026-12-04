@@ -78,6 +78,15 @@ direitos e eventual aplicação de LGPD/ANPD: PENDENTE DE REVISÃO humana confor
 
 ## Outros acessos à internet (sempre por ação sua)
 
+- **Relatar um problema (botão Bug):** só abre o seu programa de e-mail (`mailto:ilmenyx.technology@gmail.com`) com um modelo e, se você
+  deixar marcado, informações básicas que aparecem num campo editável antes de qualquer envio: versão do app, formato do pacote
+  (Flatpak, AppImage ou pacote local), nome e versão da distribuição, desktop e tipo de sessão (Wayland ou X11). Nunca vão números
+  de série, caminhos, nome de usuário ou da máquina. O Ilmenyx não envia nada: quem envia é você, pelo seu e-mail. "Copiar informações"
+  só copia o mesmo texto para a área de transferência.
+- **Suporte a controle na loja da Steam (página Jogos):** ao mostrar a capa de um jogo da Steam, o app consulta
+  `store.steampowered.com/api/appdetails?filters=controller_support` com só o número do jogo (AppID), em fila lenta, uma vez por jogo
+  e por sessão, guardando a resposta por 7 dias no cache da Compatibilidade. Se a loja recusar ou estiver fora do ar, o app para de
+  perguntar até a próxima vez que abrir. Nunca por temporizador.
 - **Estimativa de FPS:** não usa a internet; tudo é calculado no seu PC. (A consulta opcional à HowManyFPS, com chave do usuário,
   foi removida em 2026-11-08; uma chave salva por versões antigas é apagada do `settings.json` na próxima gravação.)
 - **Teste de rede (página Rede):** baixa e envia cerca de 100 MB de/para `speed.cloudflare.com` e mede a latência até `1.1.1.1` e
