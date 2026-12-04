@@ -390,7 +390,14 @@ public sealed class ControllersPage : StackPanel
         selectedName.Text = g.Name; drawing.SetPad(g); drawing.SetLight(null); drawing.Apply(GamepadState.Empty); ShowState(GamepadState.Empty);
         foreach (var s in sticks) s.Reset();
         batteryBox.Children.Clear(); lightBox.Children.Clear(); rumbleStatus.Text = "";
+        _ = ShowFactsNowAsync(g); // do not wait for the next 2 s poll to fill BATERIA and LUZ (or to say they are not reported)
         StartReader(g);
+    }
+
+    private async Task ShowFactsNowAsync(GamepadInfo g)
+    {
+        var (battery, light) = await Task.Run(() => (Safe(() => services.Battery(g)), Safe(() => services.Light(g))));
+        if (selected?.Id == g.Id && !lifetime.IsCancellationRequested) ShowFacts(battery, light);
     }
 
     private void StartReader(GamepadInfo g)
@@ -458,9 +465,9 @@ public sealed class ControllersPage : StackPanel
             AutomationProperties.SetName(ring, L.T($"Bateria {p}%")); batteryBox.Children.Add(ring);
             if (b.Status is { } st) batteryBox.Children.Add(new TextBlock { Text = StatusText(st), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
         }
-        else batteryBox.Children.Add(new TextBlock { Name = "CtrlBatteryNone", Text = b is null ? L.T("Sem bateria informada (controle com fio ou sem leitura).") : L.T("O controle não informa a porcentagem."), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
+        else batteryBox.Children.Add(new TextBlock { Name = "CtrlBatteryNone", Text = b is null ? L.T("Não informado pelo controle") : L.T("O controle não informa a porcentagem."), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
         lightBox.Children.Clear();
-        if (light is null) { drawing.SetLight(null); lightBox.Children.Add(new TextBlock { Name = "CtrlLightNone", Text = L.T("Sem luz programável."), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap }); return; }
+        if (light is null) { drawing.SetLight(null); lightBox.Children.Add(new TextBlock { Name = "CtrlLightNone", Text = L.T("Não informado pelo controle"), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap }); return; }
         var color = Color.FromRgb((byte)Math.Clamp(light.Red, 0, 255), (byte)Math.Clamp(light.Green, 0, 255), (byte)Math.Clamp(light.Blue, 0, 255));
         drawing.SetLight(color);
         lightBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =

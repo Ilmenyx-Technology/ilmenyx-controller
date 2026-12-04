@@ -15,6 +15,7 @@ namespace Ilmenyx.Desktop;
 public sealed class ControllerDrawing : Canvas
 {
     private const double W = 360, H = 240, StickR = 26, KnobR = 12;
+    private static readonly IBrush LetterIdle = new SolidColorBrush(Color.Parse("#c9cfdd")), LetterLit = new SolidColorBrush(Color.Parse("#141821")); // face-button letters, as on the Pro Controller art
     private readonly Dictionary<string, Action<bool>> paint = [];
     private readonly List<Action<GamepadState>> live = [];
     private Ellipse? leftKnob, rightKnob; private Rectangle? l2Fill, r2Fill;
@@ -81,10 +82,12 @@ public sealed class ControllerDrawing : Canvas
         Width = art.Width; Height = art.Height; travel = art.Travel;
         foreach (var s in art.Shapes)
         {
+            if (s.Group == "paddles" && !ControllerArt.ShowsPaddles(model)) continue;
             var m = s.Matrix is { Length: 6 } a ? new Matrix(a[0], a[1], a[2], a[3], a[4] - art.X0, a[5] - art.Y0) : Matrix.CreateTranslation(-art.X0, -art.Y0);
             var geo = Geometry.Parse(s.Data); geo.Transform = new MatrixTransform(m);
             var p = new Path { Data = geo, StrokeThickness = art.Stroke, StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false };
             Children.Add(p);
+            if (s.Style is { } st) { Styled(p, s, st); continue; }
             switch (s.Kind)
             {
                 case ArtKind.Body: p.Fill = Palette.Panel; p.Stroke = Palette.Line; break;
@@ -105,6 +108,20 @@ public sealed class ControllerDrawing : Canvas
                     break;
             }
         }
+        foreach (var l in art.Labels ?? [])
+        {
+            var t = new TextBlock { Name = "CtrlLetter_" + l.Part, Text = l.Text, Width = l.Size * 2, TextAlignment = TextAlignment.Center, FontSize = l.Size, FontWeight = FontWeight.Bold, Foreground = LetterIdle, IsHitTestVisible = false };
+            Add(t, l.X - art.X0 - l.Size, l.Y - art.Y0 - l.Size * 0.68); OnPart(l.Part, on => t.Foreground = on ? LetterLit : LetterIdle);
+        }
+    }
+
+    /// <summary>Shape with its own colours (Pro Controller art): fixed fill/stroke, lit colour while its part is pressed, stick caps move with the axes.</summary>
+    private void Styled(Path p, ArtShape s, ArtStyle st)
+    {
+        IBrush? idle = st.Fill is null ? null : new SolidColorBrush(Color.Parse(st.Fill));
+        p.Fill = idle; p.Stroke = st.Stroke is null ? null : new SolidColorBrush(Color.Parse(st.Stroke)); p.StrokeThickness = st.StrokeWidth;
+        if (s.Kind == ArtKind.Cap) (s.Part == "LeftStick" ? leftCap : rightCap).Add(p);
+        if (st.Lit is { } lit && s.Part.Length > 0) { var on = new SolidColorBrush(Color.Parse(lit)); OnPart(s.Part, v => p.Fill = v ? on : idle); }
     }
 
     /// <summary>Fill that rises from the bottom of the shape with the analog value (two hard gradient stops).</summary>
@@ -147,7 +164,7 @@ public sealed class ControllerDrawing : Canvas
         Part(GamepadButtons.DPadDown, new Rectangle { Width = 16, Height = 20, RadiusX = 3, RadiusY = 3 }, dp.X - 8, dp.Y + 6);
         Part(GamepadButtons.DPadLeft, new Rectangle { Width = 20, Height = 16, RadiusX = 3, RadiusY = 3 }, dp.X - 26, dp.Y - 8);
         Part(GamepadButtons.DPadRight, new Rectangle { Width = 20, Height = 16, RadiusX = 3, RadiusY = 3 }, dp.X + 6, dp.Y - 8);
-        // Face buttons: letters (Nintendo, generic), drawn shapes (PlayStation) or plain buttons (Xbox: no letters, by the maintainer's choice).
+        // Face buttons: letters (Nintendo, generic), drawn shapes (PlayStation) or A/B/X/Y letters (Xbox, by position).
         foreach (var (name, dx, dy) in new[] { (GamepadButtons.South, 0, 24), (GamepadButtons.East, 24, 0), (GamepadButtons.West, -24, 0), (GamepadButtons.North, 0, -24) })
         {
             double cx = face.X + dx, cy = face.Y + dy;
@@ -164,10 +181,10 @@ public sealed class ControllerDrawing : Canvas
                 if (g is Ellipse or Rectangle) { SetLeft(g, cx - g.Width / 2); SetTop(g, cy - g.Height / 2); }
                 Children.Add(g); OnPart(name, on => g.Stroke = on ? Palette.OnFg : Palette.Muted);
             }
-            else if (f != GamepadFamily.Xbox)
+            else
             {
-                var t = new TextBlock { Text = GamepadView.FaceLabel(f, name), Width = 26, TextAlignment = TextAlignment.Center, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, IsHitTestVisible = false };
-                Add(t, cx - 13, cy - 9); OnPart(name, on => t.Foreground = on ? Palette.OnFg : Palette.Muted);
+                var t = new TextBlock { Text = GamepadView.FaceLabel(f, name), Width = 26, TextAlignment = TextAlignment.Center, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = LetterIdle, IsHitTestVisible = false };
+                Add(t, cx - 13, cy - 9); OnPart(name, on => t.Foreground = on ? LetterLit : LetterIdle);
             }
         }
         // Sticks: base lit by L3/R3 (click), knob follows the axes and lights when off center.

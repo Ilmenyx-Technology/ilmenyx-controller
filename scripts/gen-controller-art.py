@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
-"""Converts the three controller SVGs (src/Ilmenyx.Desktop/Assets/Controllers/source/) into the C# data files ControllerArt.*.cs.
+"""Converts the four controller SVGs (src/Ilmenyx.Desktop/Assets/Controllers/source/) into the C# data files ControllerArt.*.cs.
 
 Offline and dependency-free: run `python3 -I scripts/gen-controller-art.py [source-dir] [output-dir] [preview-dir]`.
 Each source element is kept or dropped by id (brand marks, text, colours and the gloss paths are dropped); the kept ones are tagged with a role
@@ -51,7 +51,7 @@ def iter_shapes(root):
         elif tag=='ellipse': d=ell_d(f('cx'),f('cy'),f('rx'),f('ry'))
         else: return
         st=dict(p.split(':',1) for p in (a.get('style') or '').split(';') if ':' in p)
-        for k in('fill','stroke'):
+        for k in('fill','stroke','stroke-width','fill-rule'):
             if k in a: st[k]=a[k]
         out.append(dict(id=a.get('id'),label=lab,gid=gid,glabel=glabel,d=d,m=m,style=st))
     walk(root,I,None,'')
@@ -120,7 +120,7 @@ def wedge(cx, cy, ang, r_in, r_out, half=40):
 def syn(kind, part, d, m=I): return ("syn", kind, part, d, m)
 
 XBOX_DPAD = (266.5, 241.5)
-XBOX = dict(file="Xbox360_gamepad.svg", out="Xbox360", name="Xbox360", box=(0, -44, 751, 581), stroke=2.2, travel=9, shapes=[
+XBOX = dict(file="Xbox360_gamepad.svg", out="Xbox360", name="Xbox360", box=(0, -44, 751, 581), stroke=2.2, travel=9, labels={"South": "A", "East": "B", "West": "X", "North": "Y"}, shapes=[
     ("path3352", "part", "L1"), ("path3365", "part", "R1"),
     syn("trigger", "L2", rect_d(100, -42, 128, 34, 14, 14)), syn("trigger", "R2", rect_d(524, -42, 128, 34, 14, 14)),
     ("path3354", "body", ""), ("path3191", "plate", ""),
@@ -172,9 +172,56 @@ DS5 = dict(file="Controle_PS5.svg", out="DualSense", name="DualSense", box=(-4, 
     ("path4", "cap", "RightStick"), ("path6", "capdetail", "RightStick"), ("circle12", "capdetail", "RightStick"),
 ])
 
-KINDS = ["body", "plate", "detail", "part", "well", "glyphline", "glyphfill", "cap", "capdetail", "trigger", "lightbar"]
+
+# Pro Controller: unlike the three above, the source SVG already carries the final dark colours, so each shape keeps its fill/stroke (ArtStyle) and only
+# gets the part it lights up and the lit colour. Groups by source id; order = paint order of the SVG (the ZL/ZR outline stays on top of the fill).
+PRO = dict(file="ProController.svg", out="ProController", name="ProController", box=(0, 0, 719, 512), stroke=1.5, travel=17)
+LIT, MID, ICON = "#f3f4f7", "#dfe3ea", "#141821"
+PRO_PART = dict(btn_x="North", btn_y="West", btn_a="East", btn_b="South", letter_x="North", letter_y="West", letter_a="East", letter_b="South",
+                dpad_up="DPadUp", dpad_down="DPadDown", dpad_left="DPadLeft", dpad_right="DPadRight", btn_home="Guide", btn_minus="Select", btn_plus="Start",
+                bumper_l="L1", bumper_r="R1", stick_l_well="L3", stick_r_well="R3", stick_l_cap="LeftStick", stick_r_cap="RightStick", trigger_zl="L2", trigger_zr="R2")
+def pro_lit(g, i, fill):
+    """Lit colour of path i (fill colour fill) in source group g, or None when it keeps its colour."""
+    if g not in PRO_PART or fill == "none": return None
+    if g.startswith("btn_") and g in ("btn_x", "btn_y", "btn_a", "btn_b") or g.startswith(("dpad_", "bumper_")): return LIT
+    if g.startswith("letter_"): return ICON if fill == "#c9cfdd" else LIT
+    if g.startswith("trigger_"): return MID
+    if g.startswith("stick_") and g.endswith("_well"): return "#8b93a7"
+    if g.startswith("stick_"): return MID if fill == "#232836" else LIT if fill == "#2f3646" else None
+    if g == "btn_home": return None if i == 0 else ICON if fill == "#8b93a7" else LIT
+    return ICON if fill == "#8b93a7" else LIT if fill == "#2f3646" else None # minus, plus (the #3d4456 ring stays)
+
+def build_pro(srcdir):
+    root = ET.parse(os.path.join(srcdir, PRO["file"])).getroot()
+    out, idx = [], {}
+    for s in iter_shapes(root):
+        if s["id"] == "bg": continue
+        g = s["gid"] or s["id"]; i = idx[g] = idx.get(g, -1) + 1
+        st = s["style"]; fill = st.get("fill", "none"); stroke = st.get("stroke")
+        lit = pro_lit(g, i, fill)
+        kind = "cap" if g.startswith("stick_") and g.endswith("_cap") else "colored"
+        d = ("F0 " if st.get("fill-rule") == "evenodd" else "") + s["d"]
+        style = (None if fill == "none" else fill, stroke, float(st.get("stroke-width", 0)) if stroke else 0, lit)
+        out.append((kind, PRO_PART.get(g, "") if lit or kind == "cap" else "", d, s["m"], style, "paddles" if g.startswith("paddle_") else None))
+    return out
+
+def pro_cs(shapes):
+    spec = PRO; x0, y0, x1, y1 = spec["box"]
+    L = ["// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0", "// SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)",
+         "// Source: traçado a partir de ilustração de uso livre fornecida pelo mantenedor (origem a confirmar); ZL/ZR, GL/GR e ícone Home desenhados pelo mantenedor.",
+         "// Original in Assets/Controllers/source/ProController.svg. Generated file: edit the generator, not this.",
+         "namespace Ilmenyx.Desktop;", "", "internal static partial class ControllerArt", "{",
+         f"    public static readonly ArtSpec ProController = new(\"ProController\", {fmt(x0)}, {fmt(y0)}, {fmt(x1 - x0)}, {fmt(y1 - y0)}, {fmt(spec['stroke'])}, {fmt(spec['travel'])},", "    ["]
+    q = lambda v: "null" if v is None else f'"{v}"'
+    for kind, part, d, m, (fill, stroke, sw, lit), group in shapes:
+        mm = "null" if m == I else "[" + ", ".join(fmt(v) for v in m) + "]"
+        L.append(f"        new(ArtKind.{CS_KIND[kind]}, \"{part}\", \"{d.strip()}\", {mm}, new({q(fill)}, {q(stroke)}, {fmt(sw)}, {q(lit)}){', ' + chr(34) + group + chr(34) if group else ''}),")
+    L += ["    ]);", "}", ""]
+    return "\n".join(L)
+
+KINDS = ["body", "plate", "detail", "part", "well", "glyphline", "glyphfill", "cap", "capdetail", "trigger", "lightbar", "colored"]
 CS_KIND = {k: k.capitalize() for k in KINDS}
-PREVIEW = dict(body="#191B22", plate="#22242B", detail="none", part="#2C2E35", well="#12141A", glyphline="none", glyphfill="#B8B8C0", cap="#B8B8C0", capdetail="none", trigger="#2C2E35", lightbar="#3060FF")
+PREVIEW = dict(body="#191B22", plate="#22242B", detail="none", part="#2C2E35", well="#12141A", glyphline="none", glyphfill="#B8B8C0", cap="#B8B8C0", capdetail="none", trigger="#2C2E35", lightbar="#3060FF", colored="none")
 
 def build(spec, srcdir):
     root = ET.parse(os.path.join(srcdir, spec["file"])).getroot()
@@ -206,7 +253,15 @@ def emit_cs(spec, shapes):
     for kind, part, d, m in shapes:
         mm = "null" if m == I else "[" + ", ".join(fmt(v) for v in m) + "]"
         L.append(f"        new(ArtKind.{CS_KIND[kind]}, \"{part}\", \"{d.strip()}\", {mm}),")
-    L += ["    ]);", "}", ""]
+    labels = ""
+    if spec.get("labels"): # letters on the face buttons, centred on each button's bounding box (drawn as text by the app)
+        items = []
+        for part, text in spec["labels"].items():
+            kind, _, d, m = next(sh for sh in shapes if sh[0] == "part" and sh[1] == part)
+            bx0, by0, bx1, by1 = path_bbox(d, m)
+            items.append(f'new("{part}", "{text}", {fmt((bx0 + bx1) / 2)}, {fmt((by0 + by1) / 2)}, {fmt(min(bx1 - bx0, by1 - by0) * 0.56)})')
+        labels = "\n    , [" + ", ".join(items) + "]"
+    L += ["    ]" + labels + ");", "}", ""]
     return "\n".join(L)
 
 def emit_preview(spec, shapes):
@@ -231,5 +286,8 @@ def main():
             os.makedirs(prev, exist_ok=True)
             with open(os.path.join(prev, spec["out"] + ".svg"), "w", encoding="utf-8") as f: f.write(emit_preview(spec, shapes))
         print(spec["out"], len(shapes), "shapes")
+    shapes = build_pro(src)
+    with open(os.path.join(out, "ControllerArt.ProController.cs"), "w", encoding="utf-8") as f: f.write(pro_cs(shapes))
+    print("ProController", len(shapes), "shapes")
 
 if __name__ == "__main__": main()

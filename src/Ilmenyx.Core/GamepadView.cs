@@ -3,16 +3,18 @@
 namespace Ilmenyx.Core;
 
 /// <summary>Which drawing the Controles page uses: a model-specific silhouette, or the generic vector pad.</summary>
-public enum ArtModel { Generic, Xbox360, DualShock4, DualSense }
+public enum ArtModel { Generic, Xbox360, DualShock4, DualSense, ProController, ProController2 }
 
 /// <summary>View logic of the Controles page, kept free of UI types so it can be unit tested.</summary>
 public static class GamepadView
 {
-    /// <summary>Xbox family: the Xbox 360 silhouette; PlayStation: DualSense (054c:0ce6, 0df2) or the DualShock 4 one (also the default for other PlayStation pads); Nintendo/generic: the generic drawing.</summary>
+    /// <summary>Xbox family: the Xbox 360 silhouette; PlayStation: DualSense (054c:0ce6, 0df2) or the DualShock 4 one (also the default for other PlayStation pads); Nintendo Pro Controller (057e:2009) the Pro silhouette, and the Switch 2 Pro Controller (057e:2069) the same with the GL/GR paddles; other Nintendo/generic pads: the generic drawing.</summary>
     public static ArtModel ArtFor(GamepadInfo g) => g.Family switch
     {
         GamepadFamily.Xbox => ArtModel.Xbox360,
         GamepadFamily.PlayStation => g.Vid == 0x054c && g.Pid is 0x0ce6 or 0x0df2 ? ArtModel.DualSense : ArtModel.DualShock4,
+        GamepadFamily.Nintendo when g.Vid == 0x057e && g.Pid == 0x2009 => ArtModel.ProController,
+        GamepadFamily.Nintendo when g.Vid == 0x057e && g.Pid == 0x2069 => ArtModel.ProController2,
         _ => ArtModel.Generic,
     };
 

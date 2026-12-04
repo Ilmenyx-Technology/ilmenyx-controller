@@ -7,19 +7,28 @@ using Ilmenyx.Core;
 namespace Ilmenyx.Desktop;
 
 /// <summary>Role of a shape: how the drawing paints it and what state it follows.</summary>
-public enum ArtKind { Body, Plate, Detail, Part, Well, Glyphline, Glyphfill, Cap, Capdetail, Trigger, Lightbar }
+public enum ArtKind { Body, Plate, Detail, Part, Well, Glyphline, Glyphfill, Cap, Capdetail, Trigger, Lightbar, Colored }
 
-/// <summary>One SVG path (already in the art's coordinates after <see cref="Matrix"/>: a 2x3 SVG matrix a,b,c,d,e,f, or null for identity). <see cref="Part"/> is the name from <see cref="GamepadButtons"/> or "LeftStick"/"RightStick".</summary>
-public sealed record ArtShape(ArtKind Kind, string Part, string Data, double[]? Matrix);
+/// <summary>Explicit colours of a shape (hex): <see cref="Fill"/>/<see cref="Stroke"/> (null: none) and <see cref="Lit"/>, the fill while its part is pressed (null: never changes). Used by arts that keep their own palette (Pro Controller).</summary>
+public sealed record ArtStyle(string? Fill, string? Stroke, double StrokeWidth, string? Lit);
+
+/// <summary>One SVG path (already in the art's coordinates after <see cref="Matrix"/>: a 2x3 SVG matrix a,b,c,d,e,f, or null for identity). <see cref="Part"/> is the name from <see cref="GamepadButtons"/> or "LeftStick"/"RightStick". <see cref="Style"/> overrides the palette colours; <see cref="Group"/> "paddles" marks shapes only some models show.</summary>
+public sealed record ArtShape(ArtKind Kind, string Part, string Data, double[]? Matrix, ArtStyle? Style = null, string? Group = null);
+
+/// <summary>Letter drawn as text centred on a face button of the silhouette (Xbox A/B/X/Y); lit with the button named <see cref="Part"/>.</summary>
+public sealed record ArtLabel(string Part, string Text, double X, double Y, double Size);
 
 /// <summary>A silhouette: viewport origin and size, stroke width and stick travel in art units.</summary>
-public sealed record ArtSpec(string Name, double X0, double Y0, double Width, double Height, double Stroke, double Travel, IReadOnlyList<ArtShape> Shapes)
+public sealed record ArtSpec(string Name, double X0, double Y0, double Width, double Height, double Stroke, double Travel, IReadOnlyList<ArtShape> Shapes, IReadOnlyList<ArtLabel>? Labels = null)
 {
     /// <summary>Names the drawing can light up: buttons, triggers, stick bases (L3/R3) and stick caps.</summary>
-    public IReadOnlySet<string> Parts => Shapes.Where(s => s.Kind is ArtKind.Part or ArtKind.Well or ArtKind.Trigger or ArtKind.Cap && s.Part.Length > 0).Select(s => s.Part).ToHashSet();
+    public IReadOnlySet<string> Parts => Shapes.Where(s => s.Kind is ArtKind.Part or ArtKind.Well or ArtKind.Trigger or ArtKind.Cap && s.Part.Length > 0 || s.Style?.Lit is not null && s.Part.Length > 0).Select(s => s.Part).ToHashSet();
 }
 
 internal static partial class ControllerArt
 {
-    public static ArtSpec? For(ArtModel m) => m switch { ArtModel.Xbox360 => Xbox360, ArtModel.DualShock4 => DualShock4, ArtModel.DualSense => DualSense, _ => null };
+    public static ArtSpec? For(ArtModel m) => m switch { ArtModel.Xbox360 => Xbox360, ArtModel.DualShock4 => DualShock4, ArtModel.DualSense => DualSense, ArtModel.ProController or ArtModel.ProController2 => ProController, _ => null };
+
+    /// <summary>The GL/GR paddles are drawn only for the Switch 2 Pro Controller.</summary>
+    public static bool ShowsPaddles(ArtModel m) => m == ArtModel.ProController2;
 }
