@@ -35,7 +35,7 @@ public sealed partial class ShellWindow : Window
     private StressPage? stressPage;
     private DashboardWindow? classic;
     private readonly string settingsPath;
-    private DeviceToastService? toasts;
+    private DeviceToastService? toasts; private ControllerBackground? controllerBackground;
     private readonly IlmenyxSettings appSettings;
 
     public string CurrentPage { get; private set; } = "";
@@ -94,12 +94,17 @@ public sealed partial class ShellWindow : Window
             _ = RefreshBlockedBadgeAsync();
             _ = FirstRunAsync();
             StartBackgroundFeatures();
+            if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")
+            {
+                controllerBackground = new ControllerBackground(ControllersServices.Real(), () => pages.TryGetValue("launcher", out var e) ? e.Page as LauncherPage : null, () => this, () => { RestoreFromTray(); if (pages.ContainsKey("launcher")) Select("launcher"); }, stop.Token);
+                controllerBackground.Start();
+            }
             await hardware.RefreshAsync(stop.Token);
             await sensors.RefreshAsync(stop.Token);
         };
         Closed += async (_, _) =>
         {
-            stop.Cancel(); toasts?.Dispose(); StopBackgroundFeatures(); await usage.StopAsync(); usage.Dispose(); sensors.Dispose(); smartImport.Dispose();
+            stop.Cancel(); toasts?.Dispose(); controllerBackground?.Dispose(); StopBackgroundFeatures(); await usage.StopAsync(); usage.Dispose(); sensors.Dispose(); smartImport.Dispose();
             cpu.Dispose(); memory.Dispose(); simulation.Dispose(); cpuPanel?.Dispose(); stressPage?.Stop(L.T("Parado: janela fechada"));
         };
     }

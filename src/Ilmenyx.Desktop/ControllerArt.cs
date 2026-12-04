@@ -29,6 +29,9 @@ internal static partial class ControllerArt
 {
     public static ArtSpec? For(ArtModel m) => m switch { ArtModel.Xbox360 => Xbox360, ArtModel.DualShock4 => DualShock4, ArtModel.DualSense => DualSense, ArtModel.ProController or ArtModel.ProController2 => ProController, _ => null };
 
+    /// <summary>The touchpad area (x, y, width, height) in the art's own coordinates, for the models that have one; null otherwise.</summary>
+    public static (double X, double Y, double W, double H)? TouchRect(ArtModel m) => m switch { ArtModel.DualShock4 => (230, 62, 140, 80), ArtModel.DualSense => (340, 150, 330, 190), _ => null };
+
     /// <summary>The GL/GR paddles are drawn only for the Switch 2 Pro Controller.</summary>
     public static bool ShowsPaddles(ArtModel m) => m == ArtModel.ProController2;
 }

@@ -31,13 +31,28 @@ public sealed record ControllersServices(
     public Func<bool> UinputAccess { get; init; } = () => false;
     public Func<IReadOnlyList<MarkedGame>> MarkedGames { get; init; } = () => [];
     public Func<IReadOnlyList<string>> ActivePads { get; init; } = () => [];
+    /// <summary>Touchpad and motion-sensors nodes of the selected pad (path from <see cref="GamepadInfo"/>): read-only loops, see <see cref="LinuxGamepads"/>.</summary>
+    public Func<string, Action<TouchpadState>, CancellationToken, Task> ReadTouchpad { get; init; } = (_, _, _) => Task.CompletedTask;
+    public Func<string, Action<MotionSample>, CancellationToken, Task> ReadMotion { get; init; } = (_, _, _) => Task.CompletedTask;
+    /// <summary>The "Avisos e atalhos" preferences: low-battery alerts and the controller hotkey. The default keeps them in memory (the real services use the settings file).</summary>
+    public Func<(bool BatteryAlerts, HotkeyMode Hotkey)> LoadPrefs { get; init; } = () => (true, HotkeyMode.Off);
+    public Action<bool, HotkeyMode> SavePrefs { get; init; } = (_, _) => { };
 
     public static ControllersServices Real()
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], (_, _, _) => Task.CompletedTask, (_, _, _, _, _) => Task.FromResult(false), _ => null, _ => null, (_, _, _, _) => false);
         var fs = new GamepadFs();
         return new(() => LinuxGamepads.Enumerate(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b))
-        { UinputAccess = UinputGamepad.HasAccess, MarkedGames = Marked, ActivePads = () => ControllerEmulation.ActivePads };
+        {
+            UinputAccess = UinputGamepad.HasAccess, MarkedGames = Marked, ActivePads = () => ControllerEmulation.ActivePads,
+            ReadTouchpad = LinuxGamepads.RunTouchpadAsync, ReadMotion = LinuxGamepads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile,
+        };
+    }
+
+    private static (bool, HotkeyMode) Prefs() { var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()); return (s.ControllerBatteryAlerts, HotkeyModes.Parse(s.ControllerHotkey)); }
+    private static void SavePrefsFile(bool alerts, HotkeyMode mode)
+    {
+        try { IlmenyxSettings.Update(IlmenyxSettings.DefaultPath(), s => { s.ControllerBatteryAlerts = alerts; s.ControllerHotkey = HotkeyModes.Id(mode); }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static IReadOnlyList<MarkedGame> Marked()
@@ -56,7 +71,9 @@ public sealed record MarkedGame(string Name, string Mode, bool Steam, string? De
 
 public sealed class ControllersPage : StackPanel
 {
-    public enum PageMode { Test, Emulate, Rumble, Calibrate }
+    public enum PageMode { Test, Emulate, Rumble, Calibrate, Motion }
+    /// <summary>True while the Controles page is open in Testar: the controller hotkey is ignored then (the user is pressing every button on purpose).</summary>
+    public static volatile bool HotkeysSuppressed;
     private const double Pad = 190, TrailSize = 200;
     private readonly ControllersServices services;
     private readonly CancellationToken lifetime;
@@ -67,7 +84,7 @@ public sealed class ControllersPage : StackPanel
     private readonly Grid body = new() { Name = "CtrlBody", ColumnSpacing = 18, RowSpacing = 18 };
     private readonly Border empty, errorBox;
     private readonly TextBlock errorText = new() { Name = "CtrlError", TextWrapping = TextWrapping.Wrap, Foreground = Palette.Warn, FontSize = 12.5 };
-    private readonly Panel testView = new(), emulateView = new(), rumbleView = new(), calibView = new();
+    private readonly Panel testView = new(), emulateView = new(), rumbleView = new(), calibView = new(), motionView = new();
     private readonly TextBlock pressed = new() { Name = "CtrlPressed", FontSize = 12.5, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
     private readonly TextBlock selectedName = new() { Name = "CtrlSelectedName", FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly Dictionary<bool, (ProgressBar Bar, TextBlock Value)> triggers = [];
@@ -79,6 +96,16 @@ public sealed class ControllersPage : StackPanel
     private readonly Grid sticksGrid = new() { ColumnSpacing = 16, RowSpacing = 16 };
     private readonly StickView[] sticks = [new(true), new(false)];
     private Grid pillRow = null!;
+    private readonly ReportRateMeter rate = new();
+    private readonly TextBlock rateTest = new() { Name = "CtrlRateTest", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center },
+        rateCalib = new() { Name = "CtrlRateCalib", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap };
+    private int rateTicks;
+    private CancellationTokenSource? touchCts, motionCts;
+    private volatile TouchpadState? latestTouch; private volatile bool touchDirty;
+    private readonly MotionFilter motion = new(); private readonly object motionLock = new(); private bool motionDirty;
+    private readonly ControllerDrawing motionDrawing = new(GamepadFamily.Generic);
+    private readonly Border motionTilt = new() { Name = "CtrlMotionTilt" };
+    private readonly Dictionary<string, (TextBlock Value, ProgressBar Bar)> motionRows = [];
     private UiKit.ChipGroup<string>? curveGroup;
     private (ushort Strong, ushort Weak) motors = (0xA000, 0xA000);
 
@@ -103,11 +130,12 @@ public sealed class ControllersPage : StackPanel
 
         var pillPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Name = "CtrlPills" };
         AutomationProperties.SetName(pillPanel, L.T("Modo de exibição"));
-        foreach (var (mode, label) in new[] { (PageMode.Test, L.T("Testar")), (PageMode.Emulate, L.T("Emular")), (PageMode.Rumble, L.T("Vibração")), (PageMode.Calibrate, L.T("Calibrar")) })
+        foreach (var (mode, label) in new[] { (PageMode.Test, L.T("Testar")), (PageMode.Emulate, L.T("Emular")), (PageMode.Rumble, L.T("Vibração")), (PageMode.Calibrate, L.T("Calibrar")), (PageMode.Motion, L.T("Movimento")) })
         {
             var b = new Button { Name = "CtrlPill_" + mode.ToString().ToLowerInvariant(), Content = label, FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(15, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0), FocusAdorner = RoundFocus() };
             AutomationProperties.SetName(b, label); var m = mode; b.Click += (_, _) => SetMode(m);
             pills[mode] = b; pillPanel.Children.Add(b);
+            if (mode == PageMode.Motion) b.IsVisible = false; // only for pads that have a motion-sensors node
         }
         pillPanel.KeyDown += (_, e) => ArrowFocus(pillPanel, e, Key.Left, Key.Right);
         KeyboardNavigation.SetTabNavigation(pillPanel, KeyboardNavigationMode.Once);
@@ -125,8 +153,8 @@ public sealed class ControllersPage : StackPanel
         // Left: cards. Center: the three views. Right: live facts and the Vibrar button.
         KeyboardNavigation.SetTabNavigation(cardList, KeyboardNavigationMode.Once); AutomationProperties.SetName(cardList, L.T("Controles conectados"));
         cardList.KeyDown += (_, e) => ArrowFocus(cardList, e, Key.Up, Key.Down);
-        var center = new Panel { Children = { testView, emulateView, rumbleView, calibView } };
-        BuildTest(); BuildEmulate(); BuildRumble(); BuildCalibrate();
+        BuildTest(); BuildEmulate(); BuildRumble(); BuildCalibrate(); BuildMotion();
+        var center = new StackPanel { Spacing = 18, Children = { new Panel { Children = { testView, emulateView, rumbleView, calibView, motionView } }, BuildPrefs() } };
         var right = BuildRight();
         body.Children.Add(cardList); body.Children.Add(center); body.Children.Add(right);
         Relayout(false);
@@ -180,7 +208,61 @@ public sealed class ControllersPage : StackPanel
     {
         var view = new Viewbox { Child = drawing, MaxWidth = 520, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Margin = new Thickness(0, 6, 0, 10) };
         AutomationProperties.SetName(view, L.T("Desenho do controle: as partes acendem quando você as usa"));
-        testView.Children.Add(UiKit.Card(new StackPanel { Spacing = 6, Children = { view, pressed } }));
+        testView.Children.Add(UiKit.Card(new StackPanel { Spacing = 6, Children = { view, pressed, rateTest } }));
+    }
+
+    private void BuildMotion()
+    {
+        motionDrawing.Name = "CtrlMotionDrawing";
+        motionTilt.Child = new Viewbox { Child = motionDrawing, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, MaxWidth = 380 };
+        motionTilt.RenderTransformOrigin = RelativePoint.Center; motionTilt.RenderTransform = new Rotate3DTransform { Depth = 700 };
+        AutomationProperties.SetName(motionTilt, L.T("Desenho do controle inclinado como o controle real"));
+        var rows = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (key, label, max) in new[] { ("pitch", L.T("Frente/trás"), 90.0), ("roll", L.T("Lados"), 90.0), ("yaw", L.T("Giro"), 360.0) })
+        {
+            var value = new TextBlock { Name = "CtrlMotion_" + key, FontFamily = IlmenyxTheme.Mono, FontSize = 14, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
+            var bar = new ProgressBar { Name = "CtrlMotionBar_" + key, Minimum = key == "yaw" ? 0 : -max, Maximum = max, Height = 8, MinHeight = 8, Foreground = Palette.Fg, Background = Palette.Hover, CornerRadius = new CornerRadius(4) };
+            AutomationProperties.SetName(bar, label);
+            motionRows[key] = (value, bar);
+            rows.Children.Add(new StackPanel { Spacing = 4, Children = { new Grid { ColumnDefinitions = new("*,Auto"), Children = { new TextBlock { Text = label, FontSize = 13, Foreground = Palette.Muted }, value } }, bar } });
+            Grid.SetColumn(value, 1);
+        }
+        var zero = new Button { Name = "BtnMotionZero", Content = L.T("Zerar posição"), Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill), HorizontalAlignment = HorizontalAlignment.Left };
+        zero.Click += (_, _) => { lock (motionLock) motion.Zero(); ShowMotion(); };
+        rows.Children.Add(zero);
+        rows.Children.Add(new TextBlock { Text = L.T("Incline e gire o controle: o desenho acompanha. \"Zerar posição\" faz a posição atual virar o ponto de partida. Só leitura dos sensores de movimento; o giro mostra a velocidade (°/s), não um ângulo."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
+        var grid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 24, MinHeight = 260 };
+        grid.Children.Add(new Border { Child = motionTilt, Margin = new Thickness(8), ClipToBounds = false }); grid.Children.Add(rows); Grid.SetColumn(rows, 1);
+        motionView.Children.Add(UiKit.Card(new StackPanel { Spacing = 10, Children = { UiKit.Label(L.T("MOVIMENTO")), grid } }));
+        ShowMotion();
+    }
+
+    private void ShowMotion()
+    {
+        double pitch, roll, yaw;
+        lock (motionLock) { pitch = motion.PitchDeg; roll = motion.RollDeg; yaw = motion.YawRate; }
+        string D(double v) => v.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
+        motionRows["pitch"].Value.Text = D(pitch) + "°"; motionRows["pitch"].Bar.Value = Math.Clamp(pitch, -90, 90);
+        motionRows["roll"].Value.Text = D(roll) + "°"; motionRows["roll"].Bar.Value = Math.Clamp(roll, -90, 90);
+        motionRows["yaw"].Value.Text = $"{Math.Abs(yaw):0} °/s"; motionRows["yaw"].Bar.Value = Math.Min(360, Math.Abs(yaw));
+        if (motionTilt.RenderTransform is Rotate3DTransform t) { t.AngleX = Math.Clamp(pitch, -70, 70); t.AngleY = Math.Clamp(roll, -70, 70); }
+    }
+
+    private Control BuildPrefs()
+    {
+        var (alerts, hotkey) = services.LoadPrefs();
+        var check = new CheckBox { Name = "CtrlBatteryAlerts", Content = L.T("Avisar quando a bateria do controle estiver fraca (15% e 5%)"), IsChecked = alerts };
+        HotkeyMode mode = hotkey;
+        var group = new UiKit.ChipGroup<HotkeyMode>("CtrlHotkeyPanel", [(L.T("Desligado"), HotkeyMode.Off), (L.T("Botão central + Start"), HotkeyMode.GuideStart), (L.T("Segurar o botão central por 3 s"), HotkeyMode.HoldGuide)], hotkey, m => { mode = m; services.SavePrefs(check.IsChecked == true, mode); });
+        group.Panel.Orientation = Orientation.Vertical; group.Panel.HorizontalAlignment = HorizontalAlignment.Left; // three long labels: a column survives 200% text in a narrow window
+        AutomationProperties.SetName(group.Panel, L.T("Atalho no controle"));
+        check.IsCheckedChanged += (_, _) => services.SavePrefs(check.IsChecked == true, mode);
+        return UiKit.Card(new StackPanel { Spacing = 8, Name = "CtrlPrefs", Children =
+        {
+            UiKit.Label(L.T("AVISOS E ATALHOS")), check,
+            new TextBlock { Text = L.T("Atalho no controle (desligado por padrão): com o Ilmenyx aberto, abre o Ilmenyx ou, com um jogo aberto por ele, pergunta se deve fechar o jogo (A confirma, B cancela). Só leitura dos botões, nada é capturado. Fica desativado enquanto você usa Testar nesta página."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            group.Panel,
+        } });
     }
 
     private readonly TextBlock emuAccess = new() { Name = "CtrlEmuAccess", FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
@@ -253,7 +335,7 @@ public sealed class ControllersPage : StackPanel
         calibView.Children.Add(UiKit.Card(new StackPanel { Spacing = 12, Children =
         {
             new TextBlock { Text = L.T("Solte os analógicos e todos os botões para medir a deriva. Gire cada analógico em círculo, devagar, para medir a circularidade."), TextWrapping = TextWrapping.Wrap, FontSize = 13 },
-            sticksGrid,
+            sticksGrid, rateCalib,
             new StackPanel { Spacing = 4, Children = { deadzoneText, deadzone, curveGroup.Panel, new TextBlock { Name = "CtrlCalibNote", Text = L.T("Prévia: o ponto cheio é o que o jogo recebe com esta zona morta e esta curva; o ponto vazado é a posição real do analógico. Nada é alterado aqui: para valer num jogo, ajuste em Configurações do jogo, seção Controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } } },
             new WrapPanel { Children = { reset } },
         } }));
@@ -288,11 +370,47 @@ public sealed class ControllersPage : StackPanel
     private void SetMode(PageMode m)
     {
         Mode = m;
+        motionView.IsVisible = m == PageMode.Motion;
         testView.IsVisible = m == PageMode.Test; emulateView.IsVisible = m == PageMode.Emulate; rumbleView.IsVisible = m == PageMode.Rumble; calibView.IsVisible = m == PageMode.Calibrate;
         foreach (var (k, b) in pills) GamesWindow.PaintTab(b, k == m);
         if (m == PageMode.Calibrate) foreach (var s in sticks) s.Reset();
         if (m == PageMode.Emulate && run is not null) _ = RefreshEmulationAsync(run.Token);
+        if (selected is { } g) StartAux(g);
+        UpdateSuppress();
     }
+
+    private void UpdateSuppress() => HotkeysSuppressed = run is not null && Mode == PageMode.Test;
+
+    /// <summary>Touchpad reader while a pad with one is selected; motion reader only while the Movimento view is open. Both read-only and tied to the page's run.</summary>
+    private void StartAux(GamepadInfo g)
+    {
+        touchCts?.Cancel(); touchCts = null; motionCts?.Cancel(); motionCts = null;
+        if (run is null) return;
+        if (g.TouchpadPath is { } tp)
+        {
+            var c = touchCts = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+            _ = Task.Run(async () =>
+            {
+                try { await services.ReadTouchpad(tp, t => { latestTouch = t; touchDirty = true; }, c.Token); }
+                catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
+            });
+        }
+        if (Mode == PageMode.Motion && g.MotionPath is { } mp)
+        {
+            var c = motionCts = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+            _ = Task.Run(async () =>
+            {
+                try { await services.ReadMotion(mp, m => { lock (motionLock) motion.Feed(m); motionDirty = true; }, c.Token); }
+                catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
+            });
+        }
+    }
+
+    /// <summary>Pushes one motion sample through the same path as the real sensors (for the UI fixtures, which never open a device).</summary>
+    public void FeedMotionForTest(MotionSample m) { lock (motionLock) motion.Feed(m); motionDirty = true; }
+    public void FeedTouchForTest(TouchpadState t) { latestTouch = t; touchDirty = true; }
+    public string RateText => rateTest.Text ?? "";
+    public bool MotionPillVisible => pills[PageMode.Motion].IsVisible;
 
     private void ShowList()
     {
@@ -310,12 +428,15 @@ public sealed class ControllersPage : StackPanel
         run = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         ui = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) }; ui.Tick += (_, _) => Tick(); ui.Start();
         _ = PollAsync(run.Token);
+        UpdateSuppress();
+        if (selected is { } g) StartAux(g);
     }
 
     private void Stop()
     {
         readerCts?.Cancel(); readerCts = null; reading = false;
-        run?.Cancel(); run = null; ui?.Stop(); ui = null;
+        touchCts?.Cancel(); touchCts = null; motionCts?.Cancel(); motionCts = null;
+        run?.Cancel(); run = null; ui?.Stop(); ui = null; UpdateSuppress();
     }
 
     /// <summary>Hot-plug: re-enumerates every ~2 s while visible (a cheap /proc read); also restarts a reader that ended.</summary>
@@ -389,13 +510,15 @@ public sealed class ControllersPage : StackPanel
 
     public void Select(GamepadInfo g)
     {
-        selected = g; latest = null; dirty = false; readError = null; errorBox.IsVisible = false;
+        selected = g; latest = null; dirty = false; readError = null; errorBox.IsVisible = false; rate.Reset(); latestTouch = null; touchDirty = true;
+        lock (motionLock) { motion.Zero(); } pills[PageMode.Motion].IsVisible = g.MotionPath is not null;
+        if (Mode == PageMode.Motion && g.MotionPath is null) SetMode(PageMode.Test);
         foreach (var c in cards.Values) if (c.Card.Tag is Action paint) paint();
         selectedName.Text = g.Name; drawing.SetPad(g); drawing.SetLight(null); drawing.Apply(GamepadState.Empty); ShowState(GamepadState.Empty);
         foreach (var s in sticks) s.Reset();
         batteryBox.Children.Clear(); lightBox.Children.Clear(); rumbleStatus.Text = "";
         _ = ShowFactsNowAsync(g); // do not wait for the next 2 s poll to fill BATERIA and LUZ (or to say they are not reported)
-        StartReader(g);
+        motionDrawing.SetPad(g); StartReader(g); StartAux(g);
     }
 
     private async Task ShowFactsNowAsync(GamepadInfo g)
@@ -412,7 +535,7 @@ public sealed class ControllersPage : StackPanel
         _ = Task.Run(async () =>
         {
             string? why = null;
-            try { await services.Read(g, s => { latest = s; dirty = true; }, cts.Token); if (!cts.IsCancellationRequested) why = L.T("o controle foi desconectado"); }
+            try { await services.Read(g, s => { latest = s; dirty = true; rate.Add(s.TimeUs); }, cts.Token); if (!cts.IsCancellationRequested) why = L.T("o controle foi desconectado"); }
             catch (OperationCanceledException) { }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = e.Message; }
             if (why is null || cts.IsCancellationRequested) return;
@@ -430,13 +553,17 @@ public sealed class ControllersPage : StackPanel
     private void Tick()
     {
         var s = latest;
+        if (rateTicks++ % 30 == 0) { string t = ReportRateMeter.Text(rate.Stats(), selected?.Bus ?? GamepadBus.Other); rateTest.Text = t; rateCalib.Text = t; }
+        if (touchDirty) { touchDirty = false; drawing.SetTouch(latestTouch); }
         if (s is null) return;
         if (dirty)
         {
             dirty = false;
             if (readError is not null) { readError = null; errorBox.IsVisible = false; }
             drawing.Apply(s); ShowState(s);
+            if (Mode == PageMode.Motion) motionDrawing.Apply(s);
         }
+        if (motionDirty && Mode == PageMode.Motion) { motionDirty = false; ShowMotion(); }
         if (Mode == PageMode.Calibrate) { sticks[0].Feed(s.LeftX ?? 0, s.LeftY ?? 0, s.AnyButton); sticks[1].Feed(s.RightX ?? 0, s.RightY ?? 0, s.AnyButton); }
     }
 

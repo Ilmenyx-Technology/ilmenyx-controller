@@ -88,6 +88,12 @@ public sealed class GamesWindow : Window
         Page.AmbientChanged += c => Background = c is { } t && !Palette.IsLight ? new SolidColorBrush(t) : Palette.Bg;
         Select(DefaultTab);
         LauncherPage.GuardClose(this, () => Page);
+        ControllerBackground? controllerBackground = null;
+        Opened += (_, _) =>
+        {
+            if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") == "1" || controllerBackground is not null) return;
+            controllerBackground = new ControllerBackground(ControllersServices.Real(), () => Page, () => this, Bring, lifetime.Token); controllerBackground.Start();
+        };
         Closed += (_, _) => lifetime.Cancel(); // a game being followed stops being followed; its temporary changes are undone
     }
 

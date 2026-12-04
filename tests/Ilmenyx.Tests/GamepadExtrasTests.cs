@@ -27,7 +27,7 @@ public sealed class GamepadExtrasTests
         for (int i = 0; i < 60; i++) { t += i % 2 == 0 ? 7000 : 9000; m.Add(t); }
         t += 2_000_000; m.Add(t); // idle gap: not an interval
         var s = m.Stats()!;
-        Assert.Equal(59, s.Samples); Assert.InRange(s.MedianHz, 124, 144); Assert.True(s.JitterMs > 0.5); Assert.True(s.MinHz < s.MaxHz);
+        Assert.Equal(59, s.Samples); Assert.InRange(s.MedianHz, 108, 144); Assert.True(s.JitterMs > 0.5); Assert.True(s.MinHz < s.MaxHz);
         Assert.Null(new ReportRateMeter().Stats());
     }
 

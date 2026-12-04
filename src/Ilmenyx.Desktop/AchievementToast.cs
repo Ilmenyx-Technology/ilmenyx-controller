@@ -28,7 +28,7 @@ public sealed class AchievementToast : Window
     public static PixelPoint ToastPosition(PixelRect workingArea, double scaling, double widthDip, double marginDip = 24) =>
         new(workingArea.Right - (int)Math.Round((widthDip + marginDip) * scaling), workingArea.Y + (int)Math.Round(marginDip * scaling));
 
-    private sealed record Pending(string Title, string Description, string Game, string? IconPath, Action? Shown);
+    private sealed record Pending(string Title, string Description, string Game, string? IconPath, Action? Shown, int? Battery = null);
     private static readonly ToastQueue<Pending> queue = new();
 
     /// <summary>
@@ -45,6 +45,20 @@ public sealed class AchievementToast : Window
         return false;
     }
 
+    /// <summary>The low-battery toast of a controller (console style: gamepad glyph, title, "name · 12%", small battery in the warning tone). Same queue and rules as <see cref="TryShow"/>.</summary>
+    public static bool TryShowBattery(string title, string subtitle, int percent, Action? shown = null)
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        var item = new Pending(title, subtitle, "", null, shown, percent);
+        if (!queue.Offer(item)) return true;
+        if (Display(item)) return true;
+        Next();
+        return false;
+    }
+
+    /// <summary>The same toast as a plain control, for UI fixtures that render it without a window of its own.</summary>
+    public static Control BatteryPreview(string title, string subtitle, int percent) { var t = new AchievementToast(title, subtitle, "", null, percent); var c = t.card; ((Panel)t.Content!).Children.Remove(c); c.Opacity = 1; c.RenderTransform = null; c.Width = CardW; return c; }
+
     private static void Next()
     {
         while (queue.TryNext(out var item)) if (Display(item)) return;
@@ -55,7 +69,7 @@ public sealed class AchievementToast : Window
         AchievementToast? toast = null;
         try
         {
-            toast = new AchievementToast(p.Title, p.Description, p.Game, p.IconPath);
+            toast = new AchievementToast(p.Title, p.Description, p.Game, p.IconPath, p.Battery);
             // The platform window already exists here (Avalonia creates it in the constructor); anything but an X11 window means native Wayland.
             if (toast.TryGetPlatformHandle() is not { HandleDescriptor: "XID" } handle) { toast.Close(); return false; }
             X11.SetNotificationHints(handle.Handle);
@@ -75,11 +89,11 @@ public sealed class AchievementToast : Window
         }
     }
 
-    private AchievementToast(string title, string description, string game, string? iconPath)
+    private AchievementToast(string title, string description, string game, string? iconPath, int? battery = null)
     {
         WindowDecorations = WindowDecorations.None; Topmost = true; ShowActivated = false; ShowInTaskbar = false; CanResize = false; Focusable = false;
         Background = Brushes.Transparent; TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        Width = CardW; Height = CardH + Slide; Title = L.T("Conquista desbloqueada");
+        Width = CardW; Height = CardH + Slide; Title = battery is null ? L.T("Conquista desbloqueada") : title;
         Bitmap? art = null;
         try { if (iconPath is { Length: > 0 } && File.Exists(iconPath)) art = new Bitmap(iconPath); } catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException) { }
         art ??= AppIcon.Image;
@@ -87,7 +101,11 @@ public sealed class AchievementToast : Window
         iconFrame.RenderTransformOrigin = RelativePoint.Center; iconFrame.VerticalAlignment = VerticalAlignment.Center;
         iconFrame.Child = new Image { Source = art, Stretch = Stretch.UniformToFill };
         string desc = description.Length > 140 ? description[..140] + "…" : description;
-        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Children = {
+        if (battery is { } pct) iconFrame.Child = new Border { Background = Palette.Hover, CornerRadius = new CornerRadius(32), Child = UiKit.Icon(Icons.Gamepad, 32, Palette.Fg) is var glyph ? glyph : null };
+        var text = battery is { } level ? new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Children = {
+            new TextBlock { Text = title, Foreground = Palette.Fg, FontSize = 15, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { BatteryGlyph(level), new TextBlock { Text = desc, Foreground = Palette.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 230 } } } } }
+          : new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Children = {
             new TextBlock { Text = L.T("CONQUISTA DESBLOQUEADA"), Foreground = Palette.AccentText, FontSize = 10.5, FontWeight = FontWeight.Bold, LetterSpacing = 1 },
             new TextBlock { Text = title, Foreground = Palette.Fg, FontSize = 15, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis },
             new TextBlock { Text = desc, Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis },
@@ -103,6 +121,19 @@ public sealed class AchievementToast : Window
         card.BoxShadow = new BoxShadows(new BoxShadow { Blur = 16, Color = Color.FromArgb(0x55, 0, 0, 0) });
         card.Opacity = 0; card.RenderTransform = new TranslateTransform(0, -Slide);
         Content = new Grid { Children = { card } };
+    }
+
+    /// <summary>Small battery outline with a fill that follows the level, in the warning tone (error tone at 5% or less).</summary>
+    private static Control BatteryGlyph(int percent)
+    {
+        var tone = percent <= 5 ? Palette.Error : Palette.Warn;
+        double fill = Math.Clamp(percent, 4, 100) / 100.0 * 16;
+        return new Grid { Width = 24, Height = 12, VerticalAlignment = VerticalAlignment.Center, Children =
+        {
+            new Border { Width = 21, Height = 12, HorizontalAlignment = HorizontalAlignment.Left, BorderBrush = tone, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(3) },
+            new Border { Width = 2.5, Height = 5, HorizontalAlignment = HorizontalAlignment.Right, Background = tone, CornerRadius = new CornerRadius(1) },
+            new Border { Width = fill, Height = 6, Margin = new Thickness(3, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Background = tone, CornerRadius = new CornerRadius(1.5) },
+        } };
     }
 
     private void Begin()
@@ -196,6 +227,8 @@ public static class RunningGames
     private static readonly HashSet<string> keys = [];
     public static event Action? Changed;
     public static bool Contains(string key) => keys.Contains(key);
+    /// <summary>True while any game opened by Ilmenyx is running.</summary>
+    public static bool Any => keys.Count > 0;
     public static void Set(string key, bool running)
     {
         if (running ? keys.Add(key) : keys.Remove(key)) Changed?.Invoke();

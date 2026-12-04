@@ -1780,15 +1780,15 @@ public sealed class LauncherPage : Grid
     }
 
     /// <summary>"Fechar jogo": confirmation, SIGTERM to the game's own processes, up to 10 s of waiting, then a second confirmation for SIGKILL.</summary>
-    private async Task CloseGameAsync()
+    private async Task CloseGameAsync(LibGame? target = null, bool confirmed = false)
     {
-        if (current is not { } g || owner() is not { } window || !closing.Add(g.Key)) return;
+        if ((target ?? current) is not { } g || owner() is not { } window || !closing.Add(g.Key)) return;
         string key = g.Key; bool hadFocus = closeGame.IsFocused;
         void Say(string text) { if (current?.Key == key) status.Text = text; }
         try
         {
             closeGame.IsVisible = false;
-            if (!await ConfirmDialog.AskAsync(window, L.T("Fechar jogo"), L.T($"Fechar {g.Name}? O progresso que não foi salvo no jogo pode ser perdido."), L.T("Fechar jogo"), L.T("Cancelar"))) return;
+            if (!confirmed && !await ConfirmDialog.AskAsync(window, L.T("Fechar jogo"), L.T($"Fechar {g.Name}? O progresso que não foi salvo no jogo pode ser perdido."), L.T("Fechar jogo"), L.T("Cancelar"))) return;
             Say(L.T($"Fechando {g.Name}…"));
             Task<IReadOnlyList<int>> Find(CancellationToken ct) => GameProcesses.FindAsync("/proc", g, ExeOf(g), ct);
             bool gone = await GameCloser.CloseAsync(Find, GameCloser.SignalAsync, false, TimeSpan.FromSeconds(10), lifetime);
@@ -1813,6 +1813,12 @@ public sealed class LauncherPage : Grid
     /// <summary>Name of a game that is open or being followed (the window must not close silently over it), or null.</summary>
     /// <summary>True when a game is being followed (not only open): closing the window then stops that following.</summary>
     public bool ActiveGameFollowed => following.Count > 0;
+
+    private LibGame? RunningGame => running.Select(k => games.FirstOrDefault(x => x.Key == k)).FirstOrDefault(g => g is not null);
+    /// <summary>Name of a game that is running now (opened by Ilmenyx), or null; what the controller hotkey asks about.</summary>
+    public string? RunningGameName => RunningGame?.Name;
+    /// <summary>Closes the running game through the normal path (SIGTERM, wait, then the force question) without asking the first confirmation again: the caller already asked.</summary>
+    public Task CloseRunningGameAsync() => RunningGame is { } g ? CloseGameAsync(g, true) : Task.CompletedTask;
 
     public string? ActiveGameName => following.Keys.Concat(running).Select(k => games.FirstOrDefault(x => x.Key == k)?.Name).FirstOrDefault(n => n is not null);
 

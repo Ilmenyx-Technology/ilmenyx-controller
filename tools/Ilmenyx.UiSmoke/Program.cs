@@ -1705,6 +1705,7 @@ public sealed class UiSmokeApp : Application
     {
         public List<GamepadInfo> Pads = []; public Action<GamepadState>? Push; public int Readers, Rumbles; public (ushort Strong, ushort Weak, int Ms)? LastRumble; public Exception? ReadFailure;
         public bool Uinput; public List<MarkedGame> Marked = []; public List<string> Active = [];
+        public Action<TouchpadState>? PushTouch; public Action<MotionSample>? PushMotion; public (bool Alerts, HotkeyMode Hotkey) Prefs = (true, HotkeyMode.Off); public int PrefsSaved;
         public GamepadBattery? Battery = new(73, "Discharging"); public GamepadLight? Light = new(0, 0, 255, true); public List<(int R, int G, int B)> LightSets = [];
         public ControllersServices Services => new(() => Pads.ToArray(), async (g, on, ct) =>
         {
@@ -1712,10 +1713,14 @@ public sealed class UiSmokeApp : Application
             Readers++; Push = on;
             try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } finally { Readers--; }
         }, (g, strong, weak, ms, ct) => { Rumbles++; LastRumble = (strong, weak, ms); return Task.FromResult(true); }, _ => Battery, _ => Light, (g, r, gr, b) => { LightSets.Add((r, gr, b)); Light = new(r, gr, b, true); return true; })
-        { UinputAccess = () => Uinput, MarkedGames = () => Marked, ActivePads = () => Active };
+        {
+            UinputAccess = () => Uinput, MarkedGames = () => Marked, ActivePads = () => Active, LoadPrefs = () => Prefs, SavePrefs = (a, h) => { Prefs = (a, h); PrefsSaved++; },
+            ReadTouchpad = async (_, on, ct) => { PushTouch = on; try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } },
+            ReadMotion = async (_, on, ct) => { PushMotion = on; try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } },
+        };
         public static GamepadState State(double lx = 0, double ly = 0, double rx = 0, double ry = 0, double lt = 0, double rt = 0, params string[] buttons) => new(lx, ly, rx, ry, lt, rt, 0, 0, new HashSet<string>(buttons));
     }
-    private static readonly GamepadInfo FakeDualSense = new("054c:0ce6:aa:bb:cc:dd:ee:ff", "Controle sem fio DualSense", 0x054c, 0x0ce6, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake1");
+    private static readonly GamepadInfo FakeDualSense = new("054c:0ce6:aa:bb:cc:dd:ee:ff", "Controle sem fio DualSense", 0x054c, 0x0ce6, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake1") { TouchpadPath = "/dev/input/event-fake1t", MotionPath = "/dev/input/event-fake1m" };
     private static readonly GamepadInfo FakeDualShock4 = new("054c:05c4:aa:bb:cc:dd:ee:00", "Wireless Controller", 0x054c, 0x05c4, GamepadBus.Bluetooth, GamepadFamily.PlayStation, "/dev/input/event-fake3");
     private static readonly GamepadInfo FakeNintendo = new("057e:2007:usb-fake-4", "Joy-Con (R)", 0x057e, 0x2007, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake4");
     private static readonly GamepadInfo FakePro = new("057e:2009:usb-fake-5", "Pro Controller", 0x057e, 0x2009, GamepadBus.Usb, GamepadFamily.Nintendo, "/dev/input/event-fake5");
@@ -1735,6 +1740,7 @@ public sealed class UiSmokeApp : Application
         Check(page.Selected!.Id == FakeDualSense.Id && page.Drawing.Family == GamepadFamily.PlayStation, "first controller (PlayStation) must be selected with its layout");
         var cardList = Find<StackPanel>(host, "CtrlList");
         Check(cardList.Children.OfType<Button>().All(b => !string.IsNullOrEmpty(AutomationProperties.GetName(b))), "cards need accessible names");
+        await Until(() => host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlCardBattery_" + LauncherPage.SafeName(FakeDualSense.Id))); // the card template is applied on a later layout pass
         Check(Find<TextBlock>(host, "CtrlCardBattery_" + LauncherPage.SafeName(FakeDualSense.Id)).Text == "Bateria 73%", "card battery");
         await Until(() => host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlBatteryPercent" && t.Text == "73%") && host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "CtrlLightText" && t.Text == "RGB 0, 0, 255"));
         Check(Find<TextBlock>(host, "CtrlPressed").Text == "Nenhum botão pressionado", "idle state text");
@@ -1749,6 +1755,7 @@ public sealed class UiSmokeApp : Application
         await Until(() => page.Drawing.Lit.Contains("East"));
         Check(page.Drawing.Lit.IsSupersetOf(["L1", "DPadUp", "Start", "L3", "L2", "RightStick"]) && !page.Drawing.Lit.Contains("South"), "second state lit parts");
         await Task.Delay(120); Capture(host, "controllers-test-playstation.png");
+        await ControllersExtrasAsync(host, page, fake, Check);
         // Other family: click the Xbox card; the old reader stops, the layout and the face letters change.
         Key(host, Avalonia.Input.Key.Escape);
         Find<Button>(host, "CtrlCard_" + LauncherPage.SafeName(FakeXbox.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1895,6 +1902,68 @@ public sealed class UiSmokeApp : Application
         host.Close();
         Check(fake.Readers == 0, "closing the page must stop the reader");
         Console.WriteLine("PASS controllers page: cards by family, model silhouettes (DualSense, DualShock 4, Xbox 360 with its letters, generic, Nintendo Pro Controller with and without the Switch 2 paddles) with the same lit parts and the real lightbar colour, lit parts from injected states (South, left stick 0.7/-0.3, R2 0.8), battery and light, one short rumble on click, drift verdicts and circularity, empty state, permission error, hot-plug, stops reading when hidden/closed, 900x560 and 150/200% text without clipping");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static async Task ControllersExtrasAsync(Window host, ControllersPage page, FakeControllers fake, Action<bool, string> Check)
+    {
+        // Polling rate: 64 reports 4 ms apart = 250 Hz (the Bluetooth pad is named in the line).
+        Check(page.RateText.Contains("mova um analógico"), "rate line before any report: " + page.RateText);
+        for (int i = 0; i < 64; i++) fake.Push!(FakeControllers.State(lx: 0.1) with { TimeUs = 1_000_000 + i * 4000L });
+        await Until(() => page.RateText.Contains("~250 Hz"));
+        Check(page.RateText.Contains("Bluetooth") && page.RateText.Contains("oscilação"), "rate text: " + page.RateText);
+        fake.Push!(FakeControllers.State(buttons: "South")); await Until(() => page.Drawing.Lit.Contains("South")); fake.Push!(FakeControllers.State());
+        // Touchpad: two fingers as dots, then the click lights the area.
+        await Until(() => fake.PushTouch is not null && page.Drawing.HasTouchpad);
+        fake.PushTouch!(new TouchpadState([(0.3, 0.4), (0.75, 0.55)], false)); await Until(() => page.Drawing.Touches.Count == 2);
+        Check(!page.Drawing.TouchClick, "no click yet"); await Task.Delay(120); Capture(host, "controllers-touchpad-dots.png");
+        fake.PushTouch!(new TouchpadState([(0.5, 0.5)], true)); await Until(() => page.Drawing.TouchClick && page.Drawing.Touches.Count == 1); await Task.Delay(120); Capture(host, "controllers-touchpad-click.png");
+        fake.PushTouch!(TouchpadState.Empty); await Until(() => page.Drawing.Touches.Count == 0);
+        // Settings card: alerts on, hotkey off; a click on a chip saves.
+        Check(Find<CheckBox>(host, "CtrlBatteryAlerts").IsChecked == true, "battery alerts default on");
+        var hk = Find<StackPanel>(host, "CtrlHotkeyPanel"); Check(hk.Children.OfType<Button>().Count() == 3, "three hotkey choices");
+        hk.Children.OfType<Button>().Single(b => (string?)b.Content == "Botão central + Start").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(fake.Prefs.Hotkey == HotkeyMode.GuideStart && fake.PrefsSaved == 1, "hotkey saved");
+        await Task.Delay(120); Capture(host, "controllers-prefs.png");
+        // Motion pill (this pad has a motion node) with an injected tilt: 15 deg forward, 25 deg to the side.
+        Check(page.MotionPillVisible, "the Movimento pill shows for a pad with motion sensors");
+        Click(host, "CtrlPill_motion"); await Until(() => fake.PushMotion is not null);
+        fake.PushMotion!(new MotionSample(1_000_000, Math.Tan(25 * Math.PI / 180), 1, -Math.Tan(15 * Math.PI / 180), 0, 35, 0));
+        await Until(() => Find<TextBlock>(host, "CtrlMotion_roll").Text == "+25.0°");
+        Check(Find<TextBlock>(host, "CtrlMotion_pitch").Text == "+15.0°" && Find<TextBlock>(host, "CtrlMotion_yaw").Text == "35 °/s", "motion numbers: " + Find<TextBlock>(host, "CtrlMotion_pitch").Text);
+        var t3 = (Avalonia.Media.Rotate3DTransform)Find<Border>(host, "CtrlMotionTilt").RenderTransform!; Check(Math.Abs(t3.AngleX - 15) < 0.1 && Math.Abs(t3.AngleY - 25) < 0.1, "drawing tilts with the numbers");
+        fake.Push!(FakeControllers.State(lx: 0.6, buttons: ["South", "R1"])); await Task.Delay(150); Capture(host, "controllers-motion.png");
+        Click(host, "BtnMotionZero"); await Until(() => Find<TextBlock>(host, "CtrlMotion_roll").Text == "0.0°"); Check(Find<TextBlock>(host, "CtrlMotion_pitch").Text == "0.0°", "zero position");
+        fake.Push!(FakeControllers.State()); Click(host, "CtrlPill_test");
+        // Pads without a motion node hide the pill.
+        // Background: battery alert logic through the page's services (the notifier is replaced, nothing is shown).
+        var alerts = new List<(string, int)>(); int front = 0, sounds = 0; var cts = new CancellationTokenSource();
+        using var bg = new ControllerBackground(fake.Services, () => null, () => host, () => front++, cts.Token) { Notifier = (n, p, _) => { alerts.Add((n, p)); return Task.CompletedTask; }, PlaySound = _ => { sounds++; return Task.CompletedTask; } };
+        fake.Battery = new(40, "Discharging"); await bg.CheckBatteryAsync(cts.Token); fake.Battery = new(14, "Discharging"); await bg.CheckBatteryAsync(cts.Token); await bg.CheckBatteryAsync(cts.Token);
+        Check(alerts.Count == 2 && alerts.All(a => a.Item2 == 14) && alerts.Select(a => a.Item1).Distinct().Count() == 2, "one 15% alert per pad, once: " + alerts.Count);
+        fake.Battery = new(4, "Discharging"); await bg.CheckBatteryAsync(cts.Token); Check(alerts.Count == 4, "5% alert once more per pad");
+        fake.Prefs = (false, fake.Prefs.Hotkey); fake.Battery = new(100, "Charging"); await bg.CheckBatteryAsync(cts.Token); fake.Battery = new(3, "Discharging"); Check((await bg.CheckBatteryAsync(cts.Token)).Count == 0, "alerts off: nothing");
+        fake.Prefs = (true, fake.Prefs.Hotkey); fake.Battery = new(73, "Discharging");
+        // Hotkey: ignored while Testar is open (suppressed), accepted elsewhere; with no game it brings Ilmenyx to the front.
+        bool accepted = false; bg.HotkeyAccepted += () => accepted = true; var combo = (Guide: FakeControllers.State(buttons: "Guide"), Both: FakeControllers.State(buttons: ["Guide", "Start"]));
+        Check(ControllersPage.HotkeysSuppressed, "Testar suppresses the hotkey");
+        bg.Sync(); await Until(() => fake.Readers >= 3);
+        fake.Push!(combo.Guide); fake.Push!(combo.Both); await Task.Delay(300); Check(!accepted && front == 0, "no hotkey while Testar is open");
+        Click(host, "CtrlPill_calibrate"); Check(!ControllersPage.HotkeysSuppressed, "other tabs do not suppress");
+        fake.Push!(FakeControllers.State()); fake.Push!(combo.Guide); await Task.Delay(30); fake.Push!(combo.Both);
+        await Until(() => accepted && front == 1 && sounds == 1); Check(front == 1, "brought to the front once");
+        fake.Push!(FakeControllers.State()); fake.Push!(combo.Guide); await Task.Delay(30); fake.Push!(combo.Both); await Task.Delay(400); Check(front == 1, "debounced");
+        cts.Cancel(); Click(host, "CtrlPill_test");
+        // DualShock 4 art on its own: the touchpad area and its dots.
+        var ds4 = new ControllerDrawing(GamepadFamily.PlayStation); ds4.SetPad(FakeDualShock4); ds4.SetTouch(new TouchpadState([(0.25, 0.5), (0.8, 0.4)], true));
+        Check(ds4.HasTouchpad && ds4.Touches.Count == 2, "DualShock 4 art has the touchpad");
+        var ds4Host = new Window { Width = 640, Height = 440, Background = Ilmenyx.Desktop.Palette.Bg, Content = new Viewbox { Child = ds4, Margin = new Thickness(10) } }; ds4Host.Show(); await Task.Delay(200); Capture(ds4Host, "controllers-touchpad-ds4.png"); ds4Host.Close();
+        // In-game battery toast (rendered standalone) and the close-game dialog answered like the controller does.
+        var toastHost = new Window { Width = 420, Height = 150, Background = Ilmenyx.Desktop.Palette.Bg, Content = new Border { Margin = new Thickness(20), Child = AchievementToast.BatteryPreview("Bateria do controle fraca", "Controle sem fio DualSense · 12%", 12) } };
+        toastHost.Show(); await Task.Delay(200); Capture(toastHost, "battery-toast-ingame.png");
+        toastHost.Content = new Border { Margin = new Thickness(20), Child = AchievementToast.BatteryPreview("Bateria do controle fraca", "Controle sem fio DualSense · 4%", 4) }; await Task.Delay(200); Capture(toastHost, "battery-toast-ingame-5.png"); toastHost.Close();
+        var dialog = ControllerBackground.CloseGameDialog("Dota 2"); var answer = dialog.ShowDialog<bool?>(host); await Task.Delay(300); Capture(dialog, "close-game-dialog.png");
+        Check(Find<TextBlock>(dialog, "ConfirmText").Text!.Contains("A confirma, B cancela") && dialog.Topmost, "close dialog text and front"); dialog.Answer(true); Check(await answer == true, "controller answer confirms");
     }
 
     private static async Task CanRunAsync(ShellWindow shell)

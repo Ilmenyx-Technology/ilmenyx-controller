@@ -25,6 +25,7 @@ public sealed class ControllerDrawing : Canvas
     private GamepadFamily family;
     private ArtModel model;
     private Color? light;
+    private Border? touchPad; private readonly List<Ellipse> touchDots = [];
 
     public IReadOnlySet<string> Lit { get; private set; } = new HashSet<string>();
     public (double X, double Y) Left { get; private set; }
@@ -32,6 +33,10 @@ public sealed class ControllerDrawing : Canvas
     public GamepadFamily Family => family;
     public ArtModel Model => model;
     public Color? LightColor => light;
+    /// <summary>Fingers on the touchpad now (0..1 in the touchpad area) and whether it is clicked; empty on models without one.</summary>
+    public IReadOnlyList<(double X, double Y)> Touches { get; private set; } = [];
+    public bool TouchClick { get; private set; }
+    public bool HasTouchpad => touchPad is not null;
 
     public ControllerDrawing(GamepadFamily f) { Name = "CtrlDrawing"; Build(f, ArtModel.Generic); }
 
@@ -64,7 +69,7 @@ public sealed class ControllerDrawing : Canvas
     private void Reset(GamepadFamily f, ArtModel m)
     {
         family = f; model = m; Children.Clear(); paint.Clear(); live.Clear(); leftCap.Clear(); rightCap.Clear(); lightbars.Clear();
-        leftKnob = rightKnob = null; l2Fill = r2Fill = null;
+        leftKnob = rightKnob = null; l2Fill = r2Fill = null; touchPad = null; touchDots.Clear(); Touches = []; TouchClick = false;
     }
 
     private void Build(GamepadFamily f, ArtModel m)
@@ -106,6 +111,17 @@ public sealed class ControllerDrawing : Canvas
                     p.Stroke = Palette.Line; p.Fill = Palette.Hover; bool left = s.Part == GamepadButtons.L2;
                     live.Add(st => p.Fill = TriggerBrush(GamepadView.Trigger(st, left)));
                     break;
+            }
+        }
+        if (ControllerArt.TouchRect(model) is var (tx, ty, tw, th))
+        {
+            touchPad = new Border { Name = "CtrlTouchpad", Width = tw, Height = th, CornerRadius = new CornerRadius(th * 0.08), Background = Brushes.Transparent, BorderBrush = Palette.Faint, BorderThickness = new Thickness(art.Stroke), IsHitTestVisible = false };
+            Add(touchPad, tx - art.X0, ty - art.Y0);
+            double dot = Math.Max(14, th * 0.12);
+            foreach (var brush in new[] { Palette.Accent, Palette.Success })
+            {
+                var d = new Ellipse { Width = dot, Height = dot, Fill = brush, Stroke = Palette.Bg, StrokeThickness = art.Stroke, IsVisible = false, IsHitTestVisible = false };
+                Add(d, 0, 0); touchDots.Add(d);
             }
         }
         foreach (var l in art.Labels ?? [])
@@ -199,6 +215,19 @@ public sealed class ControllerDrawing : Canvas
     }
 
     // ---- state ---------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows the touch points (up to two dots) and lights the touchpad while it is clicked. Does nothing on models without a touchpad.</summary>
+    public void SetTouch(TouchpadState? t)
+    {
+        Touches = t?.Touches ?? []; TouchClick = t?.Click == true;
+        if (touchPad is null || ControllerArt.TouchRect(model) is not var (tx, ty, tw, th) || ControllerArt.For(model) is not { } art) return;
+        touchPad.Background = TouchClick ? new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255)) : Brushes.Transparent;
+        for (int i = 0; i < touchDots.Count; i++)
+        {
+            var d = touchDots[i]; d.IsVisible = i < Touches.Count; if (i >= Touches.Count) continue;
+            SetLeft(d, tx - art.X0 + Touches[i].X * tw - d.Width / 2); SetTop(d, ty - art.Y0 + Touches[i].Y * th - d.Height / 2);
+        }
+    }
 
     public void Apply(GamepadState s)
     {
