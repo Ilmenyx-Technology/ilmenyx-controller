@@ -37,15 +37,19 @@ public sealed record ControllersServices(
     /// <summary>The "Avisos e atalhos" preferences: low-battery alerts and the controller hotkey. The default keeps them in memory (the real services use the settings file).</summary>
     public Func<(bool BatteryAlerts, HotkeyMode Hotkey)> LoadPrefs { get; init; } = () => (true, HotkeyMode.Off);
     public Action<bool, HotkeyMode> SavePrefs { get; init; } = (_, _) => { };
+    /// <summary>Names the user gave to pads (by <see cref="GamepadInfo.Id"/>) and the save of one (null name restores the original). "Desligar" for a Bluetooth pad: true when BlueZ confirmed.</summary>
+    public Func<IReadOnlyDictionary<string, string>> LoadNames { get; init; } = () => new Dictionary<string, string>();
+    public Action<string, string?> SaveName { get; init; } = (_, _) => { };
+    public Func<GamepadInfo, CancellationToken, Task<bool>> Disconnect { get; init; } = (_, _) => Task.FromResult(false);
 
     public static ControllersServices Real()
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], (_, _, _) => Task.CompletedTask, (_, _, _, _, _) => Task.FromResult(false), _ => null, _ => null, (_, _, _, _) => false);
         var fs = new GamepadFs();
-        return new(() => LinuxGamepads.Enumerate(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b))
+        return new(() => LinuxGamepads.EnumerateNamed(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b))
         {
             UinputAccess = UinputGamepad.HasAccess, MarkedGames = Marked, ActivePads = () => ControllerEmulation.ActivePads,
-            ReadTouchpad = LinuxGamepads.RunTouchpadAsync, ReadMotion = LinuxGamepads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile,
+            ReadTouchpad = LinuxGamepads.RunTouchpadAsync, ReadMotion = LinuxGamepads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile, LoadNames = () => IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ControllerNames, SaveName = SaveNameFile, Disconnect = BluetoothPads.DisconnectAsync,
         };
     }
 
@@ -53,6 +57,11 @@ public sealed record ControllersServices(
     private static void SavePrefsFile(bool alerts, HotkeyMode mode)
     {
         try { IlmenyxSettings.Update(IlmenyxSettings.DefaultPath(), s => { s.ControllerBatteryAlerts = alerts; s.ControllerHotkey = HotkeyModes.Id(mode); }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void SaveNameFile(string id, string? name)
+    {
+        try { IlmenyxSettings.Update(IlmenyxSettings.DefaultPath(), s => { if (name is null) s.ControllerNames.Remove(id); else s.ControllerNames[id] = name; }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static IReadOnlyList<MarkedGame> Marked()
@@ -110,6 +119,12 @@ public sealed class ControllersPage : StackPanel
     private (ushort Strong, ushort Weak) motors = (0xA000, 0xA000);
 
     private IReadOnlyList<GamepadInfo> list = [];
+    private IReadOnlyDictionary<string, string> names = new Dictionary<string, string>();
+    private readonly Dictionary<string, TextBlock> cardTitles = [];
+    private readonly Button renameButton = new() { Name = "BtnCtrlRename", Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill) },
+        restoreNameButton = new() { Name = "BtnCtrlRestoreName", Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill), IsVisible = false },
+        disconnectButton = new() { Name = "BtnCtrlDisconnect", Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill), IsVisible = false };
+    private readonly TextBlock actionStatus = new() { Name = "CtrlActionStatus", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private GamepadInfo? selected;
     private CancellationTokenSource? run, readerCts;
     private DispatcherTimer? ui;
@@ -125,7 +140,7 @@ public sealed class ControllersPage : StackPanel
 
     public ControllersPage(ControllersServices services, CancellationToken lifetime)
     {
-        this.services = services; this.lifetime = lifetime;
+        this.services = services; this.lifetime = lifetime; names = Safe(services.LoadNames) ?? names;
         Children.Add(UiKit.PageHeader(L.T("Controles"), L.T("Teste botões, analógicos e vibração dos controles ligados a este PC. Só leitura: nada é alterado sem o seu clique.")));
 
         var pillPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Name = "CtrlPills" };
@@ -154,9 +169,10 @@ public sealed class ControllersPage : StackPanel
         KeyboardNavigation.SetTabNavigation(cardList, KeyboardNavigationMode.Once); AutomationProperties.SetName(cardList, L.T("Controles conectados"));
         cardList.KeyDown += (_, e) => ArrowFocus(cardList, e, Key.Up, Key.Down);
         BuildTest(); BuildEmulate(); BuildRumble(); BuildCalibrate(); BuildMotion();
-        var center = new StackPanel { Spacing = 18, Children = { new Panel { Children = { testView, emulateView, rumbleView, calibView, motionView } }, BuildPrefs() } };
+        var center = new StackPanel { Spacing = 18, Children = { new Panel { Children = { testView, emulateView, rumbleView, calibView, motionView } } } };
         var right = BuildRight();
-        body.Children.Add(cardList); body.Children.Add(center); body.Children.Add(right);
+        var left = new StackPanel { Spacing = 18, Children = { cardList, BuildPrefs() } };
+        body.Children.Add(left); body.Children.Add(center); body.Children.Add(right);
         Relayout(false);
         body.SizeChanged += (_, e) => { if (e.NewSize.Width > 0) Relayout(e.NewSize.Width < 800); };
 
@@ -251,17 +267,35 @@ public sealed class ControllersPage : StackPanel
     private Control BuildPrefs()
     {
         var (alerts, hotkey) = services.LoadPrefs();
-        var check = new CheckBox { Name = "CtrlBatteryAlerts", Content = L.T("Avisar quando a bateria do controle estiver fraca (15% e 5%)"), IsChecked = alerts };
+        var check = new CheckBox { Name = "CtrlBatteryAlerts", Content = new TextBlock { Text = L.T("Avisar quando a bateria do controle estiver fraca (15% e 5%)"), TextWrapping = TextWrapping.Wrap, FontSize = 12.5 }, IsChecked = alerts };
+        AutomationProperties.SetName(check, L.T("Avisar quando a bateria do controle estiver fraca (15% e 5%)"));
         HotkeyMode mode = hotkey;
-        var group = new UiKit.ChipGroup<HotkeyMode>("CtrlHotkeyPanel", [(L.T("Desligado"), HotkeyMode.Off), (L.T("Botão central + Start"), HotkeyMode.GuideStart), (L.T("Segurar o botão central por 3 s"), HotkeyMode.HoldGuide)], hotkey, m => { mode = m; services.SavePrefs(check.IsChecked == true, mode); });
-        group.Panel.Orientation = Orientation.Vertical; group.Panel.HorizontalAlignment = HorizontalAlignment.Left; // three long labels: a column survives 200% text in a narrow window
+        static string Label(HotkeyMode m) => m switch { HotkeyMode.GuideStart => L.T("Botão central + Start"), HotkeyMode.HoldGuide => L.T("Segurar o botão central por 3 s"), _ => L.T("Desligado") };
+        var pillText = new TextBlock { Name = "CtrlHotkeyText", Text = Label(mode), FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var chevron = UiKit.Icon(Icons.ChevronDown, 16, Palette.Muted); chevron.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(chevron, 1);
+        var pill = new Button { Name = "CtrlHotkeyPill", CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Padding = new Thickness(13, 7, 9, 7), BorderBrush = Palette.Line, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { pillText, chevron } } };
+        AutomationProperties.SetName(pill, L.T("Atalho no controle") + ": " + Label(mode));
+        Flyout? flyout = null;
+        var group = new UiKit.ChipGroup<HotkeyMode>("CtrlHotkeyPanel", [(L.T("Desligado"), HotkeyMode.Off), (L.T("Botão central + Start"), HotkeyMode.GuideStart), (L.T("Segurar o botão central por 3 s"), HotkeyMode.HoldGuide)], hotkey,
+            m => { mode = m; pillText.Text = Label(m); AutomationProperties.SetName(pill, L.T("Atalho no controle") + ": " + Label(m)); services.SavePrefs(check.IsChecked == true, mode); flyout?.Hide(); });
+        group.Panel.Orientation = Orientation.Vertical; group.Panel.HorizontalAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetName(group.Panel, L.T("Atalho no controle"));
+        var content = new StackPanel { Name = "CtrlHotkeyFlyout", Width = 300, Spacing = 10, Background = Palette.Panel, Children =
+        {
+            new TextBlock { Text = L.T("Atalho no controle (desligado por padrão): com o Ilmenyx aberto, abre o Ilmenyx ou, com um jogo aberto por ele, pergunta se deve fechar o jogo (A confirma, B cancela). Só leitura dos botões, nada é capturado. Fica desativado enquanto você usa Testar nesta página."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            group.Panel,
+        } };
+        content.KeyDown += (_, e) => { if (e.Key == Key.Escape) { flyout?.Hide(); e.Handled = true; } };
+        flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = content };
+        BugButton.OpaquePopover(flyout, content);
+        flyout.Closed += (_, _) => pill.Focus();
+        pill.Flyout = flyout;
         check.IsCheckedChanged += (_, _) => services.SavePrefs(check.IsChecked == true, mode);
         return UiKit.Card(new StackPanel { Spacing = 8, Name = "CtrlPrefs", Children =
         {
             UiKit.Label(L.T("AVISOS E ATALHOS")), check,
-            new TextBlock { Text = L.T("Atalho no controle (desligado por padrão): com o Ilmenyx aberto, abre o Ilmenyx ou, com um jogo aberto por ele, pergunta se deve fechar o jogo (A confirma, B cancela). Só leitura dos botões, nada é capturado. Fica desativado enquanto você usa Testar nesta página."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap },
-            group.Panel,
+            new TextBlock { Text = L.T("Atalho no controle"), FontSize = 12, Foreground = Palette.Muted }, pill,
         } });
     }
 
@@ -347,6 +381,10 @@ public sealed class ControllersPage : StackPanel
     {
         var panel = new StackPanel { Spacing = 14 };
         panel.Children.Add(selectedName);
+        renameButton.Content = L.T("Renomear"); restoreNameButton.Content = L.T("Restaurar nome"); disconnectButton.Content = L.T("Desligar");
+        renameButton.Click += async (_, _) => await RenameAsync(); restoreNameButton.Click += async (_, _) => await RestoreNameAsync(); disconnectButton.Click += async (_, _) => await DisconnectAsync();
+        panel.Children.Add(new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { renameButton, restoreNameButton, disconnectButton } });
+        panel.Children.Add(actionStatus);
         panel.Children.Add(UiKit.Label(L.T("GATILHOS")));
         foreach (bool left in new[] { true, false })
         {
@@ -366,6 +404,56 @@ public sealed class ControllersPage : StackPanel
     }
 
     // ---- state ----------------------------------------------------------------------------------------------------------------------------------
+
+    // ---- rename / disconnect ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Card titles, the selected name and the action buttons follow the names in the settings.</summary>
+    private void RefreshNames(IReadOnlyList<GamepadInfo> found)
+    {
+        foreach (var g in found)
+            if (cardTitles.TryGetValue(g.Id, out var t) && cards.TryGetValue(g.Id, out var c)) { t.Text = g.Name; AutomationProperties.SetName(c.Card, $"{g.Name}, {BusText(g.Bus)}"); }
+        if (selected is { } sel && found.FirstOrDefault(g => g.Id == sel.Id) is { } now && now.Name != sel.Name) { selected = sel with { Name = now.Name }; selectedName.Text = now.Name; }
+        if (selected is { } s2) ShowButtons(s2);
+    }
+
+    private void ShowButtons(GamepadInfo g)
+    {
+        restoreNameButton.IsVisible = names.ContainsKey(g.Id);
+        disconnectButton.IsVisible = BluetoothPads.MacOf(g) is not null; // a USB pad cannot be powered off from the PC: nothing to offer
+    }
+
+    private void ShowActions(GamepadInfo g) { ShowButtons(g); actionStatus.IsVisible = false; }
+
+    private void Say(string text) { actionStatus.Text = text; actionStatus.IsVisible = true; }
+
+    private async Task RenameAsync()
+    {
+        if (selected is not { } g || TopLevel.GetTopLevel(this) as Window is not { } window) return;
+        string? text = await TextInputDialog.AskAsync(window, L.T("Renomear controle"), L.T("Nome que aparece neste controle em todo o Ilmenyx"), g.Name, ControllerNames.MaxLength, L.T("Salvar"), "CtrlNameInput");
+        if (text is null || selected?.Id != g.Id) { renameButton.Focus(); return; }
+        if (ControllerNames.Clean(text) is { } clean) { names = new Dictionary<string, string>(names) { [g.Id] = clean }; services.SaveName(g.Id, clean); RefreshNames(list.Select(x => ControllerNames.Apply(x, names)).ToList()); }
+        else await RestoreNameAsync();
+        renameButton.Focus();
+    }
+
+    private async Task RestoreNameAsync()
+    {
+        if (selected is not { } g) return;
+        var copy = new Dictionary<string, string>(names); copy.Remove(g.Id); names = copy; services.SaveName(g.Id, null);
+        var found = await Task.Run(() => services.Enumerate().Select(x => ControllerNames.Apply(x, names)).ToList()); // the original name comes from the system
+        if (!lifetime.IsCancellationRequested) RefreshNames(found);
+    }
+
+    private async Task DisconnectAsync()
+    {
+        if (selected is not { } g || TopLevel.GetTopLevel(this) as Window is not { } window || BluetoothPads.MacOf(g) is null) return;
+        if (!await ConfirmDialog.AskAsync(window, L.T("Desligar controle"), L.T($"Desligar {g.Name}? Ele se desconecta do Bluetooth; para voltar a usar, ligue-o de novo (botão central)."), L.T("Desligar"))) { disconnectButton.Focus(); return; }
+        disconnectButton.IsEnabled = false; Say(L.T("Desligando…"));
+        bool ok = false; try { ok = await services.Disconnect(g, lifetime); } catch (Exception e) when (e is IOException or OperationCanceledException) { }
+        disconnectButton.IsEnabled = true;
+        Say(ok ? L.T("Controle desligado.") : L.T("Não foi possível desligar: o Bluetooth do sistema não respondeu (precisa do bluetoothctl). Segure o botão central por uns segundos para desligá-lo no próprio controle."));
+        disconnectButton.Focus();
+    }
 
     private void SetMode(PageMode m)
     {
@@ -446,7 +534,7 @@ public sealed class ControllersPage : StackPanel
         {
             while (!ct.IsCancellationRequested)
             {
-                var found = await Task.Run(services.Enumerate, ct);
+                var found = (await Task.Run(services.Enumerate, ct)).Select(g => ControllerNames.Apply(g, names)).ToList();
                 var facts = await Task.Run(() => found.Select(g => (Info: g, Battery: Safe(() => services.Battery(g)))).ToList(), ct);
                 if (ct.IsCancellationRequested) return;
                 Apply(found, facts.ToDictionary(f => f.Info.Id, f => f.Battery));
@@ -468,13 +556,14 @@ public sealed class ControllersPage : StackPanel
     {
         if (!found.Select(g => g.Id).SequenceEqual(list.Select(g => g.Id)) || found.Select(g => g.EventPath).Except(list.Select(g => g.EventPath)).Any())
         {
-            list = found; cardList.Children.Clear(); cards.Clear();
+            list = found; cardList.Children.Clear(); cards.Clear(); cardTitles.Clear();
             foreach (var g in found) { var c = Card(g); cards[g.Id] = c; cardList.Children.Add(c.Card); }
             ShowList();
             var keep = found.FirstOrDefault(g => g.Id == selected?.Id) ?? found.FirstOrDefault();
             if (keep is null) { selected = null; readerCts?.Cancel(); reading = false; latest = null; }
             else Select(keep);
         }
+        RefreshNames(found);
         foreach (var (id, c) in cards) { var b = batteries.GetValueOrDefault(id); c.Battery.Text = b?.Percent is { } p ? L.T($"Bateria {p}%") : ""; c.Battery.IsVisible = c.Battery.Text.Length > 0; }
         if (selected is not null && !reading) StartReader(selected);
     }
@@ -483,10 +572,11 @@ public sealed class ControllersPage : StackPanel
     {
         const double Ring = 3, Gap = 3;
         string safe = LauncherPage.SafeName(g.Id);
+        var title = new TextBlock { Name = "CtrlCardName_" + safe, Text = g.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }; cardTitles[g.Id] = title;
         var battery = new TextBlock { Name = "CtrlCardBattery_" + safe, FontSize = 11.5, Foreground = Palette.Muted, IsVisible = false };
         var face = new Border { CornerRadius = new CornerRadius(12), Background = Palette.Card, Padding = new Thickness(14, 12), Child = new StackPanel { Spacing = 3, Children =
         {
-            new TextBlock { Text = g.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            title,
             new TextBlock { Text = BusText(g.Bus) + " · " + FamilyText(g.Family), FontSize = 11.5, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap },
             battery,
         } } };
@@ -514,7 +604,7 @@ public sealed class ControllersPage : StackPanel
         lock (motionLock) { motion.Zero(); } pills[PageMode.Motion].IsVisible = g.MotionPath is not null;
         if (Mode == PageMode.Motion && g.MotionPath is null) SetMode(PageMode.Test);
         foreach (var c in cards.Values) if (c.Card.Tag is Action paint) paint();
-        selectedName.Text = g.Name; drawing.SetPad(g); drawing.SetLight(null); drawing.Apply(GamepadState.Empty); ShowState(GamepadState.Empty);
+        selectedName.Text = g.Name; ShowActions(g); drawing.SetPad(g); drawing.SetLight(null); drawing.Apply(GamepadState.Empty); ShowState(GamepadState.Empty);
         foreach (var s in sticks) s.Reset();
         batteryBox.Children.Clear(); lightBox.Children.Clear(); rumbleStatus.Text = "";
         _ = ShowFactsNowAsync(g); // do not wait for the next 2 s poll to fill BATERIA and LUZ (or to say they are not reported)

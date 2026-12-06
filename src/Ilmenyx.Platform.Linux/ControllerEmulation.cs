@@ -42,7 +42,7 @@ public sealed class ControllerEmulation(Func<IReadOnlyList<GamepadInfo>> enumera
     {
         if (!OperatingSystem.IsLinux()) return new(() => [], () => false, (_, _, _) => throw new IOException());
         var fs = new GamepadFs();
-        return new(() => LinuxGamepads.Enumerate(fs), UinputGamepad.HasAccess, (g, id, c) => UinputGamepad.Open(g, id, c), UinputKeyboardMouse.Open);
+        return new(() => LinuxGamepads.EnumerateNamed(fs), UinputGamepad.HasAccess, (g, id, c) => UinputGamepad.Open(g, id, c), UinputKeyboardMouse.Open);
     }
 
     public bool HasAccess() => hasAccess();
