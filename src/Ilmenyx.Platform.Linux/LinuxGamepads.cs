@@ -129,17 +129,24 @@ public static class LinuxGamepads
     private const int KeyBtnSouth = 0x130, AbsX = 0, AbsMtX = 0x35;
 
     // ---- discovery ----
+    /// <summary><see cref="Enumerate"/> with the names the user gave (settings), so every screen lists the pad under the same name.</summary>
+    public static IReadOnlyList<GamepadInfo> EnumerateNamed(IGamepadFs fs)
+    {
+        var names = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ControllerNames;
+        return Enumerate(fs).Select(g => ControllerNames.Apply(g, names)).ToList();
+    }
+
     public static IReadOnlyList<GamepadInfo> Enumerate(IGamepadFs fs, string procDevices = "/proc/bus/input/devices", string udevDir = "/run/udev/data")
     {
         string? text = fs.ReadText(procDevices);
         if (text is null) return [];
-        var list = new List<GamepadInfo>(); var siblings = new List<Sibling>();
+        var list = new List<GamepadInfo>(); var siblings = new List<Sibling>(); var uniqs = new Dictionary<GamepadInfo, string>();
         foreach (var block in text.Replace("\r", "").Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
         {
-            var info = ParseBlock(block, fs, udevDir, out var sibling);
-            if (info is not null) list.Add(info); else if (sibling is not null) siblings.Add(sibling);
+            var info = ParseBlock(block, fs, udevDir, out var sibling, out string uniq);
+            if (info is not null) { list.Add(info); uniqs[info] = uniq; } else if (sibling is not null) siblings.Add(sibling);
         }
-        return list.Select(g => Link(g, siblings)).ToList();
+        return Dedupe(list, uniqs).Select(g => Link(g, siblings)).ToList();
     }
 
     /// <summary>A touchpad or motion-sensors node that belongs to a pad (same vendor/product and the same uniq, or the same phys when there is no uniq).</summary>
@@ -152,10 +159,18 @@ public static class LinuxGamepads
         return g with { TouchpadPath = Find(true), MotionPath = Find(false) };
     }
 
-    private static GamepadInfo? ParseBlock(string block, IGamepadFs fs, string udevDir, out Sibling? sibling)
+    /// <summary>One card per physical pad: nodes with the same (vid, pid, uniq) collapse to the lowest event number (uniq empty = not comparable, kept).</summary>
+    private static IEnumerable<GamepadInfo> Dedupe(List<GamepadInfo> list, Dictionary<GamepadInfo, string> uniqs)
     {
-        sibling = null;
-        string name = "", phys = "", uniq = "", handlers = ""; int bus = 0, vid = 0, pid = 0; string key = "", abs = "";
+        static int Num(GamepadInfo g) => int.TryParse(Path.GetFileName(g.EventPath).AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : int.MaxValue;
+        var lowest = list.Where(g => uniqs[g].Length > 0).GroupBy(g => (g.Vid, g.Pid, uniqs[g])).ToDictionary(x => x.Key, x => x.MinBy(Num)!);
+        return list.Where(g => uniqs[g].Length == 0 || ReferenceEquals(lowest[(g.Vid, g.Pid, uniqs[g])], g));
+    }
+
+    private static GamepadInfo? ParseBlock(string block, IGamepadFs fs, string udevDir, out Sibling? sibling, out string uniq)
+    {
+        sibling = null; uniq = "";
+        string name = "", phys = "", handlers = ""; int bus = 0, vid = 0, pid = 0; string key = "", abs = "";
         foreach (var line in block.Split('\n'))
         {
             if (line.Length < 3) continue;
@@ -170,6 +185,7 @@ public static class LinuxGamepads
                 case 'B': if (body.StartsWith("KEY=", StringComparison.Ordinal)) key = body[4..]; else if (body.StartsWith("ABS=", StringComparison.Ordinal)) abs = body[4..]; break;
             }
         }
+        if (phys == Uinput.VirtualPhys) return null; // Ilmenyx's own virtual pad/keyboard: never a card
         string? ev = handlers.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(h => h.StartsWith("event", StringComparison.Ordinal));
         if (ev is null || !int.TryParse(ev.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return null;
         // Gamepad = BTN_SOUTH + ABS_X. The DualSense/DS4 motion-sensor and touchpad siblings are not pads, but are linked to theirs (see Link).

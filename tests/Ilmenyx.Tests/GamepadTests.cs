@@ -63,6 +63,23 @@ public sealed class GamepadTests
     }
 
     [Fact]
+    public void OnePhysicalPadOnTwoNodesIsOneCardAndOwnVirtualDevicesAreHidden()
+    {
+        var all = Proc +
+            Block(5, "054c", "09cc", "Wireless Controller", "e8:47:3a:11:22:33", "e8:47:3a:11:22:33", "event30 js9", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
+            Block(3, "045e", "028e", "Microsoft X-Box 360 pad", "ilmenyx-virtual", "", "event40 js10", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]) +
+            Block(3, "045e", "028e", "Microsoft X-Box 360 pad", "usb-0000:00:14.0-6/input0", "", "event29 js11", PadKeys, [0, 1, 2, 3, 4, 5, 0x10, 0x11]);
+        var f = new FakeFs(); f.Files["/proc/bus/input/devices"] = all;
+        var pads = LinuxGamepads.Enumerate(f);
+        Assert.Single(pads, p => p.Pid == 0x09cc);
+        Assert.Equal("/dev/input/event25", pads.Single(p => p.Pid == 0x09cc).EventPath); // the lowest event number wins
+        Assert.DoesNotContain(pads, p => p.EventPath.EndsWith("event40")); // virtual
+        Assert.Equal(2, pads.Count(p => p.Pid == 0x028e)); // no uniq: two cables are two pads
+        // Siblings still link to the surviving node.
+        Assert.Equal("/dev/input/event27", pads.Single(p => p.Pid == 0x09cc).TouchpadPath);
+    }
+
+    [Fact]
     public void LinksTouchpadAndMotionSiblingsToTheirPad()
     {
         var pads = LinuxGamepads.Enumerate(Fs());

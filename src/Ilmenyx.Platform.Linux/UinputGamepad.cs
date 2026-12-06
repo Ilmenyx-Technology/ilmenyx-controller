@@ -25,7 +25,10 @@ public static class Uinput
         DevSetup = Ioc(1, 'U', 3, SetupSize), AbsSetup = Ioc(1, 'U', 4, AbsSetupSize), DevCreate = Ioc(0, 'U', 1, 0), DevDestroy = Ioc(0, 'U', 2, 0),
         BeginFfUpload = Ioc(3, 'U', 200, FfUploadSize), EndFfUpload = Ioc(1, 'U', 201, FfUploadSize),
         BeginFfErase = Ioc(3, 'U', 202, FfEraseSize), EndFfErase = Ioc(1, 'U', 203, FfEraseSize),
-        EviocGrab = Ioc(1, 'E', 0x90, 4);
+        SetPhys = Ioc(1, 'U', 108, 8), EviocGrab = Ioc(1, 'E', 0x90, 4);
+    /// <summary>Phys of every virtual device Ilmenyx creates, so discovery can skip them (not a physical controller).</summary>
+    public const string VirtualPhys = "ilmenyx-virtual";
+    public static byte[] PhysBytes() => Encoding.ASCII.GetBytes(VirtualPhys + "\0");
 
     /// <summary>struct uinput_setup: input_id {bustype, vendor, product, version} (4 x u16), name[80], ff_effects_max (u32).</summary>
     public static byte[] Setup(string name, ushort vid, ushort pid, ushort version, uint ffEffectsMax)
@@ -185,6 +188,7 @@ public sealed class UinputGamepad : IEmulatedPad
             foreach (var (code, min, max, fuzz, flat) in XboxMapper.Axes) { SetBit(Uinput.SetAbsBit, code); Ioctl(Uinput.AbsSetup, Uinput.AbsSetupBytes(code, min, max, fuzz, flat)); }
             SetBit(Uinput.SetFfBit, Uinput.FfRumble);
             Ioctl(Uinput.DevSetup, Uinput.Setup(id.Name, (ushort)id.Vid, (ushort)id.Pid, 0x0110, Uinput.MaxFfEffects));
+            try { Ioctl(Uinput.SetPhys, Uinput.PhysBytes()); } catch (IOException) { } // only a hint for discovery
             IoctlOn(uiFd, Uinput.DevCreate, null); created = true;
             // The virtual pad exists before the real one disappears for the game.
             if (IoctlInt(physFd, Uinput.EviocGrab, 1) != 0) throw new IOException(L.T($"Não consegui reservar {physical.Name} (outro programa já o usa?)."));

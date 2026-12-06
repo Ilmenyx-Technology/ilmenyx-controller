@@ -44,6 +44,7 @@ public sealed class UinputKeyboardMouse : IEmulatedPad
             foreach (int rel in new[] { (int)KbmEvent.RelX, KbmEvent.RelY, KbmEvent.RelWheel }) Bit(Uinput.SetRelBit, rel);
             var setup = Uinput.Setup("Ilmenyx teclado e mouse virtual", 0x1209, 0x0001, 0x0100, 0);
             fixed (byte* p = setup) if (IoctlPtr(uiFd, Uinput.DevSetup, p) != 0) throw new IOException(L.T("O /dev/uinput recusou a configuração do controle virtual."));
+            fixed (byte* ph = Uinput.PhysBytes()) _ = IoctlPtr(uiFd, Uinput.SetPhys, ph); // only a hint for discovery; failure is harmless
             if (IoctlPtr(uiFd, Uinput.DevCreate, null) != 0) throw new IOException(L.T("O /dev/uinput recusou a configuração do controle virtual.")); created = true;
             if (IoctlInt(physFd, Uinput.EviocGrab, 1) != 0) throw new IOException(L.T($"Não consegui reservar {physical.Name} (outro programa já o usa?)."));
             grabbed = true;
