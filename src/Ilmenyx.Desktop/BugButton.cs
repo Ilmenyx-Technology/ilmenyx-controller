@@ -7,13 +7,14 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Ilmenyx.Core;
 using Ilmenyx.Platform.Linux;
 
 namespace Ilmenyx.Desktop;
 
 /// <summary>
-/// Small "Bug" button fixed at the bottom-right corner of a window. Its popover lists the general notices (what is still being tried out) and
+/// Small "Bug" button with its own spot in a window (the sidebar footer of the main window, a bottom strip of the games window), never over page content. Its popover lists the general notices (what is still being tried out) and
 /// offers "Relatar um problema": the user's mail program opens with a template and the optional basic info shown (and editable) in the popover.
 /// Nothing is sent by the app. "Copiar informações" is the fallback when no mail program opens.
 /// </summary>
@@ -36,16 +37,26 @@ public static class BugButton
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>The button, aligned to the bottom-right of its parent (put it as the last child of a Grid that fills the window).</summary>
+    /// <summary>The popover is its own opaque surface (the app's elevated Panel brush) with a border, not the translucent card brush, so nothing shows through it. Used by every flyout of the app that holds more than a menu.</summary>
+    public static void OpaquePopover(Flyout flyout, Control content)
+    {
+        flyout.Opened += (_, _) =>
+        {
+            if (content.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() is { } pr)
+            { pr.Background = Palette.Panel; pr.BorderBrush = Palette.Line; pr.BorderThickness = new Thickness(1); pr.CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius); pr.Padding = new Thickness(16); }
+        };
+    }
+
+    /// <summary>The button. <paramref name="corner"/> floats it at the bottom-right of its parent instead (only for a parent with room reserved there).</summary>
     /// <param name="openMail">Opens the mailto (default: xdg-open). Settable for fixtures, which never start a mail program.</param>
     /// <param name="info">Info of the machine (default: <see cref="Info"/>).</param>
-    public static Button Create(Func<string, CancellationToken, Task<bool>>? openMail = null, Func<BugInfo>? info = null)
+    public static Button Create(Func<string, CancellationToken, Task<bool>>? openMail = null, Func<BugInfo>? info = null, bool corner = false)
     {
         openMail ??= (uri, ct) => DriverTools.OpenReportMailAsync(uri, ct);
         var button = new Button
         {
-            Name = "BugButton", Width = 30, Height = 30, Padding = new Thickness(0), CornerRadius = new CornerRadius(15), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 12), Opacity = 0.7,
+            Name = "BugButton", Width = 32, Height = 32, Padding = new Thickness(0), CornerRadius = new CornerRadius(16), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = corner ? VerticalAlignment.Bottom : VerticalAlignment.Center, Margin = corner ? new Thickness(0, 0, 14, 12) : new Thickness(0), Opacity = 0.7,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
         };
         UiKit.SetAction(button, Icons.Bug, L.T("Avisos e relatar problema"));
@@ -64,7 +75,7 @@ public static class BugButton
         foreach (var n in Notices()) notices.Children.Add(new TextBlock { Text = "• " + n, FontSize = 12.5, Foreground = Palette.Fg, TextWrapping = TextWrapping.Wrap });
         var panel = new StackPanel
         {
-            Name = "BugPanel", Width = 360, Spacing = 8,
+            Name = "BugPanel", Width = 360, Spacing = 8, Background = Palette.Panel,
             Children =
             {
                 new TextBlock { Name = "BugTitle", Text = L.T("Avisos"), FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Palette.Fg }, notices,
@@ -76,6 +87,7 @@ public static class BugButton
         var flyout = new Flyout { Placement = PlacementMode.TopEdgeAlignedRight, Content = panel };
         panel.KeyDown += (_, e) => { if (e.Key == Key.Escape) { flyout.Hide(); e.Handled = true; } };
         button.Flyout = flyout;
+        OpaquePopover(flyout, panel);
         flyout.Opening += (_, _) => { infoBox.Text = BugReport.InfoText((info ?? (() => Info()))()); status.IsVisible = false; };
         flyout.Closed += (_, _) => button.Focus();
 

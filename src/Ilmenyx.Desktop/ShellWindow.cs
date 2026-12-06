@@ -84,7 +84,6 @@ public sealed partial class ShellWindow : Window
         foreach (var layer in IlmenyxTheme.AmbientLayers()) root.Children.Add(layer);
         root.Children.Add(body);
         root.Children.Add(tourLayer);
-        root.Children.Add(BugButton.Create());
         Content = root;
         Select("dash");
         Opened += async (_, _) =>
@@ -227,13 +226,16 @@ public sealed partial class ShellWindow : Window
         usage.Updated += () => fix.IsVisible = CurrentFixes().Count > 0;
         Grid.SetRow(fix, 2); Grid.SetColumnSpan(fix, 3); readout.RowDefinitions.Add(new RowDefinition(GridLength.Auto)); readout.Children.Add(fix);
         sensorFixButton = fix;
+        var bugButton = BugButton.Create(); Grid.SetColumn(bugButton, 1);
         var footer = new StackPanel
         {
             Margin = new Thickness(14, 6, 14, 18),
             Children =
             {
                 (sideReadout = new Border { Name = "SideReadout", Background = Palette.Card, BorderBrush = Palette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius), Padding = new Thickness(14, 11), Child = readout }),
-                (sideVersion = new TextBlock { Name = "SideVersion", Text = "v" + ReleaseCheck.Current, Foreground = Palette.Faint, FontSize = 11, Margin = new Thickness(6, 10, 0, 0), TextWrapping = TextWrapping.Wrap })
+                new Grid { Margin = new Thickness(0, 6, 0, 0), ColumnDefinitions = new("*,Auto"), Children = {
+                    (sideVersion = new TextBlock { Name = "SideVersion", Text = "v" + ReleaseCheck.Current, Foreground = Palette.Faint, FontSize = 11, Margin = new Thickness(6, 0, 0, 0), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }),
+                    bugButton } }
             }
         };
         var dock = new DockPanel { Name = "Sidebar" };

@@ -80,9 +80,11 @@ public sealed class GamesWindow : Window
         var top = new Border { Name = "GamesTop", Background = Brushes.Transparent, BorderBrush = Palette.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
         pages["launcher"] = Page;
         host.Children.Add(Page);
-        var grid = new Grid { RowDefinitions = new("Auto,*") };
-        Grid.SetRow(host, 1); grid.Children.Add(top); grid.Children.Add(host);
-        Content = new Grid { Children = { grid, BugButton.Create() } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        // The Bug button has a reserved strip at the bottom, so it never covers covers or the drawer.
+        var bugStrip = new Grid { Name = "GamesBugStrip", Height = 40, Margin = new Thickness(0, 0, 14, 0), Children = { BugButton.Create() } };
+        Grid.SetRow(host, 1); Grid.SetRow(bugStrip, 2); grid.Children.Add(top); grid.Children.Add(host); grid.Children.Add(bugStrip);
+        Content = grid;
         // Ambient background: dark tint of the selected game's art, eased in ~400 ms; the plain background without art (and in the light theme, which keeps its own surface).
         Transitions = [new Avalonia.Animation.BrushTransition { Property = BackgroundProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = IlmenyxTheme.Premium }];
         Page.AmbientChanged += c => Background = c is { } t && !Palette.IsLight ? new SolidColorBrush(t) : Palette.Bg;
