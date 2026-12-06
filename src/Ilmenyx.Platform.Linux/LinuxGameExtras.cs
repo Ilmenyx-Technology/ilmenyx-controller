@@ -86,8 +86,13 @@ public static class LinuxGameExtras
 {
     public static bool WaylandSession() => GameExtras.IsWaylandSession(Environment.GetEnvironmentVariable);
 
-    /// <summary>Newest UMU-Proton/GE-Proton that umu-launcher already downloaded ($XDG_DATA_HOME/Steam/compatibilitytools.d on the host). Null before the first run.</summary>
-    public static string? UmuProtonName(string? home = null, string? dataHome = null)
+    /// <summary>Newest UMU-Proton that umu-launcher already downloaded ($XDG_DATA_HOME/Steam/compatibilitytools.d on the host). Null before the first run.</summary>
+    public static string? UmuProtonName(string? home = null, string? dataHome = null) => NewestProton("UMU-Proton", home, dataHome);
+
+    /// <summary>Newest GE-Proton folder in the same place (what the "GE-Proton mais recente" runner uses). Null when none was downloaded yet.</summary>
+    public static string? GeProtonName(string? home = null, string? dataHome = null) => NewestProton("GE-Proton", home, dataHome);
+
+    private static string? NewestProton(string prefix, string? home, string? dataHome)
     {
         home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string data = dataHome ?? (!HostSpawn.InFlatpak && Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } d && Path.IsPathRooted(d) ? d : Path.Combine(home, ".local", "share"));
@@ -96,11 +101,18 @@ public static class LinuxGameExtras
         {
             if (!Directory.Exists(dir)) return null;
             return Directory.EnumerateDirectories(dir).Select(Path.GetFileName).OfType<string>()
-                .Where(n => n.StartsWith("UMU-Proton", StringComparison.OrdinalIgnoreCase))
+                .Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(n => VersionKey(n), StringComparer.Ordinal).FirstOrDefault();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The Proton/Wine build that runs a manual game: a chosen folder by its name, "GE-Proton mais recente" by the newest GE-Proton folder, otherwise the newest UMU-Proton. Null when that build is not downloaded yet.</summary>
+    public static string? RunnerName(string? runner, string? umu, string? ge) =>
+        runner is { Length: > 0 } && Path.IsPathFullyQualified(runner) ? Path.GetFileName(runner) : runner == GameRunners.LatestGe ? ge : umu;
+
+    /// <summary>Same for display: the "latest GE" runner that was not downloaded yet says so instead of showing UMU-Proton.</summary>
+    public static string? RunnerLabel(string? runner, string? umu, string? ge) => RunnerName(runner, umu, ge) ?? (runner == GameRunners.LatestGe ? L.T("GE-Proton (baixa ao abrir)") : null);
 
     /// <summary>Sortable key: every number padded ("UMU-Proton-10.0-4" → "UMU-Proton-000010.000000-000004").</summary>
     private static string VersionKey(string name) =>

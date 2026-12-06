@@ -11,7 +11,35 @@ namespace Ilmenyx.Platform.Linux;
 /// </summary>
 public static class AppShortcuts
 {
-    public const string GamesArg = "--games", PlayArg = "--play";
+    public const string GamesArg = "--games", PlayArg = "--play", GamesFile = "ilmenyx-jogos.desktop";
+
+    /// <summary>Sets StartupWMClass of the shortcut text (replacing the line, or adding it); null when it already has that value.</summary>
+    public static string? WithWmClass(string text, string wmClass)
+    {
+        var lines = text.Replace("\r", "").Split('\n').ToList(); bool found = false, changed = false;
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].StartsWith("StartupWMClass=", StringComparison.Ordinal)) { found = true; if (lines[i] != "StartupWMClass=" + wmClass) { lines[i] = "StartupWMClass=" + wmClass; changed = true; } }
+        if (!found) { int at = lines.FindLastIndex(l => l.Length > 0) + 1; lines.Insert(at, "StartupWMClass=" + wmClass); changed = true; }
+        return changed ? string.Join('\n', lines) : null;
+    }
+
+    /// <summary>Older versions wrote the games shortcuts with the main window's class; rewrites that one line in Ilmenyx's own games shortcut (menu and desktop) and per-game shortcuts, if they exist. Returns the files changed.</summary>
+    public static IReadOnlyList<string> RefreshWmClass(string home, string wmClass, IEnumerable<string>? folders = null)
+    {
+        var changed = new List<string>();
+        foreach (var folder in folders ?? new[] { MenuFolder(home), DesktopFolder(home) }.OfType<string>())
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (var file in Directory.EnumerateFiles(folder, "ilmenyx-jogo*.desktop").Where(f => Path.GetFileName(f) == GamesFile || Path.GetFileName(f).StartsWith("ilmenyx-jogo-", StringComparison.Ordinal)))
+            {
+                if (new FileInfo(file).Length > 16384) continue;
+                string text = File.ReadAllText(file);
+                if (!text.StartsWith("[Desktop Entry]", StringComparison.Ordinal) || !text.Contains(GamesArg) && !text.Contains(PlayArg)) continue; // only shortcuts of ours
+                if (WithWmClass(text, wmClass) is { } fixedText) { Write(folder, Path.GetFileName(file), fixedText); changed.Add(file); }
+            }
+        }
+        return changed;
+    }
 
     /// <summary>How to start this copy again: the Flatpak through flatpak run, the AppImage by its file, else this program.</summary>
     public static IReadOnlyList<string> SelfCommand(string appId)

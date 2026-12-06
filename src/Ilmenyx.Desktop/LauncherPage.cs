@@ -120,6 +120,7 @@ public sealed partial class LauncherPage : Grid
     public Func<bool>? WaylandSession { get; init; }
     /// <summary>Newest UMU-Proton umu already downloaded (default: the real folder). Settable for fixtures.</summary>
     public Func<string?>? UmuProton { get; init; }
+    public Func<string?>? GeProton { get; init; }
     private readonly TextBlock exeText = new() { Name = "LExeText", Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox exePath = new() { Name = "LExePath", PlaceholderText = L.T("/caminho/completo/do/executavel") };
     private readonly TextBox extra = new() { Name = "LExtra", PlaceholderText = L.T("ex.: -novid -high +fps_max 0") };
@@ -212,6 +213,8 @@ public sealed partial class LauncherPage : Grid
     private readonly TextBlock qualityDetected = new() { Name = "QualityDetected", FontSize = 12, Foreground = Palette.Fg, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBlock qualityActive = new() { Name = "QualityActive", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
     private DetectedQuality? detectedQuality; private int detectGen;
+    private string? autoStyle; // engine guessed from the game's files (or the detector), used while the user has not chosen a style
+    private readonly TextBlock styleAuto = new() { Name = "LStyleAuto", FontSize = 11.5, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     /// <summary>Starts the per-game Xbox emulation (default: the real /dev/uinput one). Settable so fixtures never touch a device.</summary>
     public ControllerEmulation Emulation { get; init; } = ControllerEmulation.Real();
     private readonly TextBlock emuStatus = new() { Name = "LEmuStatus", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
@@ -304,7 +307,7 @@ public sealed partial class LauncherPage : Grid
         // Manual games: the experimental Proton options (when they apply) and, with the Otimiza option on, the bigger shader cache variables.
         return new LauncherPage(new LinuxGameLibrary(home), new SteamInfo(home), IlmenyxSettings.DefaultPath(),
             (g, p, v, status, learned, ct) => new LinuxGameLauncher().RunAsync(g, p, v, status, learned, ct,
-                LinuxGameExtras.ManualContext(g, p, v, multi, LinuxGameExtras.UmuProtonName(home)), new LinuxShaderCache(home).IsOn), owner, vendor, multi, lifetime, layout) { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
+                LinuxGameExtras.ManualContext(g, p, v, multi, LinuxGameExtras.RunnerName(p.Runner, LinuxGameExtras.UmuProtonName(home), LinuxGameExtras.GeProtonName(home))), new LinuxShaderCache(home).IsOn), owner, vendor, multi, lifetime, layout) { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
     }
 
     public LauncherPage(LinuxGameLibrary library, SteamInfo steam, string settingsPath, LaunchFunc launch, Func<Window?> owner, string gpuVendor, bool multiGpu, CancellationToken lifetime, LauncherLayout layout = LauncherLayout.Classic)
@@ -586,7 +589,7 @@ public sealed partial class LauncherPage : Grid
         gfxPresetChips = new("LGfxPresetPanel", [(L.T("Automático"), ""), (L.T("Baixo"), "Baixo"), (L.T("Médio"), "Médio"), (L.T("Alto"), "Alto"), ("Ultra", "Ultra")], "", v => { Chosen(p => p.GfxPreset = v); UpdateQualityActive(); });
         gfxUpChips = new("LGfxUpscalePanel", [(L.T("Não informado"), ""), (L.T("Nativo"), "Native"), (L.T("Qualidade"), "Quality"), (L.T("Desempenho"), "Performance")], "", v => Chosen(p => p.GfxUpscaling = v));
         hzChips = new("LHzPanel", [(L.T("Padrão"), 0), ("60", 60), ("120", 120), ("144", 144), ("165", 165), ("240", 240)], 0, v => Chosen(p => p.Hz = v));
-        styleChips = new("LStylePanel", [("Source / CS2", "source"), ("Unity", "unity"), ("Unreal", "unreal")], "source", v => Chosen(p => p.Style = v));
+        styleChips = new("LStylePanel", [("Source / CS2", "source"), ("Unity", "unity"), ("Unreal", "unreal")], "source", v => Chosen(p => { p.Style = v; p.StyleChosen = true; }));
         extra.TextChanged += (_, _) => SaveFromControls();
         // Windows games (.exe) run with Proton through the bundled umu-launcher; the Steam ID lets it apply the game's known fixes.
         protonBox.Children.Add(UiKit.Label(L.T("PROTON (JOGO DE WINDOWS)")));
@@ -638,7 +641,7 @@ public sealed partial class LauncherPage : Grid
                 value = folder;
             }
             profile.Runner = value; SaveProfile(current, profile); LoadRunner(profile);
-            protonName = value is not null && Path.IsPathFullyQualified(value) ? Path.GetFileName(value) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
+            protonName = LinuxGameExtras.RunnerLabel(value, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
             runnerStatus.Foreground = Palette.Faint; runnerStatus.Text = L.T("Salvo. Vale na próxima vez que o jogo abrir.");
         };
         protonBox.Children.Add(new Border { Height = 12 }); protonBox.Children.Add(UiKit.Label(L.T("PREFIXO DO WINE (O \"C:\" DO JOGO)")));
@@ -687,7 +690,7 @@ public sealed partial class LauncherPage : Grid
         {
             Children =
             {
-                CardTitle(Icons.Gpu, L.T("GRÁFICOS (ARGUMENTOS DE INICIALIZAÇÃO)")), LiveNote(), Row(L.T("Modo de janela"), Wrap(modeChips.Panel)), Row(L.T("Resolução"), Wrap(resChips.Panel)), Row(L.T("Taxa de atualização (Hz)"), Wrap(hzChips.Panel)), Row(L.T("Tipo de argumento (depende do jogo)"), Wrap(styleChips.Panel)),
+                CardTitle(Icons.Gpu, L.T("GRÁFICOS (ARGUMENTOS DE INICIALIZAÇÃO)")), LiveNote(), Row(L.T("Modo de janela"), Wrap(modeChips.Panel)), Row(L.T("Resolução"), Wrap(resChips.Panel)), Row(L.T("Taxa de atualização (Hz)"), Wrap(hzChips.Panel)), Row(L.T("Tipo de argumento (depende do jogo)"), Wrap(styleChips.Panel)), styleAuto,
                 new TextBlock { Text = "Extras", Foreground = Palette.Muted, FontSize = 12, Margin = new Thickness(0, 0, 0, 6) }, extra, presets, UiKit.Label(L.T("LINHA FINAL")), code, steamBox, gfxNote
             }
         });
@@ -1192,7 +1195,7 @@ public sealed partial class LauncherPage : Grid
         emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam && !p.KeyboardMouseOn; ShowKeyboardMouse(p); emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
-            : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
+            : LinuxGameExtras.RunnerLabel(p.Runner, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
         RebuildHelpers(); RebuildAchFix();
         steamBox.IsVisible = g.IsSteam; steamNow.Text = g.IsSteam ? L.T("Opções atuais na Steam: ") + (steam.GetLaunchOptions(g.Id) is { Length: > 0 } cur ? cur : L.T("(nenhuma)")) : "";
@@ -1237,11 +1240,15 @@ public sealed partial class LauncherPage : Grid
     private async Task DetectQualityAsync(LibGame g, GameProfile p)
     {
         detectedQuality = null; qualityDetected.Text = L.T("Procurando a configuração do jogo…"); UpdateQualityActive();
+        autoStyle = null; UpdatePreview();
         int gen = ++detectGen;
+        string? hint = await Task.Run(() => GameEngineHint.StyleFor(p.ExePath ?? g.ExePath ?? LinuxGameLibrary.FindMainExe(g.InstallDir, g.Name)));
+        if (gen != detectGen || current?.Key != g.Key) return;
+        autoStyle = hint; UpdatePreview();
         {
             var det = await (DetectQuality?.Invoke(g, p) ?? DetectRealAsync(g, p));
             if (gen != detectGen || current?.Key != g.Key) return;
-            detectedQuality = det;
+            detectedQuality = det; autoStyle = GameLaunchOptions.StyleOfEngine(det?.Engine) ?? autoStyle; UpdatePreview();
             qualityDetected.Text = det is null
                 ? L.T("Não detectado: o Ilmenyx só sabe ler jogos Unreal e Unity, e o jogo precisa já ter sido aberto uma vez. Escolha a qualidade abaixo, se quiser.")
                 : L.T($"Detectado em {Path.GetFileName(det.File)}: ") + string.Join(", ", new[] { det.Level.Length > 0 ? QualityLabel(det.Level) + (det.Preset is null && det.Engine == "Unity" ? L.T(" (posição na lista do jogo, não um preset)") : "") : null,
@@ -1318,11 +1325,21 @@ public sealed partial class LauncherPage : Grid
             : L.T("Desligado: este jogo não terá desempenho medido, a menos que você marque o MangoHud.");
     }
 
+    /// <summary>"Unreal (automático)" under the style chips while the user has not picked one and the engine is known; the chips show the style in use.</summary>
+    private void UpdateStyleAuto()
+    {
+        if (profile is null) return;
+        bool auto = !GameLaunchOptions.StyleIsExplicit(profile) && autoStyle is "unity" or "unreal";
+        styleAuto.IsVisible = auto; if (auto) styleAuto.Text = (autoStyle == "unreal" ? "Unreal" : "Unity") + L.T(" (automático)");
+        styleChips?.Select(auto ? autoStyle! : profile.Style);
+    }
+
     private void UpdatePreview()
     {
         if (profile is null) return;
-        string a = GameLaunchOptions.BuildArgs(profile);
-        string o = current?.IsSteam == true ? GameLaunchOptions.BuildSteamOptions(profile, gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow()) : a;
+        UpdateStyleAuto();
+        var launch = GameLaunchOptions.WithAutoStyle(profile, autoStyle); string a = GameLaunchOptions.BuildArgs(launch);
+        string o = current?.IsSteam == true ? GameLaunchOptions.BuildSteamOptions(launch, gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow()) : a;
         preview.Text = o.Length > 0 ? o : L.T("(nenhum argumento)");
         var choices = ExtraChoices();
         extrasNote.Text = choices.Count == 0 ? L.T("Desligadas. Opções novas do Proton, para testar jogo a jogo; cada uma explica o que faz antes de ligar.")
@@ -1744,7 +1761,7 @@ public sealed partial class LauncherPage : Grid
     private async Task ApplySteamAsync(Button button)
     {
         if (current is not { IsSteam: true } g || profile is null || owner() is not { } window) return;
-        string options = GameLaunchOptions.BuildSteamOptions(profile, gpuVendor, profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        string options = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
         button.IsEnabled = false;
         try
         {
@@ -1792,11 +1809,11 @@ public sealed partial class LauncherPage : Grid
         if (folder is null) { target.Text = L.T("Não achei a pasta da área de trabalho. Use o menu de aplicativos."); return null; }
         var self = AppShortcuts.SelfCommand(DesktopBackend.AppId);
         string text = game is null
-            ? AppShortcuts.Entry(L.T("Jogos — Ilmenyx Controller"), [.. self, AppShortcuts.GamesArg], DesktopBackend.AppId, L.T("Biblioteca de jogos do Ilmenyx Controller"), DesktopBackend.AppId)
-            : AppShortcuts.Entry(game.Name, [.. self, AppShortcuts.PlayArg, game.Key], ShortcutIcon(game), L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"), DesktopBackend.AppId);
+            ? AppShortcuts.Entry(L.T("Jogos — Ilmenyx Controller"), [.. self, AppShortcuts.GamesArg], DesktopBackend.AppId, L.T("Biblioteca de jogos do Ilmenyx Controller"), DesktopBackend.GamesAppId)
+            : AppShortcuts.Entry(game.Name, [.. self, AppShortcuts.PlayArg, game.Key], ShortcutIcon(game), L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"), DesktopBackend.GamesAppId);
         try
         {
-            string path = AppShortcuts.Write(folder, game is null ? "ilmenyx-jogos.desktop" : AppShortcuts.GameFileName(game.Key), text);
+            string path = AppShortcuts.Write(folder, game is null ? AppShortcuts.GamesFile : AppShortcuts.GameFileName(game.Key), text);
             target.Text = desktop ? L.T("Atalho criado na área de trabalho. Se o sistema perguntar, permita abrir.") : L.T("Atalho criado no menu de aplicativos.");
             ToolTip.SetTip(target, path);
             return path;

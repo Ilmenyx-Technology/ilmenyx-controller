@@ -25,7 +25,8 @@ internal static class Program
         GamesMode = PlayKey is not null || args.Contains(Ilmenyx.Platform.Linux.AppShortcuts.GamesArg);
         // A second launch only brings the running window back (it may be hidden in the notification area); a game shortcut also says which game.
         if (Instance is { } socket && Ilmenyx.Platform.Linux.SingleInstance.TryHandOff(socket, PlayKey is null ? "" : PlayMessage + PlayKey)) return 0;
-        return DesktopBackend.Configure(AppBuilder.Configure<App>(), backend).StartWithClassicDesktopLifetime(args);
+        if (GamesMode) _ = Task.Run(() => { try { Ilmenyx.Platform.Linux.AppShortcuts.RefreshWmClass(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), DesktopBackend.GamesAppId); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }); // shortcuts written by older versions named the main window
+        return DesktopBackend.Configure(AppBuilder.Configure<App>(), backend, GamesMode ? DesktopBackend.GamesAppId : null).StartWithClassicDesktopLifetime(args);
     }
 }
 public sealed class App : Application

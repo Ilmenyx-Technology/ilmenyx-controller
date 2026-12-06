@@ -68,7 +68,7 @@ public sealed class ControllerCoverTests : IDisposable
     public async Task StoreSupportIsCachedForAWeekAndSendsOnlyTheAppId()
     {
         var h = new Fake(_ => new(HttpStatusCode.OK) { Content = new StringContent("{\"1245620\":{\"success\":true,\"data\":{\"controller_support\":\"full\"}}}") });
-        var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        var now = DateTime.UtcNow; // the cache file carries the real write time, so the fake clock starts from the real one
         var online = new CompatOnline(dir, h, () => now);
         var (s, cached) = await online.ControllerSupportAsync("1245620");
         Assert.Equal(StoreControllerSupport.Full, s); Assert.False(cached);

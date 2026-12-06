@@ -34,6 +34,8 @@ public sealed class GameProfile
     public string Res { get; set; } = "default";       // default | 1280x720 | 1920x1080 | 2560x1440 | 3840x2160
     public int Hz { get; set; }                        // 0 = do not set
     public string Style { get; set; } = "source";      // source | unity | unreal
+    /// <summary>The user picked <see cref="Style"/> himself. Without it (and with "source", the default) the launcher guesses the engine of the game, see <see cref="GameLaunchOptions.WithAutoStyle"/>. Profiles that already hold unity/unreal count as chosen.</summary>
+    public bool StyleChosen { get; set; }
     public string Extra { get; set; } = "";
     /// <summary>Steam AppID of a Windows game run with Proton outside Steam (umu GAMEID umu-&lt;id&gt;, so the known per-game fixes apply). Digits only; null = generic.</summary>
     public string? ProtonGameId { get; set; }
@@ -125,6 +127,18 @@ public static class GameLaunchOptions
     private static readonly Regex Resolution = new(@"^(\d{3,5})x(\d{3,5})\z", RegexOptions.CultureInvariant);
     public static readonly string[] WinModes = ["default", "full", "borderless", "window"];
     public static readonly string[] Styles = ["source", "unity", "unreal"];
+
+    public static bool StyleIsExplicit(GameProfile p) => p.StyleChosen || p.Style is not ("source" or null or "");
+
+    /// <summary>"Unreal"/"Unity" (the detector's engine name) as a style id; null for anything else.</summary>
+    public static string? StyleOfEngine(string? engine) => engine switch { "Unreal" => "unreal", "Unity" => "unity", _ => null };
+
+    /// <summary>The profile as it launches: when the user did not choose a style, the guessed one (null/"source" keep the default). An explicit choice always wins.</summary>
+    public static GameProfile WithAutoStyle(GameProfile p, string? auto)
+    {
+        if (StyleIsExplicit(p) || auto is not ("unity" or "unreal")) return p;
+        var c = p.Clone(); c.Style = auto; return c;
+    }
 
     /// <summary>Graphics arguments of the profile in the style of the chosen engine (same logic as the original BuildArgs).</summary>
     public static string BuildArgs(GameProfile p)
@@ -277,6 +291,8 @@ public sealed class IlmenyxSettings
     public bool ControllerBatteryAlerts { get; set; } = true;
     /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"; see <see cref="HotkeyModes"/>). Off by default.</summary>
     public string ControllerHotkey { get; set; } = "off";
+    /// <summary>Names the user gave to controllers, by <see cref="GamepadInfo.Id"/> (vid:pid:uniq, or vid:pid:phys when the pad has no uniq). See <see cref="ControllerNames"/>.</summary>
+    public Dictionary<string, string> ControllerNames { get; set; } = [];
     public int TempAlertC { get; set; } = TemperatureAlert.DefaultLimit;
     /// <summary>Check GitHub for a newer version once a day: null = not asked yet, then the user's answer. See <see cref="ReleaseCheck"/>.</summary>
     public bool? UpdateCheck { get; set; }
@@ -320,7 +336,7 @@ public sealed class IlmenyxSettings
             if (new FileInfo(path).Length < 4 << 20 && JsonSerializer.Deserialize<IlmenyxSettings>(File.ReadAllText(path)) is { } loaded)
             {
                 loaded.UnknownFields?.Remove("HowManyFpsKey");
-                loaded.GameProfiles ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
+                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
                 loaded.FpsSessions = (loaded.FpsSessions ?? []).Where(x => x is not null && x.IsValid).Take(FpsSession.MaxEntries).ToList();
                 return loaded;
             }

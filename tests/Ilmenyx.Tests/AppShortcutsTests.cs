@@ -64,4 +64,35 @@ public sealed class AppShortcutsTests
         Assert.Equal("/mnt/HDD/" + FastExec.TempFolderName, FastExec.TempRootIn("/mnt/HDD/" + FastExec.TempFolderName));
         Assert.NotNull(FastExec.FreeBytes("/tmp/does/not/exist/yet"));
     }
+
+    [Fact]
+    public void Older_games_shortcuts_get_the_games_window_class_and_nothing_else_changes()
+    {
+        string dir = Directory.CreateTempSubdirectory("ilmenyx-wm-").FullName;
+        try
+        {
+            string old = AppShortcuts.Entry("Jogos", ["ilmenyx", AppShortcuts.GamesArg], "io.app", "Abre", "io.app");
+            string game = AppShortcuts.Entry("Hollow Knight", ["ilmenyx", AppShortcuts.PlayArg, "Manual:/j/a.exe"], "/c/art.png", "Abre", "io.app");
+            File.WriteAllText(Path.Combine(dir, AppShortcuts.GamesFile), old);
+            File.WriteAllText(Path.Combine(dir, AppShortcuts.GameFileName("Manual:/j/a.exe")), game);
+            File.WriteAllText(Path.Combine(dir, "ilmenyx-jogo-notours.desktop"), "[Desktop Entry]\nName=x\nExec=other\n"); // no --games/--play: not touched
+            var changed = AppShortcuts.RefreshWmClass("/unused", "ilmenyx-jogos", [dir]);
+            Assert.Equal(2, changed.Count);
+            Assert.Contains("\nStartupWMClass=ilmenyx-jogos\n", File.ReadAllText(Path.Combine(dir, AppShortcuts.GamesFile)));
+            Assert.Equal(old.Replace("StartupWMClass=io.app", "StartupWMClass=ilmenyx-jogos"), File.ReadAllText(Path.Combine(dir, AppShortcuts.GamesFile)));
+            Assert.DoesNotContain("StartupWMClass", File.ReadAllText(Path.Combine(dir, "ilmenyx-jogo-notours.desktop")));
+            Assert.Empty(AppShortcuts.RefreshWmClass("/unused", "ilmenyx-jogos", [dir])); // already right: no rewrite
+            Assert.Null(AppShortcuts.WithWmClass("[Desktop Entry]\nStartupWMClass=a\n", "a"));
+            Assert.EndsWith("StartupWMClass=b", AppShortcuts.WithWmClass("[Desktop Entry]\nName=x\n", "b")!.TrimEnd('\n'));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_games_window_has_its_own_class_matching_the_shortcut_file()
+    {
+        Assert.Equal("ilmenyx-jogos.desktop", Ilmenyx.Desktop.DesktopBackend.GamesAppId + ".desktop");
+        Assert.Equal(AppShortcuts.GamesFile, Ilmenyx.Desktop.DesktopBackend.GamesAppId + ".desktop");
+        Assert.NotEqual(Ilmenyx.Desktop.DesktopBackend.AppId, Ilmenyx.Desktop.DesktopBackend.GamesAppId);
+    }
 }
