@@ -95,8 +95,14 @@ public sealed class UiSmokeApp : Application
     {
         var bug = Find<Button>(window, "BugButton");
         if (AutomationProperties.GetName(bug) != "Avisos e relatar problema" || !bug.IsEffectivelyVisible || !bug.Focusable || !bug.IsTabStop) throw new InvalidOperationException("Bug button: name, visibility or Tab stop wrong.");
-        var corner = bug.TranslatePoint(new Point(bug.Bounds.Width, bug.Bounds.Height), window)!.Value;
-        if (window.Bounds.Width - corner.X > 40 || window.Bounds.Height - corner.Y > 40) throw new InvalidOperationException($"Bug button not at the bottom-right corner: {corner} in {window.Bounds.Size}.");
+        // Its own spot: the sidebar footer of the main window, the reserved bottom strip of the games window; never over page content, 32 px target.
+        var origin = bug.TranslatePoint(default, window)!.Value; var rect = new Rect(origin, bug.Bounds.Size);
+        if (bug.Bounds.Width < 32 || bug.Bounds.Height < 32) throw new InvalidOperationException($"Bug button target too small: {bug.Bounds.Size}.");
+        Rect Of(Control c) => new(c.TranslatePoint(default, window)!.Value, c.Bounds.Size);
+        if (window.GetVisualDescendants().OfType<DockPanel>().FirstOrDefault(d => d.Name == "Sidebar") is { } side) { if (!Of(side).Contains(rect)) throw new InvalidOperationException($"Bug button not inside the sidebar: {rect} in {Of(side)}."); }
+        else if (window.GetVisualDescendants().OfType<LauncherPage>().FirstOrDefault() is { } lp) { if (Of(lp).Intersects(rect)) throw new InvalidOperationException($"Bug button over the games page: {rect} vs {Of(lp)}."); }
+        else throw new InvalidOperationException("Bug button window has neither sidebar nor games page.");
+        if (ToolTip.GetTip(bug) as string != "Avisos e relatar problema") throw new InvalidOperationException("Bug button tooltip wrong: " + ToolTip.GetTip(bug));
         Capture(window, stem + "-button.png");
         var flyout = (Flyout)bug.Flyout!;
         flyout.ShowAt(bug); await Until(() => flyout.IsOpen); await Task.Delay(300);
@@ -107,7 +113,9 @@ public sealed class UiSmokeApp : Application
         string info = In<TextBox>("BugInfoText").Text ?? "";
         if (!info.Contains("Versão do Ilmenyx Controller") || !info.Contains("Formato do pacote") || info.Contains("/home/") || info.Contains(Environment.UserName)) throw new InvalidOperationException("Bug popover info wrong: " + info);
         _ = In<Button>("BtnBugReport"); _ = In<Button>("BtnBugCopy");
-        using (var image = new RenderTargetBitmap(new PixelSize((int)panel.Bounds.Width, (int)panel.Bounds.Height), new Vector(96, 96))) { image.Render(panel); image.Save(Path.Combine(Program.OutputDirectory, stem + "-popover.png"), PngBitmapEncoderOptions.Default); }
+        var presenter = panel.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() ?? throw new InvalidOperationException("Bug popover has no presenter.");
+        if (presenter.Background is not Avalonia.Media.ISolidColorBrush { Color.A: 255 }) throw new InvalidOperationException("Bug popover background is not opaque: " + presenter.Background);
+        using (var image = new RenderTargetBitmap(new PixelSize((int)presenter.Bounds.Width, (int)presenter.Bounds.Height), new Vector(96, 96))) { image.Render(presenter); image.Save(Path.Combine(Program.OutputDirectory, stem + "-popover.png"), PngBitmapEncoderOptions.Default); }
         panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape });
         await Until(() => !flyout.IsOpen);
         Console.WriteLine("PASS Bug button and popover in " + window.GetType().Name);
@@ -1753,6 +1761,7 @@ public sealed class UiSmokeApp : Application
         public List<GamepadInfo> Pads = []; public Action<GamepadState>? Push; public int Readers, Rumbles; public (ushort Strong, ushort Weak, int Ms)? LastRumble; public Exception? ReadFailure;
         public bool Uinput; public List<MarkedGame> Marked = []; public List<string> Active = [];
         public Action<TouchpadState>? PushTouch; public Action<MotionSample>? PushMotion; public (bool Alerts, HotkeyMode Hotkey) Prefs = (true, HotkeyMode.Off); public int PrefsSaved;
+        public Dictionary<string, string> Names = []; public int Disconnects; public bool DisconnectOk = true;
         public GamepadBattery? Battery = new(73, "Discharging"); public GamepadLight? Light = new(0, 0, 255, true); public List<(int R, int G, int B)> LightSets = [];
         public ControllersServices Services => new(() => Pads.ToArray(), async (g, on, ct) =>
         {
@@ -1762,6 +1771,7 @@ public sealed class UiSmokeApp : Application
         }, (g, strong, weak, ms, ct) => { Rumbles++; LastRumble = (strong, weak, ms); return Task.FromResult(true); }, _ => Battery, _ => Light, (g, r, gr, b) => { LightSets.Add((r, gr, b)); Light = new(r, gr, b, true); return true; })
         {
             UinputAccess = () => Uinput, MarkedGames = () => Marked, ActivePads = () => Active, LoadPrefs = () => Prefs, SavePrefs = (a, h) => { Prefs = (a, h); PrefsSaved++; },
+            LoadNames = () => new Dictionary<string, string>(Names), SaveName = (id, n) => { if (n is null) Names.Remove(id); else Names[id] = n; }, Disconnect = (_, _) => { Disconnects++; return Task.FromResult(DisconnectOk); },
             ReadTouchpad = async (_, on, ct) => { PushTouch = on; try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } },
             ReadMotion = async (_, on, ct) => { PushMotion = on; try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { } },
         };
@@ -1810,7 +1820,7 @@ public sealed class UiSmokeApp : Application
         await Until(() => page.Selected!.Id == FakeXbox.Id && fake.Readers == 1);
         Check(page.Drawing.Family == GamepadFamily.Xbox && page.Drawing.Lit.Count == 0, "Xbox card: layout changes and the state resets");
         fake.Push!(FakeControllers.State(rx: 0.5, buttons: ["West", "R3", "DPadLeft", "R1", "Guide"]));
-        await Until(() => page.Drawing.Lit.Contains("West"));
+        try { await Until(() => page.Drawing.Lit.Contains("West")); } catch (TimeoutException) { throw new InvalidOperationException($"Xbox card push: lit={string.Join(',', page.Drawing.Lit)} sel={page.Selected?.Id} readers={fake.Readers} reading={page.IsReading}"); }
         Check(page.Drawing.Lit.IsSupersetOf(["R3", "DPadLeft", "R1", "Guide", "RightStick"]), "Xbox lit parts");
         await Task.Delay(120); Capture(host, "controllers-test-xbox.png");
         // Model silhouettes: DualSense, DualShock 4, Xbox 360 and the generic (Nintendo) pad get the same injected state; each must pick its own art and light the same parts.
@@ -1833,6 +1843,20 @@ public sealed class UiSmokeApp : Application
             if (artModel == ArtModel.ProController2) Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Count() == paths + 4, shot + ": GL/GR paddles only on the Switch 2 Pro");
             if (pad.Family == GamepadFamily.PlayStation) { await Until(() => page.Drawing.LightColor == Avalonia.Media.Color.FromRgb(0, 0, 255)); Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(p => p.Fill is Avalonia.Media.ISolidColorBrush b && b.Color == Avalonia.Media.Color.FromRgb(0, 0, 255)), shot + ": lightbar shows the real light colour"); }
             await Task.Delay(150); Capture(host, $"controllers-art-{shot}.png");
+            // L3 click while the left stick is also moved: the ring is separate from the movement (the cap only shrinks), "Pressionados" lists L3, R3 shows the same on the right.
+            fake.Push!(FakeControllers.State(lx: 0.6, ly: -0.5, ry: 0.4, buttons: ["L3"])); await Until(() => page.Drawing.Lit.Contains("L3"));
+            Check(page.Drawing.Lit.IsSupersetOf(["L3", "LeftStick", "RightStick"]) && !page.Drawing.Lit.Contains("R3"), shot + ": L3 with movement lit parts");
+            Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Count(r => r.Name == "CtrlRing" && r.IsVisible) + page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Count(r => r.Name == "CtrlRing" && r.IsVisible) == 1, shot + ": exactly one ring while L3 is pressed");
+            Check(Find<TextBlock>(host, "CtrlPressed").Text!.Contains("L3"), shot + ": Pressionados lists L3: " + Find<TextBlock>(host, "CtrlPressed").Text);
+            await Task.Delay(150); Capture(host, $"controllers-art-{shot}-l3.png");
+            fake.Push!(FakeControllers.State(lx: -0.3, ry: 0.7, buttons: ["R3"])); await Until(() => page.Drawing.Lit.Contains("R3") && !page.Drawing.Lit.Contains("L3"));
+            Check(Find<TextBlock>(host, "CtrlPressed").Text!.Contains("R3"), shot + ": Pressionados lists R3");
+            await Task.Delay(150); Capture(host, $"controllers-art-{shot}-r3.png");
+            // D-pad: through the same hat path as a real pad (the fake pushes buttons; the unit test covers ABS_HAT0X/Y): the matching key fills.
+            fake.Push!(FakeControllers.State(buttons: ["DPadLeft"])); await Until(() => page.Drawing.Lit.Contains("DPadLeft"));
+            Check(page.Drawing.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(p => p.Fill is Avalonia.Media.ISolidColorBrush b && b.Color == ((Avalonia.Media.ISolidColorBrush)Ilmenyx.Desktop.Palette.Fg).Color) || artModel is not (ArtModel.DualShock4 or ArtModel.DualSense or ArtModel.Xbox360), shot + ": a lit d-pad key is filled");
+            await Task.Delay(150); Capture(host, $"controllers-art-{shot}-dpad.png");
+            fake.Push!(artModel == ArtModel.XboxSeries ? FakeControllers.State(lx: -0.6, ly: 0.5, rt: 0.8, buttons: ["South", "R1", "DPadUp"]) : FakeControllers.State(lx: 0.88, ly: -0.47, rt: 1, buttons: ["South", "R1"])); await Until(() => !page.Drawing.Lit.Contains("R3"));
             if (artModel is ArtModel.ProController or ArtModel.XboxSeries)
             {
                 fake.Push!(FakeControllers.State()); await Until(() => page.Drawing.Lit.Count == 0); await Task.Delay(150); Capture(host, $"controllers-art-{shot}-idle.png");
@@ -1970,10 +1994,37 @@ public sealed class UiSmokeApp : Application
         fake.PushTouch!(TouchpadState.Empty); await Until(() => page.Drawing.Touches.Count == 0);
         // Settings card: alerts on, hotkey off; a click on a chip saves.
         Check(Find<CheckBox>(host, "CtrlBatteryAlerts").IsChecked == true, "battery alerts default on");
-        var hk = Find<StackPanel>(host, "CtrlHotkeyPanel"); Check(hk.Children.OfType<Button>().Count() == 3, "three hotkey choices");
+        // Layout: "Avisos e atalhos" is in the LEFT column, below the cards; the hotkey is one pill that opens the three choices.
+        var prefs = Find<StackPanel>(host, "CtrlPrefs"); var cardsPanel = Find<StackPanel>(host, "CtrlList"); var pillBtn = Find<Button>(host, "CtrlHotkeyPill");
+        Rect Of(Control c) => new(c.TranslatePoint(default, host)!.Value, c.Bounds.Size);
+        Check(Of(prefs).Top >= Of(cardsPanel).Bottom - 1 && Math.Abs(Of(prefs).Left - Of(cardsPanel).Left) < 30 && Of(prefs).Right < Of(Find<ControllerDrawing>(host, "CtrlDrawing")).Left, $"prefs below the cards in the left column: {Of(prefs)} vs {Of(cardsPanel)}");
+        Check(Find<TextBlock>(host, "CtrlHotkeyText").Text == "Desligado" && (AutomationProperties.GetName(pillBtn) ?? "").Contains("Desligado"), "pill shows the current option");
+        await Task.Delay(150); Capture(host, "controllers-layout-left-prefs.png");
+        var hkFlyout = (Flyout)pillBtn.Flyout!; hkFlyout.ShowAt(pillBtn); await Until(() => hkFlyout.IsOpen); await Task.Delay(300);
+        var hk = ((StackPanel)hkFlyout.Content!).Children.OfType<StackPanel>().Single(x => x.Name == "CtrlHotkeyPanel"); Check(hk.Children.OfType<Button>().Count() == 3, "three hotkey choices");
+        Check(hk.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault()?.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 }, "hotkey popover is opaque");
+        Capture(host, "controllers-hotkey-pill-open.png");
+        if (hk.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() is { } hkPresenter) { using var image = new RenderTargetBitmap(new PixelSize((int)hkPresenter.Bounds.Width, (int)hkPresenter.Bounds.Height), new Vector(96, 96)); image.Render(hkPresenter); image.Save(System.IO.Path.Combine(Program.OutputDirectory, "controllers-hotkey-pill-popover.png"), PngBitmapEncoderOptions.Default); }
         hk.Children.OfType<Button>().Single(b => (string?)b.Content == "Botão central + Start").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(fake.Prefs.Hotkey == HotkeyMode.GuideStart && fake.PrefsSaved == 1, "hotkey saved");
+        await Until(() => !hkFlyout.IsOpen); Check(Find<TextBlock>(host, "CtrlHotkeyText").Text == "Botão central + Start", "pill shows the new option");
         await Task.Delay(120); Capture(host, "controllers-prefs.png");
+        // Rename (custom name everywhere) and restore; Desligar only on a Bluetooth pad, behind a confirmation.
+        var lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        string safeId = LauncherPage.SafeName(FakeDualSense.Id);
+        Click(host, "BtnCtrlRename"); await Until(() => lifetime.Windows.OfType<TextInputDialog>().Any(w => w.IsVisible)); await Task.Delay(200);
+        var nameDialog = lifetime.Windows.OfType<TextInputDialog>().Single(w => w.IsVisible); Find<TextBox>(nameDialog, "CtrlNameInput").Text = "  Controle da sala  "; Capture(nameDialog, "controllers-rename-dialog.png"); Click(nameDialog, "InputOk");
+        await Until(() => Find<TextBlock>(host, "CtrlCardName_" + safeId).Text == "Controle da sala");
+        Check(fake.Names[FakeDualSense.Id] == "Controle da sala" && Find<TextBlock>(host, "CtrlSelectedName").Text == "Controle da sala" && Find<Button>(host, "BtnCtrlRestoreName").IsVisible, "rename saved by the stable id and shown on card and panel");
+        await Task.Delay(150); Capture(host, "controllers-renamed.png");
+        Click(host, "BtnCtrlRestoreName"); await Until(() => Find<TextBlock>(host, "CtrlCardName_" + safeId).Text == FakeDualSense.Name);
+        Check(fake.Names.Count == 0 && !Find<Button>(host, "BtnCtrlRestoreName").IsVisible && Find<TextBlock>(host, "CtrlSelectedName").Text == FakeDualSense.Name, "restore name");
+        Check(Find<Button>(host, "BtnCtrlDisconnect").IsVisible, "Desligar for a Bluetooth pad");
+        Click(host, "BtnCtrlDisconnect"); await Until(() => lifetime.Windows.OfType<ConfirmDialog>().Any(w => w.IsVisible)); await Task.Delay(200);
+        var offDialog = lifetime.Windows.OfType<ConfirmDialog>().Single(w => w.IsVisible); Capture(offDialog, "controllers-disconnect-confirm.png");
+        Click(offDialog, "ConfirmNo"); await Task.Delay(200); Check(fake.Disconnects == 0, "no is no");
+        Click(host, "BtnCtrlDisconnect"); await Until(() => lifetime.Windows.OfType<ConfirmDialog>().Any(w => w.IsVisible)); Click(lifetime.Windows.OfType<ConfirmDialog>().Single(w => w.IsVisible), "ConfirmYes");
+        await Until(() => fake.Disconnects == 1 && Find<TextBlock>(host, "CtrlActionStatus").IsVisible); Check(Find<TextBlock>(host, "CtrlActionStatus").Text == "Controle desligado.", "disconnect answer");
         // Motion pill (this pad has a motion node) with an injected tilt: 15 deg forward, 25 deg to the side.
         Check(page.MotionPillVisible, "the Movimento pill shows for a pad with motion sensors");
         Click(host, "CtrlPill_motion"); await Until(() => fake.PushMotion is not null);
@@ -3090,14 +3141,14 @@ public sealed class UiSmokeApp : Application
         File.WriteAllText(Path.Combine(steam, "config", "config.vdf"), "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"200\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton10-25\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n");
         string localConfig = Path.Combine(steam, "userdata/1/config/localconfig.vdf"); File.WriteAllText(localConfig, "\"UserLocalConfigStore\"\n{\n}\n");
         string settingsPath = Path.Combine(root, "cfg2/settings.json");
-        bool padsFixture = true; Window? lhost = null; var emuPad = new FakeEmuPad(); string? emuEnv = null, emuNote = null; bool emuPadAlive = false; int emuOpened = 0;
+        bool padsFixture = true; Window? lhost = null; var emuPad = new FakeEmuPad(); string? emuEnv = null, emuNote = null; bool emuPadAlive = false; int emuOpened = 0, kbmOpened = 0; KeyboardMouseConfig? kbmCfg = null; var kbmPad = new FakeEmuPad();
         var launcher = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, ct) =>
             {
                 emuEnv = p.SessionEnvironment is null ? "" : string.Join(";", p.SessionEnvironment.Select(e => e.Key + "=" + e.Value)); emuNote = Find<TextBlock>(lhost!, "LEmuStatus").Text; emuPadAlive = !emuPad.Disposed;
                 return Task.FromResult<FpsSession?>(null);
             }, () => lhost, "NVIDIA", false, CancellationToken.None)
-        { PadsConnected = () => padsFixture, WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3", Emulation = new ControllerEmulation(() => [FakeDualSense], () => true, (_, _, _) => { emuOpened++; return emuPad; }) };
+        { PadsConnected = () => padsFixture, WaylandSession = () => true, UmuProton = () => "UMU-Proton-9.0-3", Emulation = new ControllerEmulation(() => [FakeDualSense], () => true, (_, _, _) => { emuOpened++; return emuPad; }, (_, cfg) => { kbmOpened++; kbmCfg = cfg; return kbmPad; }) };
         lhost = new Window { Width = 1100, Height = 800, Content = launcher }; lhost.Show();
         await Until(() => launcher.Games.Count == 1);
         Click(lhost, "LGame_Steam_200");
@@ -3154,6 +3205,42 @@ public sealed class UiSmokeApp : Application
         Check(emuOpened == 1 && emuPadAlive && emuEnv!.Contains("SDL_JOYSTICK_HIDAPI=0") && emuEnv.Contains("SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x0ce6"), "launch with emulation: env " + emuEnv);
         Check(emuNote!.StartsWith("Emulação de controle ativa", StringComparison.Ordinal), "status line while active: " + emuNote);
         await Until(() => !Find<TextBlock>(lhost, "LEmuStatus").IsVisible); // gone with the game
+        // Controle como teclado e mouse: off by default; turning it on clears "Emular como" and hides the Xbox emulation; presets, stick modes, key capture, mouse buttons; the launch uses it instead of the Xbox pad.
+        Check(Find<StackPanel>(lhost, "LKbmBox").IsEffectivelyVisible && !Find<StackPanel>(lhost, "LKbmBody").IsVisible && launcher.Profile!.EmulateAs == "xbox360", "keyboard/mouse section off by default for a non-Steam game");
+        Find<ToggleSwitch>(lhost, "LKbmSwitch").IsChecked = true;
+        await Until(() => launcher.Profile!.KeyboardMouseOn && launcher.Profile.EmulateAs is null && launcher.Profile.KeyboardMouseMap is { Count: > 0 });
+        Check(!Find<StackPanel>(lhost, "LEmuBox").IsEffectivelyVisible && Find<StackPanel>(lhost, "LKbmBody").IsEffectivelyVisible, "turning it on hides the Xbox emulation (mutually exclusive)");
+        Check(launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "wasd" && launcher.Profile.KeyboardMouseMap["RightStick"] == "mouse:5" && launcher.Profile.KeyboardMouseMap["South"] == "Space", "first-person preset applied on turning it on");
+        await Themes(lhost, "kbm-drawer", Find<StackPanel>(lhost, "LKbmBox"));
+        Click(lhost, "LKbmPreset_strategy"); await Until(() => launcher.Profile!.KeyboardMouseMap!.GetValueOrDefault("LeftStick") == "mouse:6" && launcher.Profile.KeyboardMouseMap["RightStick"] == "wheel");
+        await Themes(lhost, "kbm-preset-strategy", Find<StackPanel>(lhost, "LKbmBox"));
+        Click(lhost, "LKbmPreset_platform"); await Until(() => launcher.Profile!.KeyboardMouseMap!.GetValueOrDefault("LeftStick") == "arrows" && launcher.Profile.KeyboardMouseMap["DPad"] == "arrows");
+        Click(lhost, "LKbmPreset_blank"); await Until(() => launcher.Profile!.KeyboardMouseMap is null && launcher.Profile.KeyboardMouseOn);
+        Click(lhost, "LKbmPreset_fps"); await Until(() => launcher.Profile!.KeyboardMouseMap!.GetValueOrDefault("RightStick") == "mouse:5");
+        var rMode = Find<ComboBox>(lhost, "LKbmMode_RightStick"); rMode.Focus(); rMode.IsDropDownOpen = true; await Task.Delay(400); Capture(lhost, "kbm-stick-mode-menu.png"); rMode.IsDropDownOpen = false;
+        Find<ComboBox>(lhost, "LKbmMode_LeftStick").SelectedIndex = 2; await Until(() => launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "keys:I,J,K,L");
+        var lk = Find<Button>(lhost, "LKbmKeys_LeftStick_0"); lk.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Until(() => (string?)Find<Button>(lhost, "LKbmKeys_LeftStick_0").Content == "Aperte uma tecla…");
+        Check(true, ""); await Task.Delay(200); Capture(lhost, "kbm-key-capture.png");
+        void Press(string name, Avalonia.Input.Key k) => Find<Button>(lhost, name).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = k });
+        Press("LKbmKeys_LeftStick_0", Avalonia.Input.Key.Escape); await Until(() => (string?)Find<Button>(lhost, "LKbmKeys_LeftStick_0").Content == "I");
+        Check(launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "keys:I,J,K,L", "Esc cancels the capture and keeps the key");
+        Find<Button>(lhost, "LKbmKeys_LeftStick_0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Press("LKbmKeys_LeftStick_0", Avalonia.Input.Key.T);
+        await Until(() => launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "keys:T,J,K,L" && (string?)Find<Button>(lhost, "LKbmKeys_LeftStick_0").Content == "T");
+        Find<Button>(lhost, "LKbmKey_South").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Press("LKbmKey_South", Avalonia.Input.Key.F5);
+        await Until(() => launcher.Profile!.KeyboardMouseMap!["South"] == "F5");
+        var mouseBtn = Find<Button>(lhost, "LKbmMouse_East"); var mItem = ((MenuFlyout)mouseBtn.Flyout!).Items.OfType<MenuItem>().First(i => i.Name == "LKbmMouse_East_MouseMiddle"); mItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(() => launcher.Profile!.KeyboardMouseMap!["East"] == "MouseMiddle");
+        Find<ComboBox>(lhost, "LKbmMode_LeftStick").SelectedIndex = 3; await Until(() => launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "mouse:5");
+        Find<Slider>(lhost, "LKbmSens_LeftStick").Value = 8; await Until(() => launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "mouse:8");
+        Find<CheckBox>(lhost, "LKbmInvert_LeftStick").IsChecked = true; await Until(() => launcher.Profile!.KeyboardMouseMap!["LeftStick"] == "mouse:8:inv");
+        await Themes(lhost, "kbm-mouse-mode", Find<StackPanel>(lhost, "LKbmBox"));
+        Find<ComboBox>(lhost, "LKbmMode_DPad").SelectedIndex = 1; await Until(() => launcher.Profile!.KeyboardMouseMap!["DPad"] == "arrows");
+        Find<ComboBox>(lhost, "LKbmMode_DPad").SelectedIndex = 5; await Until(() => !launcher.Profile!.KeyboardMouseMap!.ContainsKey("DPad"));
+        Check(IlmenyxSettings.Load(settingsPath).GameProfiles.Values.Any(gp => gp is { KeyboardMouseOn: true } && gp.KeyboardMouseMap!["East"] == "MouseMiddle"), "keyboard/mouse mapping persisted");
+        int xboxOpens = emuOpened; Click(lhost, "BtnPlay"); await Until(() => kbmPad.Disposed);
+        Check(kbmOpened == 1 && emuOpened == xboxOpens && kbmCfg!.Left.Mode == StickMode.Mouse && kbmCfg.Buttons["South"] == "F5", "launch uses the keyboard/mouse device, not the Xbox pad");
+        Check(emuNote!.StartsWith("Emulação de controle ativa", StringComparison.Ordinal) && emuNote.Contains("teclado e mouse"), "status line while active: " + emuNote);
+        Click(lhost, "LKbmReset"); await Until(() => !launcher.Profile!.KeyboardMouseOn && launcher.Profile.KeyboardMouseMap is null && Find<StackPanel>(lhost, "LEmuBox").IsEffectivelyVisible);
         Click(lhost, "LGame_Steam_200"); await Until(() => Find<TextBlock>(lhost, "LEmuSteamHint").IsEffectivelyVisible && !Find<StackPanel>(lhost, "LEmuBox").IsEffectivelyVisible);
         await Themes(lhost, "emulation-card-steam", Find<StackPanel>(lhost, "LControllerCard"));
         lhost.Close();
