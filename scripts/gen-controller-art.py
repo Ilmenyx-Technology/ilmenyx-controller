@@ -137,7 +137,7 @@ XBOX = dict(file="Xbox360_gamepad.svg", out="Xbox360", name="Xbox360", box=(0, -
     ("path3367", "part", "West"), ("path3369", "part", "East"), ("path3371", "part", "North"), ("path3373", "part", "South"),
 ])
 
-DS4 = dict(file="Dualshock_4_Layout.svg", out="DualShock4", name="DualShock4", box=(0, 0, 600, 400), stroke=1.8, travel=6, shapes=[
+DS4 = dict(file="Dualshock_4_Layout.svg", out="DualShock4", name="DualShock4", box=(0, 0, 600, 400), stroke=1.8, travel=14, shapes=[
     ("rect4250", "part", "L1"), ("rect4250-9", "part", "R1"),
     syn("trigger", "L2", rect_d(103, 3, 62, 21, 9, 9)), syn("trigger", "R2", rect_d(435, 3, 62, 21, 9, 9)),
     ("rect4272-5-1-3", "body", ""), ("rect4272-5-1-3-6", "detail", ""),
@@ -155,7 +155,7 @@ DS4 = dict(file="Dualshock_4_Layout.svg", out="DualShock4", name="DualShock4", b
     *[(f"path3864{s}", "detail", "") for s in ("", "-4", "-1", "-43", "-9", "-8", "-80", "-87", "-7", "-73", "-49", "-6")],
 ])
 
-DS5 = dict(file="Controle_PS5.svg", out="DualSense", name="DualSense", box=(-4, -4, 1010, 796), stroke=3.2, travel=11, shapes=[
+DS5 = dict(file="Controle_PS5.svg", out="DualSense", name="DualSense", box=(-4, -4, 1010, 796), stroke=3.2, travel=20, shapes=[
     ("path23453", "body", ""), ("path23691", "body", ""), ("path2575", "body", ""), ("path4128", "body", ""),
     ("path17957", "plate", ""), ("path19259", "well", "L3"), ("circle19789", "well", "R3"),
     ("path17517", "detail", ""), ("path17599", "detail", ""), ("path17047", "detail", ""), ("path17683", "detail", ""), ("path17093", "detail", ""), ("path17681", "detail", ""),
@@ -228,7 +228,7 @@ def pro_cs(shapes, spec=None, source=None):
 
 # Xbox One / Series: same idea as the Pro Controller (own colours in the source SVG), plus the analog trigger fill (a "trigger_fill" shape per trigger,
 # painted with a gradient by the app), letters/glyphs drawn as strokes (ArtStyle.LitStroke) and the bumper separators clipped to the bumpers.
-XS = dict(file="XboxSeries.svg", out="XboxSeries", name="XboxSeries", box=(110, 215, 914, 835), stroke=1.5, travel=9)
+XS = dict(file="XboxSeries.svg", out="XboxSeries", name="XboxSeries", box=(110, 215, 914, 835), stroke=1.5, travel=14)
 XS_PART = dict(bumper_l="L1", bumper_r="R1", stick_l_well="L3", stick_r_well="R3", stick_l_cap="LeftStick", stick_r_cap="RightStick",
                btn_view="Select", btn_menu="Start", btn_guide="Guide", btn_a="South", btn_b="East", btn_x="West", btn_y="North",
                dpad_up="DPadUp", dpad_down="DPadDown", dpad_left="DPadLeft", dpad_right="DPadRight")

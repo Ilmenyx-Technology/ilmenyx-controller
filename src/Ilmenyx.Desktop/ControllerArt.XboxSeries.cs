@@ -6,7 +6,7 @@ namespace Ilmenyx.Desktop;
 
 internal static partial class ControllerArt
 {
-    public static readonly ArtSpec XboxSeries = new("XboxSeries", 110, 215, 804, 620, 1.5, 9,
+    public static readonly ArtSpec XboxSeries = new("XboxSeries", 110, 215, 804, 620, 1.5, 14,
     [
         new(ArtKind.Colored, "", "M262 324 C264 298 290 270 334 258 C362 251 384 250 394 258 C402 266 400 280 396 292 L380 296 L330 306 L270 338 Z", null, new("#1f2430", "#3d4456", 1.5, null)),
         new(ArtKind.Colored, "", "M262 324 C264 298 290 270 334 258 C362 251 384 250 394 258 C398 262 399 268 398 274 C380 266 350 268 322 282 C296 296 278 312 270 326 Z", null, new("#2f3646", null, 0, null)),

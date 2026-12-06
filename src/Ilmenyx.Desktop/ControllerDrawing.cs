@@ -112,7 +112,7 @@ public sealed class ControllerDrawing : Canvas
                 case ArtKind.Body: p.Fill = Palette.Panel; p.Stroke = Palette.Faint; p.StrokeThickness = art.Stroke * 1.3; break; // outer silhouette must read on the card
                 case ArtKind.Plate: p.Fill = Palette.Card; p.Stroke = Palette.Line; break;
                 case ArtKind.Detail: p.Stroke = Palette.Line; p.StrokeThickness = art.Stroke * 0.8; break;
-                case ArtKind.Part: p.Stroke = Palette.Line; p.Fill = Palette.Hover; OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Hover); break;
+                case ArtKind.Part: p.Stroke = Palette.Line; p.Fill = Palette.Hover; if (model is ArtModel.DualShock4 or ArtModel.DualSense && s.Part.StartsWith("DPad", StringComparison.Ordinal)) { p.Stroke = Palette.Muted; p.StrokeThickness = art.Stroke * 1.1; } OnPart(s.Part, on => p.Fill = on ? Palette.Fg : Palette.Hover); break;
                 case ArtKind.Well: p.Stroke = Palette.Line; p.Fill = Palette.Bg; break; // L3/R3 shows as a ring (see BuildRings), not as a fill
                 case ArtKind.Glyphline: p.Stroke = Palette.Muted; p.StrokeThickness = art.Stroke * 0.8; OnPart(s.Part, on => p.Stroke = on ? Palette.OnFg : Palette.Muted); break;
                 case ArtKind.Glyphfill: p.Fill = Palette.Muted; p.StrokeThickness = 0; OnPart(s.Part, on => p.Fill = on ? Palette.OnFg : Palette.Muted); break;
@@ -295,7 +295,10 @@ public sealed class ControllerDrawing : Canvas
             {
                 // moving = translate only; clicking = also a slight shrink about the cap center (pressed in)
                 p.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute);
-                p.RenderTransform = new MatrixTransform((click ? Matrix.CreateTranslation(-center.X, -center.Y) * Matrix.CreateScale(ClickScale, ClickScale) * Matrix.CreateTranslation(center.X, center.Y) : Matrix.Identity) * Matrix.CreateTranslation(v.X * travel, v.Y * travel));
+                {
+                    double sc = ControllerArt.CapScale(model) * (click ? ClickScale : 1);
+                    p.RenderTransform = new MatrixTransform(Matrix.CreateTranslation(-center.X, -center.Y) * Matrix.CreateScale(sc, sc) * Matrix.CreateTranslation(center.X, center.Y) * Matrix.CreateTranslation(v.X * travel, v.Y * travel));
+                }
             }
         foreach (var a in live) a(s);
         foreach (var (fill, left) in new[] { (l2Fill, true), (r2Fill, false) })

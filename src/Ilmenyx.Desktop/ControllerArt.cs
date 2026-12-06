@@ -32,6 +32,9 @@ internal static partial class ControllerArt
     /// <summary>The touchpad area (x, y, width, height) in the art's own coordinates, for the models that have one; null otherwise.</summary>
     public static (double X, double Y, double W, double H)? TouchRect(ArtModel m) => m switch { ArtModel.DualShock4 => (230, 62, 140, 80), ArtModel.DualSense => (340, 150, 330, 190), _ => null };
 
+    /// <summary>Resting size of the stick caps (1 = as drawn): the DualShock 4 and DualSense art draws them oversized, so they get smaller to leave room to travel.</summary>
+    public static double CapScale(ArtModel m) => m switch { ArtModel.DualShock4 => 0.8, ArtModel.DualSense => 0.85, _ => 1 };
+
     /// <summary>The GL/GR paddles are drawn only for the Switch 2 Pro Controller.</summary>
     public static bool ShowsPaddles(ArtModel m) => m == ArtModel.ProController2;
 }

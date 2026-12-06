@@ -95,4 +95,39 @@ public class ControllerArtTests
 
     [Fact]
     public void Generic_has_no_silhouette() => Assert.Null(ControllerArt.For(ArtModel.Generic));
+
+    /// <summary>The real DS4 path (hid-playstation/hid-sony): the d-pad is ABS_HAT0X/Y, not keys. Events -> accumulator -> lit parts -> parts the art exposes.</summary>
+    [Theory]
+    [InlineData(ArtModel.DualShock4)]
+    [InlineData(ArtModel.DualSense)]
+    public void Hat_events_light_the_matching_dpad_part_of_the_art(ArtModel m)
+    {
+        var hat = new Dictionary<int, Ilmenyx.Platform.Linux.AbsRange> { [0] = new(128, 0, 255, 0), [1] = new(128, 0, 255, 0), [0x10] = new(0, -1, 1, 0), [0x11] = new(0, -1, 1, 0) };
+        var art = ControllerArt.For(m)!;
+        foreach (var (code, value, part) in new[] { (0x10, -1, "DPadLeft"), (0x10, 1, "DPadRight"), (0x11, -1, "DPadUp"), (0x11, 1, "DPadDown") })
+        {
+            var acc = new Ilmenyx.Platform.Linux.GamepadAccumulator(hat);
+            acc.Apply(new(3, (ushort)code, value)); acc.Apply(new(0, 0, 0));
+            var lit = GamepadView.Lit(acc.Snapshot());
+            Assert.Contains(part, lit);
+            Assert.Single(lit.Intersect(new[] { "DPadUp", "DPadDown", "DPadLeft", "DPadRight" }));
+            Assert.Contains(art.Shapes, s => s.Kind == ArtKind.Part && s.Part == part); // the shape that fills when lit
+            acc.Apply(new(3, (ushort)code, 0)); Assert.DoesNotContain(part, GamepadView.Lit(acc.Snapshot()));
+        }
+        // Diagonal and a hat that was already held when the reader started (EVIOCGABS value).
+        var d = new Ilmenyx.Platform.Linux.GamepadAccumulator(hat); d.Apply(new(3, 0x10, 1)); d.Apply(new(3, 0x11, -1));
+        Assert.True(GamepadView.Lit(d.Snapshot()).IsSupersetOf(["DPadRight", "DPadUp"]));
+        var held = new Ilmenyx.Platform.Linux.GamepadAccumulator(new Dictionary<int, Ilmenyx.Platform.Linux.AbsRange>(hat) { [0x11] = new(1, -1, 1, 0) });
+        Assert.Contains("DPadDown", GamepadView.Lit(held.Snapshot()));
+    }
+
+    [Theory]
+    [InlineData(ArtModel.DualShock4, 0.8)]
+    [InlineData(ArtModel.DualSense, 0.85)]
+    [InlineData(ArtModel.Xbox360, 1)]
+    public void Stick_caps_have_room_to_travel(ArtModel m, double scale)
+    {
+        Assert.Equal(scale, ControllerArt.CapScale(m));
+        if (m == ArtModel.DualShock4) Assert.True(ControllerArt.For(m)!.Travel >= 12);
+    }
 }

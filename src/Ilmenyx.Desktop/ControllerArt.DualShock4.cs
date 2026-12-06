@@ -6,7 +6,7 @@ namespace Ilmenyx.Desktop;
 
 internal static partial class ControllerArt
 {
-    public static readonly ArtSpec DualShock4 = new("DualShock4", 0, 0, 600, 400, 1.8, 6,
+    public static readonly ArtSpec DualShock4 = new("DualShock4", 0, 0, 600, 400, 1.8, 14,
     [
         new(ArtKind.Part, "L1", "M 98.961241,39.661931 C 119.06114,28.566101 142.70298,26.469828 166.53156,35.976277 l 0,15.425142 -67.570319,0 z", null),
         new(ArtKind.Part, "R1", "M 501.03874,39.661931 C 480.93885,28.566101 457.297,26.469828 433.46843,35.976277 l 0,15.425142 67.57031,0 z", null),
