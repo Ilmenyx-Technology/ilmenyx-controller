@@ -1,6 +1,6 @@
 # Controles (gamepads): leitura, página e emulação como Xbox
 
-Estado: IMPLEMENTADO e testado só com fixtures e fakes; NÃO TESTADO com controle real (ver CTRL-01, CTRL-02 e CTRL-03 em `Sem_teste.md`).
+Estado: IMPLEMENTADO e testado só com fixtures e fakes; NÃO TESTADO com controle real (ver CTRL-01, CTRL-02, CTRL-03 e CTRL-NAV-01 em `Sem_teste.md`).
 A fase 1 só lê (sem captura exclusiva). A emulação (uinput + EVIOCGRAB) é da fase 3, mais abaixo, e só existe durante um jogo marcado.
 
 ## O que é lido
@@ -51,7 +51,7 @@ Decisão do mantenedor: a emulação roda **somente** enquanto um jogo aberto pe
 Nada é global e nada acontece ao abrir o app.
 
 - **Perfil do jogo** (`GameProfile`): `EmulateAs` (`null` = original, `xbox360`, `xboxone`) e `ControllerDeadzone` (0 a 0,5, opcional). Perfis antigos sem os campos continuam válidos.
-  Configurado na gaveta Configurações do jogo, seção **Controle** ("Emular como" e zona morta); vale na próxima abertura do jogo.
+  Configurado no Hub do jogo, seção **Controle** ("Emular como" e zona morta); vale na próxima abertura do jogo.
 - **Como funciona** (`UinputGamepad.cs`, `ControllerEmulation.cs`, Platform.Linux): para cada controle conectado que não seja Xbox, cria um controle virtual em `/dev/uinput`
   com o nome e o id USB do xpad real (Xbox 360: "Microsoft X-Box 360 pad" 045e:028e; Xbox Series: "Microsoft Xbox One Controller" 045e:02ea), faixas do xpad
   (analógicos −32768..32767, gatilhos 0..255 em ABS_Z/RZ, direcional ABS_HAT0X/Y −1..1) e `EV_FF`/`FF_RUMBLE`. O controle real recebe `EVIOCGRAB` (o jogo deixa de vê-lo
@@ -65,7 +65,7 @@ Nada é global e nada acontece ao abrir o app.
 - **Limpeza:** tudo é liberado em `finally`: efeitos parados, `EVIOCGRAB` solto, `UI_DEV_DESTROY`, descritores fechados; também ao cancelar e quando o controle real é desconectado.
   O controle virtual some ao fechar o jogo.
 - **Sem emulação (no-op com motivo):** controle que já é Xbox (vendor 045e) só passa pelo controle virtual quando o perfil tem remapeamento, zona morta ou curva (veja "Correções por jogo"); sem controle conectado; sem permissão no `/dev/uinput`; falha ao criar (o jogo abre normalmente com o controle original, e a linha de status diz o motivo).
-- **Jogos da Steam:** o ambiente deles não passa pelo Ilmenyx, então a emulação não vale; a gaveta e a aba mostram "Na Steam, use o Steam Input".
+- **Jogos da Steam:** o ambiente deles não passa pelo Ilmenyx, então a emulação não vale; o Hub e a aba mostram "Na Steam, use o Steam Input".
 - **Permissão no `/dev/uinput`:** sem sudo no Ilmenyx. A aba **Emular** mostra "Liberada" ou "Bloqueada" e, bloqueada, um comando para o usuário colar no Terminal (exibido, nunca executado):
   uma regra udev (`KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"`) que dá acesso ao usuário da sessão, a mesma ideia do pacote `steam-devices`,
   mais `modprobe uinput`. Instalar o `steam-devices` da distribuição também resolve. Depois pode ser preciso reconectar o controle ou reiniciar a sessão.
@@ -102,7 +102,7 @@ Mesmo ciclo da emulação (só com o jogo aberto pelo Ilmenyx em execução, só
 - `ButtonRemap`: botão canônico que age como outro (ex.: South↔East). Botões remapeáveis: A/B/X/Y, L1/R1, Select, Start, Guide, L3, R3; gatilhos e direcional são eixos no controle virtual e não mudam. Dois botões no mesmo destino viram um só.
 - `ControllerDeadzone` (0..0,5) e `ResponseCurve` (`linear`, `suave` = m², `agressiva` = raiz de m): zona morta radial reescalada (alcance total preservado) e curva sobre a magnitude, nos dois analógicos (`GamepadMath.ApplyResponse`).
 - Decisão: com "Original" e nenhuma correção, nada roda. Com alguma correção, controles Xbox também passam pelo controle virtual, com a mesma identidade (vid/pid/nome) do físico: um 360 continua 360. Controles não Xbox só passam com "Emular como". O ambiente que esconde o controle real do SDL não lista controles Xbox (o virtual tem os mesmos ids).
-- Editor: gaveta Configurações do jogo, seção Controle (Remapear botões com um menu por botão e atalhos Trocar A↔B, Trocar X↔Y, Restaurar; chips da curva). A aba Emular da página Controles lista os jogos marcados com o resumo das correções e remete à gaveta. Em Calibrar, a prévia mostra o ponto real (vazado) e o de saída (cheio) com a zona morta e a curva escolhidas, sem alterar nada.
+- Editor: Hub do jogo, seção Controle (Remapear botões com um menu por botão e atalhos Trocar A↔B, Trocar X↔Y, Restaurar; chips da curva). A aba Emular da página Controles lista os jogos marcados com o resumo das correções e remete à gaveta. Em Calibrar, a prévia mostra o ponto real (vazado) e o de saída (cheio) com a zona morta e a curva escolhidas, sem alterar nada.
 - Selo na capa (vitrine e lista clássica): ícone de controle (silhueta sólida original do mantenedor, `Icons.GamepadSolid`, com cruz e três pontos vazados) no canto inferior direito quando há emulação/correção configurada (nunca em jogo da Steam). Sem fundo, funciona como liga/desliga: branco com ao menos um controle conectado, preto sem nenhum (um halo suave do tom oposto mantém a leitura sobre qualquer arte); uma sondagem a cada ~2 s, só com a biblioteca visível. Dica e nome acessível: "Controle configurado: ... (controle conectado)".
 - Créditos: a imagem base do Pro Controller foi gerada com IA pelo mantenedor e ajustada no GIMP (obra do mantenedor). Os desenhos DS4, DualSense e Xbox 360 e o do Pro ganharam contorno externo contínuo para não sumirem no fundo.
 
@@ -123,5 +123,11 @@ Tudo só leitura (nenhum `grab`, nenhum `sudo`); o que depende de hardware real 
 - **Renomear / Restaurar nome** (`ControllerNames`, Core): o nome vai em `IlmenyxSettings.ControllerNames`, pela chave estável `GamepadInfo.Id` (`vid:pid:uniq`, ou `vid:pid:phys` sem uniq). `LinuxGamepads.EnumerateNamed` aplica o nome onde os controles são listados (cartões, aviso de bateria, emulação); a página reaplica ao renomear, sem esperar a próxima leitura. Máx. 40 caracteres, sem caracteres de controle.
 - **Desligar** (só Bluetooth, `BluetoothPads`): depois de uma confirmação roda `bluetoothctl disconnect <MAC>` como o usuário, pelo `BoundedProcess`/`HostSpawn` (no Flatpak, no host). O MAC vem do `uniq` e passa por regex estrita (`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`); o texto da saída decide o sucesso, porque o `bluetoothctl` sai com 0 mesmo quando falha. Controles USB não mostram o botão.
 - **Cartão duplicado**: `LinuxGamepads.Enumerate` junta nós com o mesmo (vid, pid, uniq) (uniq não vazio) num cartão só, o de menor número de `event`. Os dispositivos virtuais do próprio Ilmenyx (controle Xbox e teclado/mouse) recebem `phys = "ilmenyx-virtual"` (`UI_SET_PHYS`) e são ignorados na lista.
-- **Analógicos**: o clique (L3/R3) reduz o topo a 0,9 e acende um anel branco em volta do poço, em todas as artes; mover só desloca o topo. DualShock 4 e DualSense desenham o topo menor (`ControllerArt.CapScale`: 0,8 e 0,85) e com curso maior (14 e 20 unidades da arte; Xbox Series 14), para o movimento aparecer.
+- **Analógicos**: o clique (L3/R3) reduz o topo a 0,9 e acende um anel branco em volta do poço, em todas as artes; mover só desloca o topo. DualShock 4 e DualSense desenham o topo menor (`ControllerArt.CapScale`: 0,56 e 0,85; o do DualShock 4 passou de 0,8 a 0,56 em 2026-12-06, 70% do tamanho anterior) e com curso maior (14 e 20 unidades da arte; Xbox Series 14), para o movimento aparecer.
 - **Direcional do DualShock 4/DualSense**: o caminho `ABS_HAT0X/Y` -> `GamepadAccumulator` -> `GamepadView.Lit` -> partes `DPadUp/Down/Left/Right` da arte está coberto por teste (`ControllerArtTests.Hat_events_light_the_matching_dpad_part_of_the_art`); as quatro teclas ganharam contorno mais visível. A causa do direcional que não acendia no teste real de 2026-12-05 não foi encontrada só pelo código (ver `Sem_teste.md`, CTRL-DPAD-01).
+
+## Navegação com o controle na janela de Jogos (2026-12-06, feat/controles)
+- **Leitura:** a mesma de `ControllersServices` (evdev só leitura; nada é gravado, nada é capturado). O mapeamento puro está em `GamepadNavigator` (Core): direcional ou analógico esquerdo move (zona morta 0,55 com histerese em 0,35; segurar repete após 420 ms a cada 120 ms),
+  Ⓐ (South) ativa, Ⓑ (East) volta, Ⓨ (North) restaura o ajuste em foco, Ⓧ (West) mostra a ajuda, LB/RB (L1/R1) trocam a seção do Hub. Botões só agem ao apertar; os que já estavam pressionados na primeira leitura e o Guide (segurado) são ignorados.
+- **Quando vale:** só com a janela de Jogos ativa na aba Jogos (ou com uma confirmação aberta), nenhum jogo aberto pelo Ilmenyx rodando e sem o atalho global em andamento (`ControllersPage.HotkeysSuppressed`). Com uma confirmação aberta, Ⓐ é Sim e Ⓑ é Não.
+- **Testes:** `GamepadNavigationTests` (mapeamento, repetição, zona morta, botões já pressionados, Guide) e o smoke `GamesWindowAsync` com um controle falso (fluxo completo). **NÃO TESTADO com controle físico** (CTRL-NAV-01 em `Sem_teste.md`).

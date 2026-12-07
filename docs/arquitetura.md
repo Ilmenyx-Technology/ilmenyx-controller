@@ -387,7 +387,7 @@ testável. Desktop: `ControllersPage.cs` (página "Controles" no app completo e 
 Emulação como Xbox (fase 3): Core `ControllerEmulationModel.cs` (identidades, zona morta, ambiente SDL que esconde os controles reais) e `GameProfile.EmulateAs`/`ControllerDeadzone`/`SessionEnvironment`;
 Platform.Linux `UinputGamepad.cs` (ioctls e builders de bytes de uinput, `XboxMapper`, dispositivo virtual com `EVIOCGRAB` e repasse de vibração) e `ControllerEmulation.cs` (serviço com
 `StartAsync`, estados Active/NoPads/NoUinputAccess/Failed, alças descartáveis). Desktop: gancho em `LauncherPage.PlayAsync` (inicia antes do jogo, descarta no `finally`, ao lado de `RecordPlay`),
-seção Controle da gaveta e aba Emular. Só por jogo marcado e só com o jogo aberto pelo Ilmenyx; jogos Steam ficam de fora.
+seção Controle do Hub e aba Emular. Só por jogo marcado e só com o jogo aberto pelo Ilmenyx; jogos Steam ficam de fora.
 
 ## Ícone de controle na capa, filtro Controle e botão Bug (2026-12-04)
 - Core `ControllerCover.cs`: regra pura. O ícone (branco, sem fundo, com halo escuro) aparece só com um controle conectado **e** um motivo, na ordem:
@@ -396,7 +396,7 @@ seção Controle da gaveta e aba Emular. Só por jogo marcado e só com o jogo a
   (chip "Controle", dica "Jogáveis com controle") usa a mesma regra sem exigir controle e some quando nenhum jogo qualifica.
 - `CompatOnline.ControllerSupportAsync` consulta `appdetails?filters=controller_support` (só o AppID), com cache de 7 dias em `online/ctrl-<id>.json`.
   `LauncherPage` enfileira o AppID quando a capa do jogo Steam é pintada (`QueueControllerSupport`), fila lenta (1,5 s entre consultas de rede, limite da loja),
-  encerrada na sessão após falha de rede/429. Desconhecido = não aceita; na gaveta, a chave "Este jogo aceita controle" vale para jogos fora da Steam e para jogos
+  encerrada na sessão após falha de rede/429. Desconhecido = não aceita; no Hub, a chave "Este jogo aceita controle" vale para jogos fora da Steam e para jogos
   da Steam sem resposta da loja (com resposta, uma nota somente leitura).
 - Avisos de "não testado" saíram da interface (`Sem_teste.md` é o registro). O botão **Bug** (`BugButton.cs`; no rodapé da barra lateral da janela principal e numa faixa própria no fim da janela de jogos, nunca sobre o conteúdo; alvo de 32 px, popover opaco)
   abre um popover com avisos gerais e "Relatar um problema": Core `BugReport.cs` monta o `mailto:` (assunto, modelo, informações básicas editáveis lidas de

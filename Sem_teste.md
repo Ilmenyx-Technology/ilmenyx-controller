@@ -37,7 +37,7 @@ o que aconteceu. A página **Relatório** do app gera um resumo do hardware que 
 ## Pendências
 
 **Estado:** NÃO TESTADO = nunca rodou no caminho real; PARCIAL = parte conferida em hardware real, o resto ainda não.
-Os IDs são citados pelo app (página Bloqueados e CLI); não renomear.
+Os IDs são citados pelo app (CLI e este registro); não renomear.
 
 ### GPU e drivers
 
@@ -189,3 +189,5 @@ Os IDs são citados pelo app (página Bloqueados e CLI); não renomear.
 | CTRL-BAT-01 | Aviso de bateria fraca (15%/5%) com controle real: aviso sobre o jogo (X11/XWayland) e notificação do sistema (Wayland nativo ou sem jogo) | NÃO TESTADO | Só a lógica de limiares/rearme (testes) e o desenho do aviso em um smoke; nenhum controle descarregando nem jogo real | Com um controle quase sem carga, abrir um jogo pelo Ilmenyx e conferir o aviso nos dois níveis; repetir sem jogo |
 | CTRL-KEY-01 | Atalho no controle (Botão central + Start, ou segurar 3 s), diálogo "Fechar o jogo?" por cima de um jogo em tela cheia e som de confirmação | NÃO TESTADO | Só o detector (testes) e fakes no smoke; o diálogo por cima de tela cheia, o respondê-lo com A/B e o som (pw-play/paplay/canberra) nunca rodaram com controle e jogo reais | Ligar a opção, abrir um jogo pelo Ilmenyx e usar o atalho; conferir o diálogo, A/B, o fechamento e o som, em KDE/GNOME |
 | CTRL-COVER-01 | `controller_support` da loja da Steam (consulta real, uma vez por jogo e por semana, fila lenta) e o filtro Controle da biblioteca | NÃO TESTADO | Só fixture JSON e manipulador HTTP falso; nenhuma consulta real à loja | Abrir a biblioteca com jogos da Steam conhecidos (um "full", um "partial", um sem o campo), esperar a fila e conferir o ícone, o filtro e a nota na gaveta |
+| CTRL-NAV-01 | Navegação da janela de Jogos com controle físico (direcional, analógico esquerdo, Ⓐ Ⓑ Ⓨ Ⓧ, LB/RB, repetição ao segurar) com DualShock 4, Xbox 360 e DualSense | NÃO TESTADO | Só o `GamepadNavigator` com leituras sintéticas e o smoke com um controle falso; nenhum controle físico lido pelo fluxo da janela | Conectar o controle, abrir "Jogos — Ilmenyx Controller" sem jogo rodando, mover o foco pela biblioteca, abrir o Hub com Ⓐ, trocar seções com LB/RB, voltar com Ⓑ, restaurar com Ⓨ e conferir que nada age com a janela sem foco ou com um jogo aberto |
+| GAME-ENGINE-01 | Detecção do motor (Unreal, Unity, Source, Source 2, Godot, GameMaker, RPG Maker, Ren'Py, CryEngine) em jogos reais instalados e o efeito do "Automático" no argumento de resolução/janela | NÃO TESTADO | Só fixtures de nomes de arquivos em pasta temporária; nenhum jogo real foi aberto com o argumento automático | Em jogos reais de cada motor, abrir o Hub, seção Gráficos, conferir o motor mostrado e abrir o jogo pelo Ilmenyx com a resolução e o modo de janela escolhidos |
