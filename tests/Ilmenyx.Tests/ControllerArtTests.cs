@@ -122,7 +122,7 @@ public class ControllerArtTests
     }
 
     [Theory]
-    [InlineData(ArtModel.DualShock4, 0.8)]
+    [InlineData(ArtModel.DualShock4, 0.56)]
     [InlineData(ArtModel.DualSense, 0.85)]
     [InlineData(ArtModel.Xbox360, 1)]
     public void Stick_caps_have_room_to_travel(ArtModel m, double scale)
