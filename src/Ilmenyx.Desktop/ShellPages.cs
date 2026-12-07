@@ -48,7 +48,6 @@ public sealed partial class ShellWindow
         pages["driver"] = ("Drivers", () => Scroll("DriverScroll", new DriverPage(Destination("drivers"), stop.Token, openNvidiaTab: () => Select("nvdriver")) { Margin = new Thickness(0, 4, 8, 12) }), null);
         pages["nvdriver"] = (L.T("Driver NVIDIA"), () => Scroll("NvDriverScroll", new NvidiaDriverPage(OperatingSystem.IsLinux() ? NvidiaDriverServices.Real() : throw new PlatformNotSupportedException(), () => this, stop.Token) { Margin = new Thickness(0, 4, 8, 12) }), null);
         pages["report"] = (L.T("Relatório"), () => Scroll("ReportScroll", new ReportPage(GatherReportAsync, Destination("report"), stop.Token) { Margin = new Thickness(0, 4, 8, 12) }), null);
-        pages["blocked"] = (L.T("Bloqueados (!)"), () => Scroll("BlockedScroll", new BlockedPage(ReadMachineProbe) { Margin = new Thickness(0, 4, 8, 12) }), null);
         pages["tools"] = (L.T("Requisitos e sobre"), ToolsPage, null);
         pages["help"] = (help[HelpKeys.HelpNav], HelpPage, null);
     }
@@ -88,27 +87,6 @@ public sealed partial class ShellWindow
             }
             return last;
         };
-    }
-
-    /// <summary>Passive look at this machine (sysfs and the Vulkan adapter list); nothing is tested or started.</summary>
-    private static MachineProbe ReadMachineProbe()
-    {
-        if (!OperatingSystem.IsLinux()) return new(false, false, false, false, false);
-        bool rt = false; // what is still blocked for the RT benchmark is a dedicated GPU (the APU path was validated)
-        try { rt = Ilmenyx.Gpu.Vulkan.VulkanDevices.List().Adapters.Any(a => !a.IsSoftware && a.SupportsRayQuery && a.Kind == L.T("GPU dedicada")); } catch (Exception e) when (e is IOException or InvalidOperationException or DllNotFoundException) { }
-        return MachineProbeReader.Read(rt, MachineProbeReader.HasGameLibrary());
-    }
-
-    /// <summary>Menu label shows how many blocked items this machine can now finish, read in the background after the window opens.</summary>
-    private async Task RefreshBlockedBadgeAsync()
-    {
-        try
-        {
-            var probe = await Task.Run(ReadMachineProbe);
-            int n = BlockedCatalog.AvailableCount(probe);
-            if (nav.TryGetValue("blocked", out var b)) { SetNavLabel("blocked", n > 0 ? L.T($"Bloqueados (!) · {n} p/ testar") : L.T("Bloqueados (!)")); Avalonia.Automation.AutomationProperties.SetName(b, n > 0 ? L.T($"Bloqueados, {n} teste(s) disponível(is) nesta máquina") : L.T("Bloqueados")); }
-        }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { }
     }
 
     private LightingServices RealLightingServices() => new(OpenRgbClient.ConnectAsync, () => null,

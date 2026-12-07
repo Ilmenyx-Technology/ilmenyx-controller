@@ -91,7 +91,6 @@ public sealed partial class ShellWindow : Window
             if (!OperatingSystem.IsLinux()) { hardware.SetStatus(L.T("Backend disponível apenas no Linux.")); return; }
             usage.Start(stop.Token);
             toasts = new DeviceToastService(() => LinuxDeviceWatcher.Read()) { Enabled = appSettings.DeviceToasts }; toasts.Notified += t => { sessionEvents.Insert(0, (DateTimeOffset.Now, t.Title, t.Text)); if (sessionEvents.Count > 50) sessionEvents.RemoveAt(50); overviewRefresh?.Invoke(); }; toasts.Start();
-            _ = RefreshBlockedBadgeAsync();
             _ = FirstRunAsync();
             StartBackgroundFeatures();
             if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")
@@ -126,7 +125,7 @@ public sealed partial class ShellWindow : Window
         ["dash"] = Icons.Overview, ["system"] = Icons.System, ["sensors"] = Icons.Sensors, ["gpu"] = Icons.Gpu, ["disks"] = Icons.Disks, ["energy"] = Icons.Energy, ["net"] = Icons.Network,
         ["procs"] = Icons.Processes, ["launcher"] = Icons.Games, ["achievements"] = Icons.Achievements, ["compat"] = Icons.Compat, ["gamecheck"] = Icons.Validate, ["canrun"] = Icons.CanRun, ["controllers"] = Icons.Gamepad, ["bottleneck"] = Icons.Bottleneck, ["bench"] = Icons.Bench, ["oc"] = Icons.Oc,
         ["overlay"] = Icons.Overlay, ["validate"] = Icons.Validate, ["stress"] = Icons.Stress, ["makerports"] = Icons.Ports, ["makerdrv"] = Icons.SerialDrivers, ["optimize"] = Icons.Optimize, ["cleanup"] = Icons.Broom,
-        ["lighting"] = Icons.Lighting, ["startup"] = Icons.Startup, ["apps"] = Icons.Apps, ["driver"] = Icons.Drivers, ["nvdriver"] = Icons.Gpu, ["report"] = Icons.Report, ["blocked"] = Icons.Blocked, ["tools"] = Icons.About, ["help"] = Icons.Help,
+        ["lighting"] = Icons.Lighting, ["startup"] = Icons.Startup, ["apps"] = Icons.Apps, ["driver"] = Icons.Drivers, ["nvdriver"] = Icons.Gpu, ["report"] = Icons.Report, ["tools"] = Icons.About, ["help"] = Icons.Help,
     };
 
     /// <summary>Active item: a small accent bar at the left edge, accent text and icon. No filled capsule.</summary>
@@ -192,7 +191,7 @@ public sealed partial class ShellWindow : Window
         Group(L.T("JOGOS"), ("launcher", L.T("Jogos")), ("achievements", L.T("Conquistas")), ("compat", L.T("Compatibilidade")), ("gamecheck", L.T("Jogo não abre?")), ("canrun", L.T("Meu PC roda isso?")), ("controllers", L.T("Controles")), ("bottleneck", L.T("Detector de gargalo")));
         Group(L.T("DESEMPENHO"), ("bench", "Benchmark"), ("oc", "OC"), ("overlay", "Overlay"), ("validate", L.T("Validações reduzidas")), ("stress", "Stress test"));
         Group("MAKER", ("makerports", L.T("Portas")), ("makerdrv", L.T("Drivers seriais")));
-        Group(L.T("FERRAMENTAS"), ("optimize", L.T("Otimiza")), ("cleanup", L.T("Liberar espaço")), ("lighting", L.T("Integração")), ("startup", L.T("Inicialização")), ("apps", L.T("Instalar apps")), ("driver", "Drivers"), ("nvdriver", L.T("Driver NVIDIA")), ("report", L.T("Relatório")), ("blocked", L.T("Bloqueados (!)")), ("tools", L.T("Requisitos e sobre")));
+        Group(L.T("FERRAMENTAS"), ("optimize", L.T("Otimiza")), ("cleanup", L.T("Liberar espaço")), ("lighting", L.T("Integração")), ("startup", L.T("Inicialização")), ("apps", L.T("Instalar apps")), ("driver", "Drivers"), ("nvdriver", L.T("Driver NVIDIA")), ("report", L.T("Relatório")), ("tools", L.T("Requisitos e sobre")));
         // Help Center at the bottom of the menu (also reachable from the header "?" and the search).
         var helpItem = NavItem("help", help[HelpKeys.HelpNav]); helpItem.Margin = new Thickness(0, 14, 0, 1); items.Children.Add(helpItem);
 

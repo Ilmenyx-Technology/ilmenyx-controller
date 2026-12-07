@@ -173,7 +173,7 @@ O que o RESET EXPLODE original faz foi portado ou substituído por um equivalent
 | RGB (Corsair, Razer) | Substituído pelo OpenRGB | Os SDKs originais são do Windows; o controle real de LEDs não foi testado |
 | Pacotes `.deb`, `.rpm`, PKGBUILD, ARM64, musl | Não feito | Hoje há AppImage, Flatpak e `tar.gz` para linux-x64 |
 
-O aplicativo mostra essa lista na página **Bloqueados (!)**. O que não existe no Linux (ajustes do Windows, limpeza de USB fantasma, WinRAR) saiu da lista: ver [docs/bloqueados-removidos.md](docs/bloqueados-removidos.md). A tabela completa está em
+A tabela completa está em
 [docs/portagem-completa.md](docs/portagem-completa.md) e tudo que falta validar, com o motivo e como
 retestar, está em [Sem_teste.md](Sem_teste.md). **Contribuições para esses itens são bem-vindas.**
 

@@ -688,7 +688,6 @@ public sealed class UiSmokeApp : Application
         if (OperatingSystem.IsLinux()) await ReportAsync(shell);
         if (OperatingSystem.IsLinux()) await OverlayAsync(shell, desktop);
         if (OperatingSystem.IsLinux()) await LightingAsync(shell, desktop);
-        if (OperatingSystem.IsLinux()) await BlockedAsync(shell);
         if (OperatingSystem.IsLinux()) await OverviewSummaryAsync(shell);
         await TourAndHelpAsync(shell, desktop);
         if (OperatingSystem.IsLinux()) await StartupDriversRedesignAsync(shell, desktop);
@@ -696,7 +695,7 @@ public sealed class UiSmokeApp : Application
         if (OperatingSystem.IsLinux()) await GamesQaAsync(shell, desktop);
         await ThemeAsync(shell);
         if (OperatingSystem.IsLinux()) await CanRunLayoutAsync(shell);
-        if (OperatingSystem.IsLinux()) await BlockedAndFullTourAsync(shell);
+        if (OperatingSystem.IsLinux()) await FullTourAsync(shell);
         if (OperatingSystem.IsLinux()) await GameCheckAndZramAsync(shell, desktop);
         await ToastAsync(shell);
         Click(shell, "SortMemory"); await Until(() => Find<Button>(shell, "SortMemory").Content!.ToString()!.Contains('▼'));
@@ -1605,25 +1604,6 @@ public sealed class UiSmokeApp : Application
         Find<Button>(shell, "Navoverlay").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => shell.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "BtnOverlayToggle"));
         Console.WriteLine("PASS overlay page: item picker and presets persist, Ilmenyx overlay window shows/hides with FPS from the frame source, MangoHud config and launch option saved automatically (debounced, one write per burst, \"Salvo\" shown) into Ilmenyx's own file (user MangoHud.conf untouched), no generate button");
-    }
-    private static async Task BlockedAsync(ShellWindow shell)
-    {
-        shell.Select("blocked"); await Task.Delay(100);
-        var list = Find<StackPanel>(shell, "BlockedList");
-        if (list.Children.Count != Ilmenyx.Core.BlockedCatalog.All.Count) throw new InvalidOperationException("Every blocked feature must have a card.");
-        foreach (var f in Ilmenyx.Core.BlockedCatalog.All)
-        {
-            var chip = (TextBlock)Find<Border>(shell, "BlockedChip_" + f.Id).Child!;
-            string text = chip.Text ?? "";
-            if (!(text.Contains("BLOQUEADO") || text.Contains("TESTE DISPONÍVEL"))) throw new InvalidOperationException("Unexpected state text for " + f.Id + ": " + text);
-        }
-        var details = Find<StackPanel>(shell, "BlockedDetails_rt-bench"); bool before = details.IsVisible;
-        Click(shell, "BlockedWhy_rt-bench"); if (details.IsVisible == before) throw new InvalidOperationException("(!) must toggle the reason.");
-        if (!details.Children.OfType<TextBlock>().Any(t => (t.Text ?? "").Contains("VK_KHR_ray_query"))) throw new InvalidOperationException("The reason must name the ray tracing extension.");
-        string summary = Find<TextBlock>(shell, "BlockedSummary").Text ?? "";
-        if (summary.Length == 0) throw new InvalidOperationException("Summary missing.");
-        shell.Select("dash");
-        Console.WriteLine("PASS blocked page: one card per blocked feature, state chips, (!) toggles the reason");
     }
 
     private static async Task LightingAsync(ShellWindow shell, IClassicDesktopStyleApplicationLifetime desktop)
@@ -2898,23 +2878,12 @@ public sealed class UiSmokeApp : Application
         Console.WriteLine("PASS compat triage: conflict-free recommended line (wined3d/NVAPI/second API/missing tool/second Proton moved to alternatives with reasons), apply/undo only that line, Steam artwork only after consent, cached and reused (fake HTTP; no network)");
     }
 
-    /// <summary>Bloqueados without "não se aplica"/WinRAR, the precise AMD item, PeaZip in the apps catalogue, and a tour that reaches every sidebar page.</summary>
-    private static async Task BlockedAndFullTourAsync(ShellWindow shell)
+    /// <summary>PeaZip in the apps catalogue, and a tour that reaches every sidebar page.</summary>
+    private static async Task FullTourAsync(ShellWindow shell)
     {
-        if (Ilmenyx.Core.BlockedCatalog.All.Any(f => f.Id is "windows-tweaks" or "usb-cleaner" or "winrar")) throw new InvalidOperationException("Items that do not exist on Linux must not be listed.");
         if (!Ilmenyx.Core.AppCatalog.Default().Any(a => a.FlatpakId == "io.github.peazip.PeaZip")) throw new InvalidOperationException("PeaZip must replace WinRAR in the apps catalogue.");
         double w = shell.Width, h = shell.Height;
         shell.Width = 900; shell.Height = 560; await Task.Delay(400);
-        shell.Select("blocked"); await Task.Delay(300);
-        var texts = Find<StackPanel>(shell, "BlockedList").GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
-        if (texts.Any(t => t.Contains("NÃO SE APLICA") || t.Contains("WinRAR"))) throw new InvalidOperationException("Blocked page still shows a not-applicable or WinRAR item.");
-        var amd = Find<StackPanel>(shell, "BlockedDetails_gpu-amd");
-        if (!amd.IsVisible) Click(shell, "BlockedWhy_gpu-amd");
-        if (!amd.Children.OfType<TextBlock>().Any(t => (t.Text ?? "").Contains("integrada foi conferida") && !(t.Text ?? "").Contains("não foi testada"))) throw new InvalidOperationException("AMD item must separate integrated from dedicated without a testing-status notice.");
-        await Task.Delay(300); Capture(shell, "blocked-dark-900x560.png");
-        Click(shell, "ToggleTheme"); await Until(() => Palette.IsLight); await Task.Delay(400); Capture(shell, "blocked-light-900x560.png");
-        Click(shell, "ToggleTheme"); await Until(() => !Palette.IsLight);
-        Click(shell, "BlockedWhy_gpu-amd");
         var tour = HelpContent.For().Tour; var covered = new HashSet<string>();
         shell.StartTour(); await Until(() => shell.TourStepIndex == 0);
         for (int i = 0; i < tour.Count; i++)
@@ -2936,7 +2905,7 @@ public sealed class UiSmokeApp : Application
         var missing = shell.PageKeys.Where(k => !covered.Contains(k)).ToList();
         if (missing.Count > 0) throw new InvalidOperationException("Tour does not cover: " + string.Join(", ", missing));
         shell.EndTour(); shell.Width = w; shell.Height = h; shell.Select("dash"); await Task.Delay(300);
-        Console.WriteLine($"PASS blocked page and full tour: no not-applicable/WinRAR items, AMD integrated vs dedicated explained, PeaZip in the catalogue; {tour.Count} tour steps cover all {shell.PageKeys.Count} sidebar pages, card and highlight inside 900x560 in both themes");
+        Console.WriteLine($"PASS full tour: PeaZip in the catalogue; {tour.Count} tour steps cover all {shell.PageKeys.Count} sidebar pages, card and highlight inside 900x560 in both themes");
     }
 
     /// <summary>Inicialização grouped by origin with plain advice, and the Drivers page by category (2026-11-07). Fixtures only for any click; real pages are only listed and captured.</summary>

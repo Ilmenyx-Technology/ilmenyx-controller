@@ -56,7 +56,7 @@ Instalado com `flatpak install --user --bundle` e aberto num servidor X virtual 
 - Sensores: 51 canais (coretemp, dell_smm, thermal, bateria), como no nativo.
 - Processos: tabela com os processos do sistema e % de CPU ao vivo.
 - Driver NVIDIA: "Funcionando · driver 580.178.04", Secure Boot desligado, PRIME on-demand, plano "Voltar ao nouveau" simulado (apt-get -s) — igual ao nativo.
-- Drivers, Otimiza (perfil de energia lido no sistema: "Equilibrado"), Jogos (sem jogos instalados; sem travar), Bloqueados: iguais ao nativo.
+- Drivers, Otimiza (perfil de energia lido no sistema: "Equilibrado"), Jogos (sem jogos instalados; sem travar): iguais ao nativo.
 - CLI: `info`, `sensors`, `nvidia-driver status` corretos dentro do Flatpak.
 - Achados e corrigidos neste teste: estado do driver errado ("reinicie") porque `/sys/module` não existe no sandbox; travamento da
   interface ao abrir Jogos (espera síncrona na thread da UI); grupos do usuário como 65534.
