@@ -991,7 +991,8 @@ public sealed partial class LauncherPage : Grid
             labels.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
             cover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
             bool on = Selected || Focused;
-            ring.Opacity = on ? 1 : Hover ? 0.45 : 0;
+            // Focus wins: a selected cover that is not focused keeps a dimmer ring, so the pad focus is never ambiguous with two equal rings.
+            ring.Opacity = Focused ? 1 : Selected ? 0.5 : Hover ? 0.45 : 0;
             cover.RenderTransform = TransformOperations.Parse(on ? "scale(1.06)" : Hover ? "scale(1.03)" : "scale(1)");
             labels.Opacity = on ? 1 : 0.7;
         }
