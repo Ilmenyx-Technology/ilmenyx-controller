@@ -31,14 +31,17 @@ public sealed class GamesWindow : Window
     private readonly Panel host = new() { Name = "GamesHost" };
     private Control searchHost = null!;
     public string CurrentTab { get; private set; } = "";
+    /// <summary>The pad navigation of this window (null until it opens, and in automated runs without fixture pads).</summary>
+    public GamesPadNavigation? PadNavigation { get; private set; }
 
     /// <summary>Maps a page key asked by a page (GameCheckPage links) to a tab of this window; null for pages that only exist in the full app.</summary>
     public static string? TabFor(string key) => Tabs.Any(t => t.Key == key) ? key : null;
 
     /// <param name="pageFactory">Builds the library page (default: the real one). Settable for UI fixtures, which never touch the real library or launch games.</param>
     /// <param name="achievements">Builds the Conquistas page (default: the real one). Settable for UI fixtures, which never read the real library or ask Steam.</param>
+    /// <param name="padServices">The pads read for navigating this window (default: the real ones, except in automated runs with ILMENYX_NO_ONBOARDING=1). Settable so UI fixtures never open a device.</param>
     /// <param name="canRun">Builds the Meu PC roda isso? page (default: the real one). Settable for UI fixtures, which never touch the network or the real hardware.</param>
-    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null, Func<CancellationToken, ControllersPage>? controllers = null)
+    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null, Func<CancellationToken, ControllersPage>? controllers = null, ControllersServices? padServices = null)
     {
         this.achievements = achievements; this.canRun = canRun; this.controllers = controllers;
         if (IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ThemeLight) Palette.Apply(true);
@@ -90,9 +93,10 @@ public sealed class GamesWindow : Window
         Page.AmbientChanged += c => Background = c is { } t && !Palette.IsLight ? new SolidColorBrush(t) : Palette.Bg;
         Select(DefaultTab);
         LauncherPage.GuardClose(this, () => Page);
-        ControllerBackground? controllerBackground = null;
+        ControllerBackground? controllerBackground = null; GamesPadNavigation? padNavigation = null;
         Opened += (_, _) =>
         {
+            if (padNavigation is null && (padServices is not null || Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")) { padNavigation = new GamesPadNavigation(padServices ?? ControllersServices.Real(), () => Page, this, lifetime.Token); PadNavigation = padNavigation; padNavigation.Start(); }
             if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") == "1" || controllerBackground is not null) return;
             controllerBackground = new ControllerBackground(ControllersServices.Real(), () => Page, () => this, Bring, lifetime.Token); controllerBackground.Start();
         };

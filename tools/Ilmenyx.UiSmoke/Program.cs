@@ -801,6 +801,7 @@ public sealed class UiSmokeApp : Application
         string canRunRoot = Path.Combine(root, "canrun"); Directory.CreateDirectory(canRunRoot);
         var pcFixture = new Ilmenyx.Core.LocalPc("AMD Ryzen 5 5600 6-Core Processor", "NVIDIA GeForce RTX 3060", 12UL << 30, false, (long)(15.5 * 1073741824), 200L << 30, "home", true);
         var (makeAchievements, _) = AchievementFixture();
+        var padFake = new FakeControllers { Pads = [FakeXboxSeries] };
         var window = new GamesWindow((owner, ct) => page = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, c) => throw new InvalidOperationException("The games window check must never launch a game."), owner, "AMD", true, ct, LauncherLayout.Showcase)
         {
@@ -808,9 +809,10 @@ public sealed class UiSmokeApp : Application
             UmuProton = () => null, WaylandSession = () => true, IsRunning = (_, _, _) => Task.FromResult(false),
         }, makeAchievements, _ => canRunPage = new CanRunPage(CanRunFixtureServices(canRunRoot, () => pcFixture, () => false, () => canRunFetches++,
             "<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Memory:</strong> 8 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce GTX 1060 6GB</li><li><strong>Storage:</strong> 60 GB available space</li></ul>",
-            "<strong>Recommended:</strong><ul><li><strong>Processor:</strong> Intel Core i7-8700K</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce RTX 3070</li></ul>", "", ""), CancellationToken.None), _ => new ControllersPage(new FakeControllers { Pads = [FakeDualSense] }.Services, CancellationToken.None));
+            "<strong>Recommended:</strong><ul><li><strong>Processor:</strong> Intel Core i7-8700K</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce RTX 3070</li></ul>", "", ""), CancellationToken.None), _ => new ControllersPage(new FakeControllers { Pads = [FakeDualSense] }.Services, CancellationToken.None), padFake.Services);
         void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("Games window: " + what); }
         string Text(string name) => Find<TextBlock>(window, name).Text ?? "";
+        bool desktopHasConfirm() => ((IClassicDesktopStyleApplicationLifetime)Avalonia.Application.Current!.ApplicationLifetime!).Windows.OfType<ConfirmDialog>().Any(w => w.IsVisible);
         async Task Back() { if (page!.HubOpen) { await Task.Delay(150); Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.HubOpen); await Task.Delay(60); } } // a cover opens the game's page: Esc returns to the library
         bool HasPill(string name) => window.GetVisualDescendants().OfType<Border>().Any(b => b.Name == name);
         string Pill(string name) => Find<Border>(window, name).GetVisualDescendants().OfType<TextBlock>().Single().Text ?? "";
@@ -885,6 +887,29 @@ public sealed class UiSmokeApp : Application
         Capture(window, "library-focus-tint-1180x780.png");
         Find<Button>(window, "GamesNav_launcher").Focus(); await Task.Delay(900);
         { var t = Tint(); Check(t.B > t.R, "leaving the grid must bring back the open game's tint, found " + t); }
+        // Pad navigation (fake pad, no device): d-pad moves the focus between covers, Ⓐ opens the game's page, LB/RB switch sections, Ⓑ goes back.
+        window.PadNavigation!.WantedNow = () => true;
+        await Until(() => padFake.Push is not null && window.PadNavigation.ActiveReaders == 1);
+        void Pad(int dx = 0, int dy = 0, double lx = 0, params string[] b) => padFake.Push!(new GamepadState(lx, 0, 0, 0, 0, 0, dx, dy, new HashSet<string>(b)));
+        async Task Press(params string[] b) { Pad(0, 0, 0, b); await Task.Delay(180); Pad(); await Task.Delay(120); }
+        Pad(); await Task.Delay(150); covers[0].Focus(); await Task.Delay(100);
+        Pad(1); await Task.Delay(200); FocusIs(window, covers[1]); Pad(); await Task.Delay(150);
+        Pad(0, 0, 0.9); await Task.Delay(200); FocusIs(window, covers[2]); Pad(); await Task.Delay(150);   // left stick, past the dead zone
+        Pad(-1); await Task.Delay(200); FocusIs(window, covers[1]); Pad(); await Task.Delay(150);
+        Pad(0, 0, 0.3); await Task.Delay(500); FocusIs(window, covers[1]); Pad();                       // inside the dead zone: nothing moves
+        Pad(1); await Task.Delay(1000); Pad(); await Task.Delay(150);                                     // held: repeats after the delay
+        Check(window.FocusManager?.GetFocusedElement() is Button { Name: var held } && covers.FindIndex(c => c.Name == held) >= 3 || covers.Count <= 3, "holding the d-pad must keep moving the focus");
+        covers[1].Focus(); await Task.Delay(100);
+        Capture(window, "library-pad-focus-1180x780.png");
+        await Press(GamepadButtons.South); await Until(() => page!.HubOpen); await Task.Delay(500);
+        Check(Text("LHubTitle") != "" && page!.HubSection == "overview", "Ⓐ on a cover must open the game's page");
+        await Press(GamepadButtons.R1); await Until(() => page!.HubSection == "perf"); await Press(GamepadButtons.L1); await Until(() => page!.HubSection == "overview");
+        Check(window.FocusManager?.GetFocusedElement() is Button { Name: "BtnHubPlay" }, "the page opens with the focus on Jogar");
+        Pad(0, 1); await Task.Delay(200); Pad(); await Task.Delay(200);
+        Check(window.FocusManager?.GetFocusedElement() is Button { Name: var afterDown } && afterDown != "BtnHubPlay", "d-pad down must move the focus away from Jogar");
+        Capture(window, "hub-pad-focus-1180x780.png");
+        await Press(GamepadButtons.East); await Until(() => !page!.HubOpen); await Task.Delay(250);
+        Check(window.FocusManager?.GetFocusedElement() is Button { Name: var back } && back!.StartsWith("LGame_"), "Ⓑ must go back to the library with the focus on a cover");
         covers[1].Focus(); await Task.Delay(60);
         Key(window, Avalonia.Input.Key.Enter); await Until(() => page!.HubOpen && Text("LTitle") != "Game One"); await Back(); Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Back();
         Find<Button>(window, "GamesNav_launcher").Focus(); Key(window, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(window, Find<Button>(window, "GamesNav_achievements"));
@@ -922,7 +947,14 @@ public sealed class UiSmokeApp : Application
         Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
         Check(Find<Border>(window, "LHubItem_emulate").IsEffectivelyVisible && Find<Button>(window, "LHubRestore_emulate").IsEffectivelyVisible, "a remap makes the row differ from the default and offers Restaurar padrão");
         Find<Control>(window, "LRemapBox").BringIntoView(); await Task.Delay(300); Capture(window, "remap-hub-1180x780.png");
-        Click(window, "LHubRestore_emulate"); await Until(() => page!.Profile!.ButtonRemap is null); Check(!Find<Button>(window, "LHubRestore_emulate").IsEffectivelyVisible, "after Restaurar padrão the row is back to the default");
+        Find<Button>(window, "LHubRow_emulate").Focus(); await Task.Delay(100);
+        await Press(GamepadButtons.North); await Until(() => desktopHasConfirm()); await Task.Delay(300);   // Ⓨ asks first
+        Check(page!.Profile!.ButtonRemap is { Count: 2 }, "Ⓨ must ask before restoring");
+        await Press(GamepadButtons.East); await Until(() => !desktopHasConfirm()); await Task.Delay(200);   // Ⓑ cancels
+        Check(page!.Profile!.ButtonRemap is { Count: 2 }, "cancelling the question must keep the setting");
+        await Press(GamepadButtons.North); await Until(() => desktopHasConfirm()); await Task.Delay(300);
+        await Press(GamepadButtons.South); await Until(() => page!.Profile!.ButtonRemap is null);             // Ⓐ confirms
+        Check(!Find<Button>(window, "LHubRestore_emulate").IsEffectivelyVisible, "after Restaurar padrão the row is back to the default");
         Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
         Click(window, "LHubNav_overview"); await Until(() => page!.HubSection == "overview"); await Task.Delay(300);
         Check(Find<Button>(window, "LOvRow_emulate").IsEffectivelyVisible, "the overview must list what differs from the default and link to its section"); Capture(window, "hub-visao-geral-alterada-1180x780.png");
