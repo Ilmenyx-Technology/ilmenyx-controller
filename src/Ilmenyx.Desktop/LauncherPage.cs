@@ -955,8 +955,14 @@ public sealed partial class LauncherPage : Grid
     private sealed class PosterState(Border ring, Grid cover, StackPanel labels)
     {
         public bool Selected, Hover, Focused;
-        public void Apply()
+        /// <summary>D1 motion: hover 140 ms, focus and selection 160 ms.</summary>
+        public const int HoverMs = 140, FocusMs = 160;
+        public void Apply(int ms = FocusMs)
         {
+            var t = TimeSpan.FromMilliseconds(ms);
+            ring.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
+            labels.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
+            cover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
             bool on = Selected || Focused;
             ring.Opacity = on ? 1 : Hover ? 0.45 : 0;
             cover.RenderTransform = TransformOperations.Parse(on ? "scale(1.06)" : Hover ? "scale(1.03)" : "scale(1)");
@@ -1024,10 +1030,15 @@ public sealed partial class LauncherPage : Grid
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBackgroundDisabled" }) b.Resources[key] = Brushes.Transparent;
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[key] = Brushes.Transparent;
         AutomationProperties.SetName(b, g.Name + " (" + g.Subtitle + ")");
-        b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(); };
-        b.PointerExited += (_, _) => { state.Hover = false; state.Apply(); };
-        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); };
-        b.LostFocus += (_, _) => { state.Focused = false; state.Apply(); };
+        b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(PosterState.HoverMs); };
+        b.PointerExited += (_, _) => { state.Hover = false; state.Apply(PosterState.HoverMs); };
+        // The window takes the tone of the cover in focus (keyboard or controller) and goes back to the open game's when focus leaves the grid.
+        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); if (!HubOpen) _ = TintAsync(ArtFor(g, hero: false)); };
+        b.LostFocus += (_, _) =>
+        {
+            state.Focused = false; state.Apply();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!HubOpen && current is { } c && !posters.Children.OfType<Button>().Any(x => x.IsFocused)) _ = TintAsync(ArtFor(c, hero: true)); }, Avalonia.Threading.DispatcherPriority.Background);
+        };
         return b;
     }
 

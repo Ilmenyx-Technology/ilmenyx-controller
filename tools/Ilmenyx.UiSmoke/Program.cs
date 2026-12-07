@@ -879,6 +879,13 @@ public sealed class UiSmokeApp : Application
         Check(Labels(covers[1]).Opacity > 0.95 && RingOf(covers[1]).Opacity > 0.95 && RingOf(covers[1]).BorderThickness.Left == 3 && ReferenceEquals(RingOf(covers[1]).BorderBrush, Ilmenyx.Desktop.Palette.Fg), "the focused cover must show its label and the white 3 px ring");
         Check(covers.All(c => Labels(c).Opacity > 0.6) && covers.Count(c => Labels(c).Opacity > 0.95) <= 2, "every cover shows its name; only the focused and the selected ones at full opacity");
         Check(covers.Count(c => RingOf(c).Opacity > 0.95) <= 2, "at most the focused and the selected covers carry the ring");
+        // D1: the window takes the tone of the cover in focus (here without opening it), and goes back to the open game's when the focus leaves the grid.
+        Find<Button>(window, "LGame_" + LauncherPage.SafeName("Steam:101")).Focus(); await Task.Delay(800);
+        { var t = Tint(); Check(t.R > t.B, "focusing the orange game's cover must tint the window warm, found " + t); }
+        Capture(window, "library-focus-tint-1180x780.png");
+        Find<Button>(window, "GamesNav_launcher").Focus(); await Task.Delay(900);
+        { var t = Tint(); Check(t.B > t.R, "leaving the grid must bring back the open game's tint, found " + t); }
+        covers[1].Focus(); await Task.Delay(60);
         Key(window, Avalonia.Input.Key.Enter); await Until(() => page!.HubOpen && Text("LTitle") != "Game One"); await Back(); Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Back();
         Find<Button>(window, "GamesNav_launcher").Focus(); Key(window, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(window, Find<Button>(window, "GamesNav_achievements"));
         Find<TextBox>(window, "LGameSearch").Text = "Second"; await Task.Delay(150); Check(Covers() == 1, "the top-bar search must filter the covers"); Find<TextBox>(window, "LGameSearch").Text = ""; await Task.Delay(150);
