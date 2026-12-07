@@ -811,6 +811,7 @@ public sealed class UiSmokeApp : Application
             "<strong>Recommended:</strong><ul><li><strong>Processor:</strong> Intel Core i7-8700K</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce RTX 3070</li></ul>", "", ""), CancellationToken.None), _ => new ControllersPage(new FakeControllers { Pads = [FakeDualSense] }.Services, CancellationToken.None));
         void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("Games window: " + what); }
         string Text(string name) => Find<TextBlock>(window, name).Text ?? "";
+        async Task Back() { if (page!.HubOpen) { await Task.Delay(150); Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.HubOpen); await Task.Delay(60); } } // a cover opens the game's page: Esc returns to the library
         bool HasPill(string name) => window.GetVisualDescendants().OfType<Border>().Any(b => b.Name == name);
         string Pill(string name) => Find<Border>(window, name).GetVisualDescendants().OfType<TextBlock>().Single().Text ?? "";
         window.Show(); await Until(() => page is not null && page.Games.Count == 5 && window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "LTitle" && t.Text == "Game One")); await Task.Delay(700);
@@ -836,7 +837,7 @@ public sealed class UiSmokeApp : Application
         Check(Pill("LStatTime").Contains("3 h 20 min"), "the play time pill must show the recorded time");
         Check(!HasPill("LStatAch"), "no achievements data: no achievements pill");
         Check(Find<Border>(window, "LHero").Bounds.Height >= 240, "the hero must be at least 240 px high");
-        Check(!Find<ScrollViewer>(window, "LDetail").IsEffectivelyVisible, "the settings drawer must start closed");
+        Check(!page!.HubOpen && !Find<Grid>(window, "LGameHub").IsEffectivelyVisible, "the game's page must start closed");
         Check(Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Recent").IsEffectivelyVisible, "Recentes must exist once a game has a last-played time");
         int Covers() => Find<WrapPanel>(window, "LPosterGrid").Children.Count;
         Check(Covers() == 5, "all five games must be covers");
@@ -860,14 +861,14 @@ public sealed class UiSmokeApp : Application
         Check(canRunPage is null, "the fixture pages are built on first use only");
         // Clicking a cover puts that game in the hero (its own numbers, no "Continuar jogando").
         Click(window, "LGame_" + LauncherPage.SafeName("Steam:101"));
-        await Until(() => Text("LTitle").StartsWith("Second Game")); await Task.Delay(400);
+        await Until(() => page!.HubOpen && Text("LTitle").StartsWith("Second Game")); await Task.Delay(400); await Back();
         Check(Text("LHeroLabel") != "Continuar jogando", "only the last played game says Continuar jogando");
         Check(Pill("LStatFps").Contains("55"), "the hero must show the FPS of the game just chosen");
         Check(!HasPill("LStatTime"), "no recorded play time: no time pill");
         await Task.Delay(700); var orangeTint = Tint();
         Check(orangeTint.R > orangeTint.B && Ilmenyx.Core.AmbientTint.Contrast(new(0xB8, 0xB8, 0xC0), new(orangeTint.R, orangeTint.G, orangeTint.B)) >= 4.5, "choosing the orange game must tint the window warm, found " + orangeTint);
         Capture(window, "games-window-tint-orange-1180x780.png");
-        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Task.Delay(400);
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Task.Delay(400); await Back();
         // Keyboard: arrows move between covers and between tabs; Enter chooses.
         var covers = Find<WrapPanel>(window, "LPosterGrid").Children.OfType<Button>().ToList();
         covers[0].Focus(); Key(window, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(window, covers[1]);
@@ -878,40 +879,54 @@ public sealed class UiSmokeApp : Application
         Check(Labels(covers[1]).Opacity > 0.95 && RingOf(covers[1]).Opacity > 0.95 && RingOf(covers[1]).BorderThickness.Left == 3 && ReferenceEquals(RingOf(covers[1]).BorderBrush, Ilmenyx.Desktop.Palette.Fg), "the focused cover must show its label and the white 3 px ring");
         Check(covers.All(c => Labels(c).Opacity > 0.6) && covers.Count(c => Labels(c).Opacity > 0.95) <= 2, "every cover shows its name; only the focused and the selected ones at full opacity");
         Check(covers.Count(c => RingOf(c).Opacity > 0.95) <= 2, "at most the focused and the selected covers carry the ring");
-        Key(window, Avalonia.Input.Key.Enter); await Until(() => Text("LTitle") != "Game One"); Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One");
+        Key(window, Avalonia.Input.Key.Enter); await Until(() => page!.HubOpen && Text("LTitle") != "Game One"); await Back(); Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Back();
         Find<Button>(window, "GamesNav_launcher").Focus(); Key(window, Avalonia.Input.Key.Right); await Task.Delay(60); FocusIs(window, Find<Button>(window, "GamesNav_achievements"));
         Find<TextBox>(window, "LGameSearch").Text = "Second"; await Task.Delay(150); Check(Covers() == 1, "the top-bar search must filter the covers"); Find<TextBox>(window, "LGameSearch").Text = ""; await Task.Delay(150);
-        // Drawer: Configurações opens it over a disabled vitrine, Tab stays inside, Esc closes it and the focus returns to the button.
+        // Hub: Configurações do jogo opens the game's page over the library (hidden meanwhile); Esc returns and the focus goes back to the cover.
         var settingsButton = Find<Button>(window, "BtnGameSettings");
         Click(window, "BtnGameSettings");
-        await Until(() => page!.DrawerOpen && window.FocusManager?.GetFocusedElement() is Button { Name: "BtnDrawerClose" }); await Task.Delay(250);
-        var drawer = Find<Border>(window, "LGamePanel");
-        Check(Find<ScrollViewer>(window, "LDetail").IsEffectivelyVisible && !Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "the drawer must open over a disabled vitrine");
-        Check(drawer.TranslatePoint(new Point(drawer.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width + 1 && Math.Abs(drawer.Bounds.Width - 400) < 2, "the drawer must be 400 px wide and inside the window");
-        Capture(window, "games-window-drawer-1180x780.png");
+        await Until(() => page!.HubOpen && window.FocusManager?.GetFocusedElement() is Button { Name: "BtnHubPlay" }); await Task.Delay(500);
+        Check(Find<Border>(window, "LHubHero").IsEffectivelyVisible && !Find<Button>(window, "BtnPlay").IsEffectivelyVisible, "the hub must replace the library while open");
+        Check(Find<TextBlock>(window, "LHubTitle").Text == "Game One" && HasPill("LHubChangesChip") && HasPill("LHubEngineChip"), "hub hero: title, changes chip and engine chip");
+        var navKeys = new[] { "overview", "perf", "proton", "gfx", "controller", "helpers", "manage" };
+        foreach (var k in navKeys) Check(!string.IsNullOrEmpty(AutomationProperties.GetName(Find<Button>(window, "LHubNav_" + k))), "hub section without an accessible name: " + k);
+        Check(Find<TextBlock>(window, "LOvFps").Text!.Contains("72") && Find<TextBlock>(window, "LOvTime").Text!.Contains("3 h 20"), "overview cards must show the measured FPS and the play time of the fixture");
+        Capture(window, "hub-visao-geral-1180x780.png");
+        // Graphics section: engine banner, summary rows, advanced block collapsed then open.
+        Click(window, "LHubNav_gfx"); await Until(() => page!.HubSection == "gfx"); await Task.Delay(400);
+        Check(Find<Border>(window, "LHubItem_winmode").IsEffectivelyVisible && !Find<Border>(window, "LHubItem_style").IsEffectivelyVisible, "advanced rows start collapsed");
+        Click(window, "LHubAdvanced_gfx"); await Task.Delay(200); Click(window, "LHubRow_style"); await Task.Delay(250);
+        Check(Find<Border>(window, "LHubItem_style").IsEffectivelyVisible && Find<WrapPanel>(window, "LStylePanel").IsEffectivelyVisible, "Mostrar avançado must reveal the argument format row and its chips");
+        Capture(window, "hub-graficos-avancado-1180x780.png");
         // Controle section (a Steam game: the Steam Input hint, no chips).
-        Find<Control>(window, "LControllerCard").BringIntoView(); await Task.Delay(250);
-        Check(Find<TextBlock>(window, "LEmuSteamHint").IsEffectivelyVisible && !Find<StackPanel>(window, "LEmuBox").IsEffectivelyVisible && Find<TextBlock>(window, "LEmuSteamHint").Text!.Contains("Steam Input"), "drawer Controle section shows the Steam Input hint for a Steam game");
-        Capture(window, "games-window-drawer-controle-1180x780.png");
-        Key(window, Avalonia.Input.Key.Tab, KeyModifiers.Shift); await Task.Delay(60);
-        Check(window.FocusManager?.GetFocusedElement() is Control c1 && drawer.IsVisualAncestorOf(c1) && c1.Name != "BtnDrawerClose", "Shift+Tab from the first control must wrap to the last control of the drawer");
-        Key(window, Avalonia.Input.Key.Tab); await Task.Delay(60); FocusIs(window, Find<Button>(window, "BtnDrawerClose"));
-        Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen); await Task.Delay(60);
-        FocusIs(window, settingsButton); Check(Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "closing the drawer must enable the vitrine again");
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen); FocusIs(window, settingsButton);
-        // Remap editor in the drawer of a non-Steam game, then the cover badge on its poster (vitrine).
+        Click(window, "LHubNav_controller"); await Until(() => page!.HubSection == "controller"); await Task.Delay(300); Click(window, "LHubRow_emulate"); await Task.Delay(250);
+        Check(Find<TextBlock>(window, "LEmuSteamHint").IsEffectivelyVisible && !Find<StackPanel>(window, "LEmuBox").IsEffectivelyVisible && Find<TextBlock>(window, "LEmuSteamHint").Text!.Contains("Steam Input"), "hub Controle section shows the Steam Input hint for a Steam game");
+        Capture(window, "hub-controle-1180x780.png");
+        // LB/RB cycle the sections.
+        page!.HubCycleSection(1); await Until(() => page!.HubSection == "helpers"); page!.HubCycleSection(-1); await Until(() => page!.HubSection == "controller");
+        Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.HubOpen); await Task.Delay(120);
+        Check(window.FocusManager?.GetFocusedElement() is Button { Name: var covername } && covername == "LGame_" + LauncherPage.SafeName("Steam:100"), "closing the hub must return the focus to the game's cover"); Check(Find<Button>(window, "BtnPlay").IsEffectivelyEnabled && Find<Button>(window, "BtnPlay").IsEffectivelyVisible, "closing the hub must show the library again");
+        Click(window, "BtnGameSettings"); await Until(() => page!.HubOpen); Click(window, "BtnHubBack"); await Until(() => !page!.HubOpen);
+        // Remap editor in the hub of a non-Steam game, then the cover badge on its poster (vitrine).
         string badgeName = "LBadge_" + LauncherPage.SafeName("Manual:" + native);
         Check(!Find<Border>(window, badgeName).IsVisible, "no cover badge before anything is configured");
-        Click(window, "LGame_" + LauncherPage.SafeName("Manual:" + native)); await Until(() => Text("LTitle") == "Native Game");
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        Click(window, "LGame_" + LauncherPage.SafeName("Manual:" + native)); await Until(() => page!.HubOpen && Text("LHubTitle") == "Native Game");
+        Click(window, "LHubNav_controller"); await Until(() => page!.HubSection == "controller"); await Task.Delay(300); Click(window, "LHubRow_emulate"); await Task.Delay(250);
         Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
-        Find<Control>(window, "LRemapBox").BringIntoView(); await Task.Delay(300); Capture(window, "remap-drawer-1180x780.png");
-        Check(!Find<Border>(window, badgeName).IsVisible, "a remap alone must not show the controller icon");
+        Check(Find<Border>(window, "LHubItem_emulate").IsEffectivelyVisible && Find<Button>(window, "LHubRestore_emulate").IsEffectivelyVisible, "a remap makes the row differ from the default and offers Restaurar padrão");
+        Find<Control>(window, "LRemapBox").BringIntoView(); await Task.Delay(300); Capture(window, "remap-hub-1180x780.png");
+        Click(window, "LHubRestore_emulate"); await Until(() => page!.Profile!.ButtonRemap is null); Check(!Find<Button>(window, "LHubRestore_emulate").IsEffectivelyVisible, "after Restaurar padrão the row is back to the default");
+        Click(window, "LRemapSwapAB"); await Until(() => page!.Profile!.ButtonRemap is { Count: 2 });
+        Click(window, "LHubNav_overview"); await Until(() => page!.HubSection == "overview"); await Task.Delay(300);
+        Check(Find<Button>(window, "LOvRow_emulate").IsEffectivelyVisible, "the overview must list what differs from the default and link to its section"); Capture(window, "hub-visao-geral-alterada-1180x780.png");
+        Click(window, "LOvRow_emulate"); await Until(() => page!.HubSection == "controller"); await Task.Delay(200);
+        Check(Find<Border>(window, "LHubChangesChip") is not null && Pill("LHubChangesChip").Contains("1"), "the changes chip counts the differing settings");
         // "Este jogo aceita controle" (non-Steam game, default off) turns the icon on while a pad is connected, with the reason as tooltip.
+        Click(window, "LHubRow_accepts"); await Task.Delay(250);
         var accepts = Find<CheckBox>(window, "LChkAcceptsController");
         Check(accepts.IsEffectivelyVisible && accepts.IsChecked != true && !Find<TextBlock>(window, "LStoreController").IsVisible, "non-Steam game: the switch is visible and off");
-        accepts.BringIntoView(); await Task.Delay(250); accepts.IsChecked = true; await Until(() => page!.Profile!.AcceptsController); await Task.Delay(250); Capture(window, "accepts-controller-drawer-1180x780.png");
-        Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen); await Task.Delay(250);
+        accepts.BringIntoView(); await Task.Delay(250); accepts.IsChecked = true; await Until(() => page!.Profile!.AcceptsController); await Task.Delay(250); Capture(window, "accepts-controller-hub-1180x780.png");
+        await Back(); await Task.Delay(250);
         await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle conectado · o jogo aceita controle");
         Check(Find<Border>(window, badgeName).IsVisible && Avalonia.Automation.AutomationProperties.GetName(Find<Border>(window, badgeName)) == "Controle conectado · o jogo aceita controle", "cover icon after marking the game");
         Find<Border>(window, badgeName).BringIntoView(); await Task.Delay(250); Capture(window, "cover-badge-vitrine.png");
@@ -920,16 +935,16 @@ public sealed class UiSmokeApp : Application
         Check(Covers() == 2, "the Controle filter must now list the Steam game and the marked game"); Capture(window, "filter-controle-1180x780.png");
         Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_All").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(150);
         // A Steam game whose store page is silent: the override switch, no store note; a game the store reports: read-only note, no switch.
-        Click(window, "LGame_" + LauncherPage.SafeName("Steam:101")); await Until(() => Text("LTitle").StartsWith("Second Game"));
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:101")); await Until(() => page!.HubOpen && Text("LHubTitle").StartsWith("Second Game"));
+        Click(window, "LHubNav_controller"); await Until(() => page!.HubSection == "controller"); await Task.Delay(300); Click(window, "LHubRow_accepts"); await Task.Delay(250);
         Check(Find<CheckBox>(window, "LChkAcceptsController").IsEffectivelyVisible && !Find<TextBlock>(window, "LStoreController").IsEffectivelyVisible, "Steam game with unknown store support offers the override switch");
-        Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen);
-        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One");
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
+        await Back();
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => page!.HubOpen && Text("LHubTitle") == "Game One");
+        Click(window, "LHubNav_controller"); await Until(() => page!.HubSection == "controller"); await Task.Delay(300); Click(window, "LHubRow_accepts"); await Task.Delay(250);
         Check(Find<TextBlock>(window, "LStoreController").IsEffectivelyVisible && Find<TextBlock>(window, "LStoreController").Text!.Contains("completo") && !Find<CheckBox>(window, "LChkAcceptsController").IsEffectivelyVisible, "store-reported support is read-only info");
-        Find<Control>(window, "LControllerCard").BringIntoView(); await Task.Delay(250); Capture(window, "store-controller-drawer-1180x780.png");
-        Click(window, "BtnDrawerClose"); await Until(() => !page!.DrawerOpen);
-        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Task.Delay(250);
+        Capture(window, "store-controller-hub-1180x780.png");
+        await Back();
+        Click(window, "LGame_" + LauncherPage.SafeName("Steam:100")); await Until(() => Text("LTitle") == "Game One"); await Back(); await Task.Delay(250);
         async Task Size(double w, double h)
         {
             for (int i = 0; i < 3; i++) { window.Width = w + 2; window.Height = h + 2; await Task.Delay(120); window.Width = w; window.Height = h; await Task.Delay(300); if (Math.Abs(window.Bounds.Width - w) < 3) break; }
@@ -938,9 +953,18 @@ public sealed class UiSmokeApp : Application
         var grid = Find<WrapPanel>(window, "LPosterGrid");
         Check(Find<Border>(window, "LHero").Bounds.Height >= 240 && grid.Children.OfType<Button>().All(b => b.TranslatePoint(new Point(b.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width + 1), "hero minimum or the cover grid is wrong at the minimum size");
         Capture(window, "games-window-900x560.png");
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); await Task.Delay(250);
-        Check(Math.Abs(Find<Border>(window, "LGamePanel").Bounds.Width - window.Bounds.Width) < 3, "the drawer must take the whole width below 1000 px");
-        Key(window, Avalonia.Input.Key.Escape); await Until(() => !page!.DrawerOpen);
+        Click(window, "BtnGameSettings"); await Until(() => page!.HubOpen); await Task.Delay(400);
+        Check(Find<Border>(window, "LHubHero").Bounds.Width >= window.Bounds.Width - 60 && Find<Button>(window, "LHubNav_manage").IsEffectivelyVisible, "the hub must use the whole width at the minimum size");
+        Capture(window, "hub-900x560.png");
+        foreach (var factor in new[] { 1.5, 2.0 })
+        {
+            var hubFonts = ScaleText(window, factor); await Task.Delay(300);
+            await Reachable(window, Find<Button>(window, "BtnHubPlay"));
+            Check(Find<TextBlock>(window, "LHubTitle").Bounds.Width <= window.Bounds.Width, $"the hub title is clipped at {factor * 100:0}% text");
+            Capture(window, $"hub-900x560-text{factor * 100:0}.png");
+            foreach (var (c, size) in hubFonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
+        }
+        await Back();
         foreach (var factor in new[] { 1.5, 2.0 })
         {
             var fonts = ScaleText(window, factor); await Task.Delay(300);
@@ -971,10 +995,10 @@ public sealed class UiSmokeApp : Application
         }
         await PageShots("achievements", "games-window-conquistas"); await PageShots("canrun", "games-window-meupc"); await PageShots("controllers", "games-window-controles");
         Click(window, "GamesNav_launcher"); await Until(() => window.CurrentTab == "launcher");
-        Click(window, "BtnGameSettings"); await Until(() => page!.DrawerOpen); Click(window, "GamesNav_compat"); await Until(() => !page!.DrawerOpen); Click(window, "GamesNav_launcher");
+        Click(window, "BtnGameSettings"); await Until(() => page!.HubOpen); Click(window, "GamesNav_compat"); await Until(() => !page!.HubOpen); Click(window, "GamesNav_launcher");
         Check(Find<Button>(window, "BtnPlay").IsEffectivelyEnabled, "switching page with the drawer open must leave the Jogos page usable");
         window.Close();
-        Console.WriteLine("PASS games window (vitrine): top-bar tabs, hero of the last played game with Jogar and real stat pills, cover click changes the hero, filters and search, drawer (focus trap, Esc, focus return, full width at 900 px), 900x560 and 150/200% text without clipping, every tab opens");
+        Console.WriteLine("PASS games window (vitrine): top-bar tabs, hero of the last played game with Jogar and real stat pills, cover click changes the hero, filters and search, game page (hub: sections, rows, restore, Esc and focus return, 900 px and 150/200% text), 900x560 and 150/200% text without clipping, every tab opens");
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]

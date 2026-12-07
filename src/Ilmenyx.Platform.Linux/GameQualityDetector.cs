@@ -172,24 +172,3 @@ public static class GameQualityDetector
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 }
-
-/// <summary>Guesses the engine of a game from the files next to its executable (no config needed, so it works before the first run).</summary>
-public static class GameEngineHint
-{
-    /// <summary>"unreal" (a *-Win64-Shipping.exe, or an Engine folder up the tree), "unity" (UnityPlayer.dll or a *_Data folder next to the exe), otherwise null.</summary>
-    public static string? StyleFor(string? exe)
-    {
-        if (string.IsNullOrEmpty(exe)) return null;
-        try
-        {
-            string? dir = Path.GetDirectoryName(exe);
-            if (dir is null) return null;
-            if (exe.EndsWith("-Win64-Shipping.exe", StringComparison.OrdinalIgnoreCase) || exe.EndsWith("-Win32-Shipping.exe", StringComparison.OrdinalIgnoreCase)) return "unreal";
-            if (File.Exists(Path.Combine(dir, "UnityPlayer.dll")) || Directory.Exists(Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + "_Data")) && File.Exists(Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + "_Data", "globalgamemanagers"))) return "unity";
-            for (int i = 0; i < 5 && dir is not null; i++, dir = Path.GetDirectoryName(dir))
-                if (Directory.Exists(Path.Combine(dir, "Engine")) && (Directory.Exists(Path.Combine(dir, "Engine", "Binaries")) || Directory.Exists(Path.Combine(dir, "Engine", "Content")))) return "unreal";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-        return null;
-    }
-}

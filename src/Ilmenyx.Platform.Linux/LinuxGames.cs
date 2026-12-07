@@ -501,7 +501,7 @@ public sealed class LinuxGameLauncher(string procRoot = "/proc")
             if (GameLaunchOptions.GuardApplies(p, gpuVendor)) proton.Add(new(GameLaunchOptions.GuardVariable, GameLaunchOptions.GuardValue));
         }
         if (wrappers.Count > 0) { program = wrappers[0]; args.AddRange(wrappers.Skip(1)); args.Add(exe); }
-        string graphics = GameLaunchOptions.BuildArgs(GameLaunchOptions.WithAutoStyle(p, GameEngineHint.StyleFor(exe)));
+        string graphics = GameLaunchOptions.BuildArgs(GameLaunchOptions.WithAutoStyle(p, GameEngineDetector.StyleFor(exe)));
         var gameList = GameLaunchOptions.SplitArguments((gameArgs + " " + graphics).Trim());
         if (flatpakMango && FlatpakLaunch.AppId(gameList) is { } app && flatpakCommand?.Invoke(app) is { } command)
             gameList = FlatpakLaunch.WithMangoHud(gameList, command, mangoConfig, mangoLogFolder ?? MangoHudLogReader.DefaultFolder());

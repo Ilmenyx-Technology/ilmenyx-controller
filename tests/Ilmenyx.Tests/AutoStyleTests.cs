@@ -20,13 +20,13 @@ public sealed class AutoStyleTests : IDisposable
     [Fact]
     public void Engine_is_guessed_from_the_files_next_to_the_exe()
     {
-        Assert.Equal("unreal", GameEngineHint.StyleFor(Make("a/Game/Binaries/Win64/Foo-Win64-Shipping.exe")));
-        Assert.Equal("unreal", GameEngineHint.StyleFor(Make("b/Game/Binaries/Win64/Foo.exe", "b/Engine/Binaries/")));
-        Assert.Equal("unity", GameEngineHint.StyleFor(Make("c/Foo.exe", "c/UnityPlayer.dll")));
-        Assert.Equal("unity", GameEngineHint.StyleFor(Make("d/Foo.exe", "d/Foo_Data/globalgamemanagers")));
-        Assert.Null(GameEngineHint.StyleFor(Make("e/Foo.exe", "e/Engine/")));  // an empty "Engine" folder alone proves nothing
-        Assert.Null(GameEngineHint.StyleFor(Make("f/Foo.exe")));
-        Assert.Null(GameEngineHint.StyleFor(null));
+        Assert.Equal("unreal", GameEngineDetector.StyleFor(Make("a/Game/Binaries/Win64/Foo-Win64-Shipping.exe")));
+        Assert.Equal("unreal", GameEngineDetector.StyleFor(Make("b/Game/Binaries/Win64/Foo.exe", "b/Engine/Binaries/")));
+        Assert.Equal("unity", GameEngineDetector.StyleFor(Make("c/Foo.exe", "c/UnityPlayer.dll")));
+        Assert.Equal("unity", GameEngineDetector.StyleFor(Make("d/Foo.exe", "d/Foo_Data/globalgamemanagers")));
+        Assert.Null(GameEngineDetector.StyleFor(Make("e/Foo.exe", "e/Engine/")));  // an empty "Engine" folder alone proves nothing
+        Assert.Null(GameEngineDetector.StyleFor(Make("f/Foo.exe")));
+        Assert.Null(GameEngineDetector.StyleFor(null));
     }
 
     [Fact]

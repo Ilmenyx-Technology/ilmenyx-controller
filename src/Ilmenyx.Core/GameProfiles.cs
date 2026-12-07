@@ -133,10 +133,10 @@ public static class GameLaunchOptions
     /// <summary>"Unreal"/"Unity" (the detector's engine name) as a style id; null for anything else.</summary>
     public static string? StyleOfEngine(string? engine) => engine switch { "Unreal" => "unreal", "Unity" => "unity", _ => null };
 
-    /// <summary>The profile as it launches: when the user did not choose a style, the guessed one (null/"source" keep the default). An explicit choice always wins.</summary>
+    /// <summary>The profile as it launches: when the user did not choose a style, the guessed one ("none" = engine with no known resolution/window arguments; null/"source" keep the default). An explicit choice always wins.</summary>
     public static GameProfile WithAutoStyle(GameProfile p, string? auto)
     {
-        if (StyleIsExplicit(p) || auto is not ("unity" or "unreal")) return p;
+        if (StyleIsExplicit(p) || auto is not ("unity" or "unreal" or "none")) return p;
         var c = p.Clone(); c.Style = auto; return c;
     }
 
@@ -148,6 +148,7 @@ public static class GameLaunchOptions
         if (m.Success) { w = int.Parse(m.Groups[1].Value); h = int.Parse(m.Groups[2].Value); }
         switch (p.Style)
         {
+            case "none": break; // engine without a known command-line format: only the user's own extra arguments
             case "unity":
                 if (p.WinMode == "full") a.Add("-screen-fullscreen 1"); else if (p.WinMode == "window") a.Add("-screen-fullscreen 0"); else if (p.WinMode == "borderless") a.Add("-popupwindow");
                 if (w > 0) a.Add($"-screen-width {w} -screen-height {h}");

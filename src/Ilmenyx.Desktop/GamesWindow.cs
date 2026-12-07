@@ -119,7 +119,7 @@ public sealed class GamesWindow : Window
         if (TabFor(key) is not { } tab) return;
         if (!pages.ContainsKey(tab)) { var page = Build(tab); pages[tab] = page; host.Children.Add(page); }
         foreach (var (k, p) in pages) p.IsVisible = k == tab;
-        if (tab != "launcher") Page.CloseDrawer(restoreFocus: false); // the settings drawer belongs to the Jogos page
+        if (tab != "launcher") Page.CloseHub(restoreFocus: false); // the game page belongs to the Jogos page
         searchHost.IsVisible = tab == "launcher";
         foreach (var (k, b) in nav) PaintTab(b, k == tab);
         CurrentTab = tab;
