@@ -515,15 +515,15 @@ public sealed partial class LauncherPage
         hubHost.Opacity = 0; hubHost.IsVisible = true; vitrine.IsVisible = false;
         RefreshHub(); ShowSection("overview");
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { hubHost.Opacity = 1; hubPlay.Focus(NavigationMethod.Directional); }, Avalonia.Threading.DispatcherPriority.Render);
-        UpdateButtons();
+        UpdateButtons(); RaiseHubChanged();
     }
 
     /// <summary>Back to the library; the focus returns to the game's cover unless another page took over.</summary>
     public void CloseHub(bool restoreFocus = true)
     {
         if (!HubOpen) return;
-        hubHost.IsVisible = false; vitrine.IsVisible = true;
-        if (restoreFocus) { if (current is { } g) Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusTile(g), Avalonia.Threading.DispatcherPriority.Loaded); else settingsBtn.Focus(); }
+        hubHost.IsVisible = false; vitrine.IsVisible = true; RaiseHubChanged();
+        if (restoreFocus) { if (current is { } g) Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusTile(g, directional: true), Avalonia.Threading.DispatcherPriority.Loaded); else settingsBtn.Focus(); }
     }
 
     private void UpdateHubButtons()

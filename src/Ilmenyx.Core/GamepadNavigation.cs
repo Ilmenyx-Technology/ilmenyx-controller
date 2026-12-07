@@ -65,3 +65,47 @@ public sealed class GamepadNavigator(long initialDelayMs = 420, long repeatMs = 
         return ax >= ay ? (x < 0 ? PadNav.Left : PadNav.Right) : (y < 0 ? PadNav.Up : PadNav.Down);
     }
 }
+
+/// <summary>Where the pad focus sits in the games window: the top-bar tabs, the fixed hero, the library header and filter chips, the covers, the game's page, or elsewhere (other tabs).</summary>
+public enum PadZone { Other, Tabs, Hero, Chips, Library, Covers, Hub }
+
+/// <summary>What the window does for a pad action (the window only executes it).</summary>
+public enum PadCommand { None, CycleTab, CycleHubSection, CloseHub, RestoreHub, Help, Press, SelectCover, FocusSelectedCover, FocusChips, FocusHero, FocusCovers, MovePoster, MoveGeneric }
+
+public readonly record struct PadRoute(PadCommand Command, int Step = 0);
+
+/// <summary>Pure routing of <see cref="PadNav"/> actions in the games window, so the rules (LB/RB tabs versus game-page sections, Ⓐ on a cover selects and goes to Jogar, Ⓑ from the hero goes back to the cover) are testable.</summary>
+public static class PadRouter
+{
+    /// <param name="atEdge">Hero: nothing below inside the hero (last row). Covers: the first row of the grid.</param>
+    public static PadRoute Route(PadNav a, PadZone zone, bool atEdge = false)
+    {
+        bool hub = zone == PadZone.Hub;
+        switch (a)
+        {
+            case PadNav.SectionPrev: return new(hub ? PadCommand.CycleHubSection : PadCommand.CycleTab, -1);
+            case PadNav.SectionNext: return new(hub ? PadCommand.CycleHubSection : PadCommand.CycleTab, 1);
+            case PadNav.Back: return new(hub ? PadCommand.CloseHub : zone == PadZone.Hero ? PadCommand.FocusSelectedCover : PadCommand.None);
+            case PadNav.Restore: return new(hub ? PadCommand.RestoreHub : PadCommand.None);
+            case PadNav.Help: return new(PadCommand.Help);
+            case PadNav.Activate: return new(zone == PadZone.Covers ? PadCommand.SelectCover : PadCommand.Press);
+        }
+        return zone switch
+        {
+            PadZone.Hero when a == PadNav.Down && atEdge => new(PadCommand.FocusChips),
+            PadZone.Chips when a == PadNav.Up => new(PadCommand.FocusHero),
+            PadZone.Chips when a == PadNav.Down => new(PadCommand.FocusCovers),
+            PadZone.Library when a == PadNav.Up => new(PadCommand.FocusHero),
+            PadZone.Covers when a == PadNav.Up && atEdge => new(PadCommand.FocusChips),
+            PadZone.Covers => new(PadCommand.MovePoster),
+            _ => new(PadCommand.MoveGeneric),
+        };
+    }
+
+    /// <summary>Next tab index with wrap-around (RB on the last tab goes to the first).</summary>
+    public static int CycleTab(int index, int count, int step) => count <= 0 ? 0 : ((index + step) % count + count) % count;
+
+    /// <summary>Button names for the hint bar, in the family of the connected pad (Nintendo and unknown pads use the Xbox names: the code maps by position).</summary>
+    public static (string Shoulders, string Select, string Back, string Help) Glyphs(GamepadFamily f) =>
+        f == GamepadFamily.PlayStation ? ("L1/R1", "✕", "○", "□") : ("LB/RB", "Ⓐ", "Ⓑ", "Ⓧ");
+}

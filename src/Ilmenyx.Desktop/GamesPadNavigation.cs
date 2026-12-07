@@ -23,7 +23,7 @@ public sealed class GamesPadNavigation : IDisposable
     private DispatcherTimer? timer; private int steps; private bool syncing;
     /// <summary>Pads being read right now (for fixtures).</summary>
     public int ActiveReaders { get { lock (gate) return readers.Count; } }
-    /// <summary>Test seam: whether navigation is wanted now (default: window active on the Jogos page, no game of ours running, not in the controller tester).</summary>
+    /// <summary>Test seam: whether navigation is wanted now (default: window active, no game of ours running, not in the controller tester).</summary>
     public Func<bool>? WantedNow { get; set; }
 
     public GamesPadNavigation(ControllersServices svc, Func<LauncherPage> page, GamesWindow window, CancellationToken life)
@@ -41,7 +41,7 @@ public sealed class GamesPadNavigation : IDisposable
 
     private ConfirmDialog? OpenConfirm() => (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.OfType<ConfirmDialog>().FirstOrDefault(w => w.IsVisible);
 
-    private bool Wanted() => WantedNow?.Invoke() ?? (!RunningGames.Any && !ControllersPage.HotkeysSuppressed && (OpenConfirm() is not null || window.IsActive && window.CurrentTab == "launcher"));
+    private bool Wanted() => WantedNow?.Invoke() ?? (!RunningGames.Any && !ControllersPage.HotkeysSuppressed && (OpenConfirm() is not null || window.IsActive));
 
     private void StopAll() { lock (gate) { foreach (var r in readers.Values) r.Cts.Cancel(); readers.Clear(); } }
 
@@ -62,6 +62,7 @@ public sealed class GamesPadNavigation : IDisposable
         {
             IReadOnlyList<GamepadInfo> pads;
             try { pads = await Task.Run(svc.Enumerate); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+            Dispatcher.UIThread.Post(() => window.SetPadFamily(pads.Count > 0 ? pads[0].Family : null));
             lock (gate)
             {
                 foreach (var (id, r) in readers.ToArray()) if (r.Task.IsCompleted || pads.All(p => p.Id != id)) { r.Cts.Cancel(); readers.Remove(id); }
@@ -92,6 +93,6 @@ public sealed class GamesPadNavigation : IDisposable
     {
         if (!Wanted()) return;
         if (OpenConfirm() is { } dialog) { if (a == PadNav.Activate) dialog.Answer(true); else if (a == PadNav.Back) dialog.Answer(false); return; }
-        page().PadAction(a);
+        window.PadAction(a);
     }
 }

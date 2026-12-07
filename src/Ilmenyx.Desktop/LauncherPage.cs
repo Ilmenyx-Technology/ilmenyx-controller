@@ -169,7 +169,7 @@ public sealed partial class LauncherPage : Grid
     private readonly Border emptyBox = new() { Background = Palette.Card, BorderBrush = Palette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius), Padding = new Thickness(24), MinHeight = 232, VerticalAlignment = VerticalAlignment.Top };
     private readonly WrapPanel heroTags = new() { Name = "LHeroTags" };
     private readonly Border heroScrim = new() { IsHitTestVisible = false, IsVisible = false, Background = GameArt.Scrim() };
-    private Border hero = null!;
+    private Border hero = null!; private StackPanel heroText = null!; private WrapPanel heroActions = null!;
     private bool heroArt;
     private readonly string? steamRoot;
     private readonly NativeArtFinder nativeArt = new();
@@ -197,7 +197,7 @@ public sealed partial class LauncherPage : Grid
     private readonly WrapPanel heroStats = new() { Name = "LHeroStats", Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button settingsBtn = new() { Name = "BtnGameSettings", Content = L.T("Configurações do jogo"), FontSize = 13, Padding = new Thickness(18, 11) };
     private readonly WrapPanel chips = new() { Name = "LFilterChips", ItemSpacing = 8, LineSpacing = 8, Margin = new Thickness(0, 0, 0, 14) };
-    private ScrollViewer vitrine = null!;
+    private Grid vitrine = null!;
     /// <summary>The search field of the vitrine (the games-only window hosts it in its top bar).</summary>
     public Control SearchField { get; private set; } = null!;
     private Control FocusFallback => showcase ? (HubOpen ? hubPlay : settingsBtn) : backToLibrary;
@@ -469,6 +469,25 @@ public sealed partial class LauncherPage : Grid
     }
 
     private StackPanel libraryBody = null!;
+    private bool heroCompact; private StackPanel scrollBody = null!;
+
+    /// <summary>Pinned: the hero sits above the scroll. On a page too short to leave the library a row of covers (a minimum window with 200% text) it scrolls with the library instead.</summary>
+    private void PinHero(bool pinned)
+    {
+        if (pinned == (hero.Parent == vitrine)) return;
+        if (pinned) { scrollBody.Children.Remove(hero); vitrine.Children.Insert(0, hero); Grid.SetRow(hero, 0); }
+        else { vitrine.Children.Remove(hero); scrollBody.Children.Insert(0, hero); }
+    }
+
+    /// <summary>Compact hero: label, subtitle, stats and tags go away, the name is one line and the text spans the width.</summary>
+    private void ApplyHeroCompact()
+    {
+        bool c = heroCompact;
+        heroLabel.IsVisible = !c; sub.IsVisible = !c; also.IsVisible = !c && also.Text is { Length: > 0 }; heroStats.IsVisible = !c;
+        title.FontSize = c ? 22 : 30; title.MaxLines = c ? 1 : 2; title.TextTrimming = TextTrimming.CharacterEllipsis;
+        heroText.MaxWidth = c ? double.PositiveInfinity : 560; heroText.Margin = c ? new Thickness(28, 12, 28, 14) : new Thickness(32, 24, 32, 28);
+        heroActions.Margin = new Thickness(0, c ? 8 : 18, 0, 0);
+    }
 
     private static Control SearchIcon()
     {
@@ -789,9 +808,10 @@ public sealed partial class LauncherPage : Grid
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) play.Resources[key] = Brushes.Transparent;
         settingsBtn.Click += (_, _) => OpenHub();
         ToolTip.SetTip(settingsBtn, L.T("Perfil, gráficos, capa, desempenho medido e as outras opções deste jogo."));
-        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } };
+        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } }; heroActions = actions;
         status.Margin = new Thickness(0, 12, 0, 0); playProgress.Margin = new Thickness(0, 14, 0, 0); playProgress.Width = 320; playProgress.HorizontalAlignment = HorizontalAlignment.Left;
         var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status, emuStatus } };
+        heroText = text;
         var scrimH = new Border { IsHitTestVisible = false, Background = HeroScrim.Horizontal() }; var scrimV = new Border { IsHitTestVisible = false, Background = HeroScrim.Vertical() };
         heroFront.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Normal, Easing = IlmenyxTheme.Premium }];
         hero = new Border
@@ -801,7 +821,10 @@ public sealed partial class LauncherPage : Grid
         };
         hero.ActualThemeVariantChanged += (_, _) => { scrimH.Background = HeroScrim.Horizontal(); scrimV.Background = HeroScrim.Vertical(); hero.BoxShadow = IlmenyxTheme.SoftShadow; };
         AutomationProperties.SetName(hero, L.T("Jogo selecionado"));
-        vitrine = new ScrollViewer { Name = "LGameScroll", Content = new StackPanel { Children = { hero, libraryBody } } };
+        // The hero stays put; only the library (title, filters, covers) scrolls under it.
+        scrollBody = new StackPanel { Children = { libraryBody } };
+        var librarySroll = new ScrollViewer { Name = "LGameScroll", Content = scrollBody }; Grid.SetRow(librarySroll, 1);
+        vitrine = new Grid { Name = "LVitrine", RowDefinitions = new("Auto,*"), Children = { hero, librarySroll } };
 
         Children.Add(vitrine);
     }
@@ -934,7 +957,11 @@ public sealed partial class LauncherPage : Grid
             if (libraryBody is null) return;
             double w = Bounds.Width > 0 ? Bounds.Width : 1180;
             var m = ShowcaseLayout.Compute(w);
-            hero.IsVisible = current is not null; hero.MinHeight = ShowcaseLayout.HeroHeight(Bounds.Height);
+            // The hero is fixed: it takes ~45% of the page but always leaves the library room for a row of covers; short pages compact it (name and buttons only).
+            double heroH = ShowcaseLayout.HeroHeight(Bounds.Height); bool compact = ShowcaseLayout.CompactHero(Bounds.Height);
+            bool pinned = Bounds.Height <= 0 || Bounds.Height >= ShowcaseLayout.PinMin; PinHero(pinned); if (!pinned) { heroH = ShowcaseLayout.CompactHeroMin; compact = true; }
+            hero.IsVisible = current is not null; hero.MinHeight = heroH; hero.MaxHeight = pinned && Bounds.Height > 0 ? Math.Max(heroH, ShowcaseLayout.MaxHero(Bounds.Height)) : double.PositiveInfinity;
+            heroCompact = compact; ApplyHeroCompact();
             HubLayout(w);
             if (Math.Abs(m.Cover - posterWidth) >= 1) { posterWidth = m.Cover; Filter(); }
             return;
@@ -990,7 +1017,7 @@ public sealed partial class LauncherPage : Grid
         {
             var item = Poster(g, posterWidth);
             if (IsHidden(g)) item.Opacity = 0.55;
-            var game = g; item.Click += (_, _) => { Select(game); vitrine.Offset = default; OpenHub(); }; // the cover opens the game's page; behind it the hero (at the top) shows the game
+            var game = g; item.Click += (_, _) => Select(game); // a cover only selects the game (the fixed hero shows it); the game's page opens from its Configurações do jogo button
             posters.Children.Add(item);
         }
         UpdateRings();
@@ -1010,8 +1037,8 @@ public sealed partial class LauncherPage : Grid
         var art = ArtFor(g, hero: false);
         var face = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = art is null ? Palette.Card : new ImageBrush { Source = art, Stretch = Stretch.UniformToFill } };
         if (art is null) face.Child = new TextBlock { Text = GameArt.Initials(g.Name), FontSize = Math.Max(24, h * 0.36), FontWeight = FontWeight.Bold, Foreground = Palette.Muted, LetterSpacing = 1, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        // White ring (3 px) 3 px outside the cover: the cover keeps its size and place, the ring is drawn around it.
-        const double RingWidth = 3, RingGap = 3;
+        // White ring (2 px) 2 px outside the cover: the cover keeps its size and place, the ring is drawn around it.
+        const double RingWidth = 2, RingGap = 2;
         var ring = new Border { CornerRadius = new CornerRadius(12 + RingWidth + RingGap), BorderBrush = Palette.Fg, BorderThickness = new Thickness(RingWidth), Margin = new Thickness(-(RingWidth + RingGap)), Opacity = 0, IsHitTestVisible = false, Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium }] };
         var cover = new Grid
         {
@@ -1029,11 +1056,12 @@ public sealed partial class LauncherPage : Grid
         };
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBackgroundDisabled" }) b.Resources[key] = Brushes.Transparent;
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[key] = Brushes.Transparent;
+        b.Classes.Add("cover"); b.FocusAdorner = null; // the cover draws its own ring (around the art only, not the name)
         AutomationProperties.SetName(b, g.Name + " (" + g.Subtitle + ")");
         b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(PosterState.HoverMs); };
         b.PointerExited += (_, _) => { state.Hover = false; state.Apply(PosterState.HoverMs); };
         // The window takes the tone of the cover in focus (keyboard or controller) and goes back to the open game's when focus leaves the grid.
-        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); if (!HubOpen) _ = TintAsync(ArtFor(g, hero: false)); };
+        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); b.BringIntoView(new Rect(-10, -10, b.Bounds.Width + 20, b.Bounds.Height + 20)); if (!HubOpen) _ = TintAsync(ArtFor(g, hero: false)); };
         b.LostFocus += (_, _) =>
         {
             state.Focused = false; state.Apply();
@@ -1134,10 +1162,10 @@ public sealed partial class LauncherPage : Grid
         if (hubHost is not null) PaintHubHero(g, art);
     }
 
-    private void FocusTile(LibGame g)
+    private void FocusTile(LibGame g, bool directional = false)
     {
         string name = "LGame_" + SafeName(g.Key);
-        foreach (var b in (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>()) if (b.Name == name) { b.Focus(); return; }
+        foreach (var b in (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>()) if (b.Name == name) { b.Focus(directional ? NavigationMethod.Directional : NavigationMethod.Unspecified); return; }
     }
 
     public static string SafeName(string key) => new(key.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
@@ -2347,8 +2375,17 @@ public static class ShowcaseLayout
         return (cols, cover, DrawerWidth, pageWidth < DrawerBreakpoint);
     }
 
-    /// <summary>Height of the hero: ~45% of the page, never under <see cref="MinHero"/> (it grows by itself when the text wraps).</summary>
-    public static double HeroHeight(double pageHeight) => Math.Max(MinHero, Math.Round(pageHeight * HeroShare));
+    /// <summary>The library must keep this much height under the fixed hero (one row of covers with its header, scrolled a little).</summary>
+    public const double LibraryReserve = 230, CompactBelow = 270, CompactHeroMin = 150, PinMin = 320 /* compact hero + margins + one row of covers */;
+
+    /// <summary>Height of the hero: ~45% of the page, never under <see cref="MinHero"/> unless the page is so short that the library would be left under <see cref="LibraryReserve"/>; then it shrinks (to at least <see cref="CompactHeroMin"/>).</summary>
+    public static double HeroHeight(double pageHeight) => pageHeight <= 0 ? MinHero : Math.Min(Math.Max(MinHero, Math.Round(pageHeight * HeroShare)), MaxHero(pageHeight));
+
+    /// <summary>The tallest the hero may grow (its text wrapping with large fonts) before it would take the library's reserve.</summary>
+    public static double MaxHero(double pageHeight) => Math.Max(CompactHeroMin, pageHeight - LibraryReserve);
+
+    /// <summary>Short pages show only the name and the buttons in the hero.</summary>
+    public static bool CompactHero(double pageHeight) => pageHeight > 0 && HeroHeight(pageHeight) < CompactBelow;
 }
 
 /// <summary>Scrims over the hero picture, tinted with the theme background so the text on it keeps its contrast whatever the picture is (checked against the worst picture, not a real one).</summary>

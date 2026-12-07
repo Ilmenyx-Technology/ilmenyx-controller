@@ -60,8 +60,12 @@ public class GamesShowcaseTests
     {
         Assert.True(ShowcaseLayout.Compute(999).DrawerFull); Assert.False(ShowcaseLayout.Compute(1000).DrawerFull);
         Assert.Equal(ShowcaseLayout.DrawerWidth, ShowcaseLayout.Compute(1600).Drawer);
-        Assert.Equal(ShowcaseLayout.MinHero, ShowcaseLayout.HeroHeight(400)); // 560 px window: the minimum wins
-        Assert.Equal(450, ShowcaseLayout.HeroHeight(1000)); // otherwise ~45% of the page
+        Assert.Equal(450, ShowcaseLayout.HeroHeight(1000)); // ~45% of the page
+        Assert.Equal(ShowcaseLayout.MinHero, ShowcaseLayout.HeroHeight(500)); // the minimum wins while the library keeps its reserve under the fixed hero
+        // A short page (560 px window): the hero shrinks (compact) so the library keeps a row of covers; its text never grows past what leaves that room.
+        Assert.Equal(170, ShowcaseLayout.HeroHeight(400)); Assert.True(ShowcaseLayout.CompactHero(400)); Assert.False(ShowcaseLayout.CompactHero(676));
+        Assert.True(ShowcaseLayout.HeroHeight(150) >= ShowcaseLayout.CompactHeroMin);
+        Assert.Equal(400 - ShowcaseLayout.LibraryReserve, ShowcaseLayout.MaxHero(400));
     }
 
     [Fact]
