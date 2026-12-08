@@ -34,6 +34,8 @@ public sealed class GameEngineDetectorTests : IDisposable
     [InlineData("RPG Maker", "none", "g/Game.exe", "g/www/js/rpg_core.js")]
     [InlineData("RPG Maker", "none", "g/Game.exe", "g/js/rmmz_core.js")]
     [InlineData("Ren'Py", "none", "g/Foo.exe", "g/renpy/")]
+    [InlineData("Adobe AIR", "none", "g/Brawlhalla.exe", "g/META-INF/AIR/application.xml")]
+    [InlineData("Adobe AIR", "none", "g/Brawlhalla.exe", "g/Adobe AIR/")]
     [InlineData("CryEngine", "none", "g/Bin64/Foo.exe", "g/Bin64/CrySystem.dll")]
     public void Recognises_each_engine_from_file_names(string name, string style, string exe, params string[] files)
     {

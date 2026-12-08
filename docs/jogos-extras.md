@@ -101,7 +101,7 @@ A página Jogos usa o layout `LauncherLayout.Showcase` da mesma `LauncherPage` d
 - **Hub do jogo** (`LauncherPage.Hub.cs`, substitui a gaveta Configurações do jogo): o botão **Configurações do jogo** do hero abre a página do jogo no lugar da biblioteca (clicar numa capa só a seleciona), com o hero (arte, nome, Jogar, Fechar jogo,
   Parar acompanhamento), uma navegação por seções (Visão geral, Desempenho, Proton e Wine, Gráficos, Controle, Programas auxiliares, Gerenciar) e, em cada uma, linhas com rótulo, ajuda curta e valor atual que abrem o controle no lugar.
   Os controles são os mesmos da gaveta antiga; o que é raro fica em **Mostrar avançado**. Linhas alteradas ganham o botão de restaurar e a visão geral conta as alterações. Em Gráficos, o motor do jogo vem do detector
-  (`GameEngineDetector`: Unreal, Unity, Source, Source 2, Godot, GameMaker, RPG Maker, Ren'Py e CryEngine, só pelos **nomes** de arquivos, sem ler conteúdo, até 5 níveis e 2000 entradas, sem seguir links);
+  (`GameEngineDetector`: Unreal, Unity, Source, Source 2, Godot, GameMaker, RPG Maker, Ren'Py, CryEngine e Adobe AIR, só pelos **nomes** de arquivos, sem ler conteúdo, até 5 níveis e 2000 entradas, sem seguir links);
   motores sem estilo de linha de comando (Godot etc.) mostram "este motor não aceita resolução pela linha de comando", e "Automático" vale só para Unreal, Unity e Source. Esc ou **Voltar** fecham o Hub e devolvem o foco à capa.
   Os avisos "vale na próxima vez" continuam valendo com o jogo aberto.
 - **Navegação com o controle** (`GamepadNavigation.cs` no Core, `GamesPadNavigation.cs` no Desktop): só na janela de Jogos, só leitura (evdev), só com a janela em foco na aba Jogos e nenhum jogo aberto pelo Ilmenyx rodando.
