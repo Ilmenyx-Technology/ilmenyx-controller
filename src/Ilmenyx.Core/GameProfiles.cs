@@ -181,6 +181,10 @@ public static class GameLaunchOptions
     public static bool GuardApplies(GameProfile p, string gpuVendor) => p.FullscreenGuard && p.GpuHigh && gpuVendor == "NVIDIA";
 
     /// <summary>Launch options for Steam: <c>ENV=… wrappers %command% args</c>. No shell metacharacters beyond what the user typed in Extra.</summary>
+    /// <summary>Whether Steam's current launch options (null = none) differ from the wanted ones, ignoring surrounding and repeated spaces.</summary>
+    public static bool SteamOptionsDiffer(string wanted, string? current) =>
+        !string.Equals(string.Join(' ', wanted.Split(' ', StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', (current ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
+
     public static string BuildSteamOptions(GameProfile p, string gpuVendor, string? mangoConfig = null, ExtrasContext? extras = null)
     {
         var parts = new List<string>();

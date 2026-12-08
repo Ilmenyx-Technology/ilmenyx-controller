@@ -1782,7 +1782,8 @@ public sealed partial class LauncherPage : Grid
             }
             string? error = await Task.Run(() => steam.SetLaunchOptions(g.Id, options));
             status.Text = error ?? (options.Length > 0 ? L.T($"Opções gravadas na Steam: {options}. Clique em Jogar (a Steam abre sozinha).") : L.T("Opções da Steam limpas para este jogo."));
-            steamNow.Text = L.T("Opções atuais na Steam: ") + (steam.GetLaunchOptions(g.Id) is { Length: > 0 } cur ? cur : L.T("(nenhuma)"));
+            hubSteamNow = steam.GetLaunchOptions(g.Id);
+            steamNow.Text = L.T("Opções atuais na Steam: ") + (hubSteamNow is { Length: > 0 } cur ? cur : L.T("(nenhuma)"));
         }
         catch (OperationCanceledException) { status.Text = "Cancelado."; }
         finally { button.IsEnabled = true; }

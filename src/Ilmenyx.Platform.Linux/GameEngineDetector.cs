@@ -31,6 +31,7 @@ public static class GameEngineDetector
             if (IsFile(dir, "data.win")) return new("GameMaker", "none");
             if (name.Length > 0 && IsFile(dir, name + ".pck")) return new("Godot", "none");
             if (IsDir(dir, "renpy")) return new("Ren'Py", "none");
+            if (IsFile(dir, "META-INF", "AIR", "application.xml") || IsDir(dir, "Adobe AIR")) return new("Adobe AIR", "none"); // e.g. Brawlhalla (captive runtime)
             if (HasFile(dir, "Game.rgss?a") || HasFile(dir, "Game.rgssad") || IsFile(dir, "www", "js", "rpg_core.js") || IsFile(dir, "js", "rmmz_core.js") || IsFile(dir, "js", "rpg_core.js")) return new("RPG Maker", "none");
             for (int i = 0; i < MaxLevels && dir is not null; i++, dir = Path.GetDirectoryName(dir))
             {

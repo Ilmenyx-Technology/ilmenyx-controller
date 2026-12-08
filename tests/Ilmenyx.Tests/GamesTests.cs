@@ -99,6 +99,16 @@ public sealed class GamesTests : IDisposable
     public void GraphicsArgumentsMatchTheOriginalStyles(string style, string mode, string res, int hz, string extra, string expected) =>
         Assert.Equal(expected, GameLaunchOptions.BuildArgs(new() { Style = style, WinMode = mode, Res = res, Hz = hz, Extra = extra }));
 
+    [Theory]
+    [InlineData("mangohud %command%", "mangohud %command%", false)]
+    [InlineData("mangohud %command%", "  mangohud   %command% ", false)]
+    [InlineData("", null, false)]
+    [InlineData("mangohud %command%", null, true)]
+    [InlineData("", "gamemoderun %command%", true)]
+    [InlineData("mangohud %command% -novid", "mangohud %command%", true)]
+    public void SteamOptionsPendingIgnoresOnlySpacing(string wanted, string? current, bool differ) =>
+        Assert.Equal(differ, GameLaunchOptions.SteamOptionsDiffer(wanted, current));
+
     [Fact]
     public void SteamOptionsComposeEnvironmentWrappersCommandAndArgs()
     {
