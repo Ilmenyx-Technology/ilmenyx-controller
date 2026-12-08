@@ -379,3 +379,33 @@ A única exceção deliberada é `HowManyFpsKey`, uma chave de API aposentada, d
 
 Decisões de portabilidade: Corsair/Razer SDK (Windows) → OpenRGB em loopback; D3D → Vulkan 1.3 com renderização dinâmica; ETW de FPS → log CSV do MangoHud
 gerado por configuração própria; WHEA → linhas do log do kernel (MCE/EDAC/AER/GPU reset) via `journalctl -k`; NVML elevado → comandos `sudo` mostrados, nunca executados.
+
+## Controles (gamepads)
+Core: `Gamepads.cs` (tipos, `GamepadMath`, `DriftDetector`, sem SO); Platform.Linux: `LinuxGamepads.cs` (lista por `/proc/bus/input/devices`,
+leitura evdev somente leitura com estado inicial por `EVIOCGKEY`/`EVIOCGABS`, bateria, luz, vibração sob pedido); `GamepadView.cs` (Core) tem a lógica de tela
+testável. Desktop: `ControllersPage.cs` (página "Controles" no app completo e na janela de Jogos, serviços injetáveis). Detalhes em `docs/controles.md`.
+Emulação como Xbox (fase 3): Core `ControllerEmulationModel.cs` (identidades, zona morta, ambiente SDL que esconde os controles reais) e `GameProfile.EmulateAs`/`ControllerDeadzone`/`SessionEnvironment`;
+Platform.Linux `UinputGamepad.cs` (ioctls e builders de bytes de uinput, `XboxMapper`, dispositivo virtual com `EVIOCGRAB` e repasse de vibração) e `ControllerEmulation.cs` (serviço com
+`StartAsync`, estados Active/NoPads/NoUinputAccess/Failed, alças descartáveis). Desktop: gancho em `LauncherPage.PlayAsync` (inicia antes do jogo, descarta no `finally`, ao lado de `RecordPlay`),
+seção Controle do Hub e aba Emular. Só por jogo marcado e só com o jogo aberto pelo Ilmenyx; jogos Steam ficam de fora.
+
+## Ícone de controle na capa, filtro Controle e botão Bug (2026-12-04)
+- Core `ControllerCover.cs`: regra pura. O ícone (branco, sem fundo, com halo escuro) aparece só com um controle conectado **e** um motivo, na ordem:
+  o jogo aceita controle (`controller_support` da loja da Steam "full"/"partial", ou `GameProfile.AcceptsController`), emulação configurada (`EmulateAs`, nunca em
+  jogo Steam) ou `GameProfile.KeyboardMouseMap` não vazio (só o campo e a regra por enquanto). O balão e o nome acessível dizem o motivo. `GameFilter.Controller`
+  (chip "Controle", dica "Jogáveis com controle") usa a mesma regra sem exigir controle e some quando nenhum jogo qualifica.
+- `CompatOnline.ControllerSupportAsync` consulta `appdetails?filters=controller_support` (só o AppID), com cache de 7 dias em `online/ctrl-<id>.json`.
+  `LauncherPage` enfileira o AppID quando a capa do jogo Steam é pintada (`QueueControllerSupport`), fila lenta (1,5 s entre consultas de rede, limite da loja),
+  encerrada na sessão após falha de rede/429. Desconhecido = não aceita; no Hub, a chave "Este jogo aceita controle" vale para jogos fora da Steam e para jogos
+  da Steam sem resposta da loja (com resposta, uma nota somente leitura).
+- Avisos de "não testado" saíram da interface (`Sem_teste.md` é o registro). O botão **Bug** (`BugButton.cs`; no rodapé da barra lateral da janela principal e numa faixa própria no fim da janela de jogos, nunca sobre o conteúdo; alvo de 32 px, popover opaco)
+  abre um popover com avisos gerais e "Relatar um problema": Core `BugReport.cs` monta o `mailto:` (assunto, modelo, informações básicas editáveis lidas de
+  `/etc/os-release` ou `/run/host/os-release` no Flatpak, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`) e `DriverTools.OpenReportMailAsync` chama `xdg-open` só para
+  esse endereço (compatível com Flatpak, via portal). "Copiar informações" é o plano B. Nada é enviado pelo app. Testes: `BugReportTests`, `ControllerCoverTests`.
+
+
+
+## Janela de jogos: classe própria e estilo de argumentos automático (2026-12-05)
+- A janela só de jogos (`--games`/`--play`) usa `DesktopBackend.GamesAppId` (`ilmenyx-jogos`) como `app_id` do Wayland e `WM_CLASS` do X11, igual ao nome de `ilmenyx-jogos.desktop`; os atalhos de jogos escrevem `StartupWMClass=ilmenyx-jogos` e, ao abrir em modo jogos, o app corrige essa linha em atalhos antigos (`AppShortcuts.RefreshWmClass`: só `ilmenyx-jogos.desktop` e `ilmenyx-jogo-*.desktop`, menu e área de trabalho). Limite: no Flatpak o ícone do dock depende de o ambiente associar esse id a um arquivo `.desktop` do host; se continuar mostrando o id principal, é essa associação, não o app.
+- Subtítulo do herói: o runner "GE-Proton mais recente" mostra a pasta GE-Proton mais nova de `compatibilitytools.d` (`LinuxGameExtras.GeProtonName`) ou "GE-Proton (baixa ao abrir)"; nunca o UMU-Proton (`RunnerLabel`/`RunnerName`).
+- Tipo de argumento: sem escolha do usuário (`GameProfile.StyleChosen`, ou estilo diferente de "source" já salvo) vale o motor detectado (`GameQualityDetector` Engine) ou, antes, o palpite por arquivos ao lado do exe (`GameEngineHint`: `*-Win64-Shipping.exe` ou pasta `Engine` com `Binaries`/`Content` acima = Unreal; `UnityPlayer.dll` ou `<exe>_Data/globalgamemanagers` = Unity). A gaveta mostra "Unreal (automático)". `GameLaunchOptions.WithAutoStyle` aplica no lançamento, na prévia e nas opções da Steam.

@@ -23,7 +23,7 @@ namespace Ilmenyx.Desktop;
 /// <summary>Classic: the full app's library (list + hero). Showcase: the games-only window, a console-style vitrine (big hero of the selected game, filter chips, grid of landscape covers, per-game settings in a side drawer).</summary>
 public enum LauncherLayout { Classic, Showcase }
 
-public sealed class LauncherPage : Grid
+public sealed partial class LauncherPage : Grid
 {
     public delegate Task<FpsSession?> LaunchFunc(LibGame game, GameProfile profile, string gpuVendor, Action<string> status, Action<string> learnedExe, CancellationToken ct);
 
@@ -120,12 +120,14 @@ public sealed class LauncherPage : Grid
     public Func<bool>? WaylandSession { get; init; }
     /// <summary>Newest UMU-Proton umu already downloaded (default: the real folder). Settable for fixtures.</summary>
     public Func<string?>? UmuProton { get; init; }
+    public Func<string?>? GeProton { get; init; }
     private readonly TextBlock exeText = new() { Name = "LExeText", Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox exePath = new() { Name = "LExePath", PlaceholderText = L.T("/caminho/completo/do/executavel") };
     private readonly TextBox extra = new() { Name = "LExtra", PlaceholderText = L.T("ex.: -novid -high +fps_max 0") };
     private readonly TextBox protonId = new() { Name = "LProtonId", PlaceholderText = L.T("ID Steam do jogo (opcional), ex.: 307780"), MaxLength = 10 };
     private readonly StackPanel achFixBox = new() { Name = "LAchFixBox", IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
     private readonly StackPanel protonBox = new() { Name = "LProtonBox", IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly StackPanel protonIdPanel = new() { Name = "LProtonIdPanel" }, runnerPanel = new() { Name = "LRunnerPanel" }, prefixPanel = new() { Name = "LPrefixPanel" };
     private readonly ComboBox runnerBox = new() { Name = "LRunner", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12 };
     private readonly TextBlock prefixText = new() { Name = "LPrefix", FontSize = 11.5, FontFamily = IlmenyxTheme.Mono, Foreground = Palette.Muted, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock runnerStatus = new() { Name = "LRunnerStatus", FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
@@ -167,7 +169,7 @@ public sealed class LauncherPage : Grid
     private readonly Border emptyBox = new() { Background = Palette.Card, BorderBrush = Palette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius), Padding = new Thickness(24), MinHeight = 232, VerticalAlignment = VerticalAlignment.Top };
     private readonly WrapPanel heroTags = new() { Name = "LHeroTags" };
     private readonly Border heroScrim = new() { IsHitTestVisible = false, IsVisible = false, Background = GameArt.Scrim() };
-    private Border hero = null!;
+    private Border hero = null!; private StackPanel heroText = null!; private WrapPanel heroActions = null!;
     private bool heroArt;
     private readonly string? steamRoot;
     private readonly NativeArtFinder nativeArt = new();
@@ -195,13 +197,10 @@ public sealed class LauncherPage : Grid
     private readonly WrapPanel heroStats = new() { Name = "LHeroStats", Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button settingsBtn = new() { Name = "BtnGameSettings", Content = L.T("Configurações do jogo"), FontSize = 13, Padding = new Thickness(18, 11) };
     private readonly WrapPanel chips = new() { Name = "LFilterChips", ItemSpacing = 8, LineSpacing = 8, Margin = new Thickness(0, 0, 0, 14) };
-    private readonly TextBlock drawerGame = new() { Name = "LDrawerGame", FontSize = 12.5, Foreground = Palette.Muted, TextTrimming = TextTrimming.CharacterEllipsis };
-    private ScrollViewer vitrine = null!; private Grid drawerHost = null!; private Border drawerPanel = null!; private Button drawerClose = null!;
+    private Grid vitrine = null!;
     /// <summary>The search field of the vitrine (the games-only window hosts it in its top bar).</summary>
     public Control SearchField { get; private set; } = null!;
-    /// <summary>Whether the per-game settings drawer is open.</summary>
-    public bool DrawerOpen => showcase && drawerHost.IsVisible;
-    private Control FocusFallback => showcase ? settingsBtn : backToLibrary;
+    private Control FocusFallback => showcase ? (HubOpen ? hubPlay : settingsBtn) : backToLibrary;
     private readonly Button backToLibrary = new() { Name = "BtnBackToLibrary", Content = L.T("← Biblioteca"), FontSize = 11, Padding = new Thickness(10, 4), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock fpsBig = new() { Name = "FpsMeasuredTypical", FontSize = 34, FontWeight = FontWeight.Bold, Foreground = Palette.Fg };
     private readonly TextBlock fpsRange = new() { Name = "FpsMeasuredRange", FontSize = 13, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap };
@@ -212,6 +211,84 @@ public sealed class LauncherPage : Grid
     private readonly TextBlock qualityDetected = new() { Name = "QualityDetected", FontSize = 12, Foreground = Palette.Fg, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBlock qualityActive = new() { Name = "QualityActive", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
     private DetectedQuality? detectedQuality; private int detectGen;
+    private GameEngine? engine; // engine recognised from the game's files (or the quality detector); null = unknown
+    private string? autoStyle; // style of that engine from the game's files (or the detector), used while the user has not chosen a style
+    private readonly TextBlock styleAuto = new() { Name = "LStyleAuto", FontSize = 11.5, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    /// <summary>Starts the per-game Xbox emulation (default: the real /dev/uinput one). Settable so fixtures never touch a device.</summary>
+    public ControllerEmulation Emulation { get; init; } = ControllerEmulation.Real();
+    private readonly TextBlock emuStatus = new() { Name = "LEmuStatus", FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock emuCardNote = new() { Name = "LEmuCardNote", FontSize = 12, Foreground = Palette.AccentText, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock emuSteamHint = new() { Name = "LEmuSteamHint", Text = L.T("Na Steam, use o Steam Input: o ambiente dos jogos da Steam não passa pelo Ilmenyx, então a emulação e o teclado e mouse pelo controle não valem para eles."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly StackPanel emuBox = new() { Name = "LEmuBox" };
+    private readonly TextBlock emuDeadzoneText = new() { Name = "LEmuDeadzoneText", FontSize = 12, Foreground = Palette.Muted };
+    private readonly Slider emuDeadzone = new() { Name = "LEmuDeadzone", Minimum = 0, Maximum = ControllerEmulationModel.MaxDeadzone, Value = 0, SmallChange = 0.01, LargeChange = 0.05, MinWidth = 160 };
+    private UiKit.ChipGroup<string>? emuChips, curveChips;
+    private readonly StackPanel remapBox = new() { Name = "LRemapBox", Spacing = 4 };
+    private readonly Dictionary<string, ComboBox> remapCombos = [];
+    private readonly Dictionary<string, List<Border>> badges = [];
+    /// <summary>Whether any pad is connected (the badge LED). One poll for all covers, only while the page is on screen. Settable for fixtures.</summary>
+    public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
+    private bool? padsOn;
+    public bool? PadLedOn => padsOn;
+    // Steam store controller_support per AppID: cache first (7 days), then one slow queue; offline or rate-limited stops it for the session. Never on a timer.
+    private readonly Dictionary<string, StoreControllerSupport> storeSupport = [];
+    private readonly HashSet<string> supportTried = new(StringComparer.Ordinal);
+    private System.Threading.Channels.Channel<string>? supportQueue;
+    private static readonly CompatOnline SupportCache = new(CompatPaths.Folder());
+    /// <summary>Reads Steam's controller_support of an AppID (default: the Steam store through the Compatibility cache; FromCache = no network used). Settable for fixtures.</summary>
+    public Func<string, CancellationToken, Task<(StoreControllerSupport Support, bool FromCache)>>? FetchControllerSupport { get; init; }
+    private readonly CheckBox chkAccepts = new() { Name = "LChkAcceptsController", Content = L.T("Este jogo aceita controle"), FontSize = 13, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock storeControllerNote = new() { Name = "LStoreController", Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), IsVisible = false };
+
+    private StoreControllerSupport StoreSupportOf(LibGame g) => g.IsSteam ? storeSupport.GetValueOrDefault(g.Id) : StoreControllerSupport.Unknown;
+    private bool UsesController(LibGame g) => ControllerCover.Qualifies(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g));
+
+    /// <summary>Once per AppID and session, when its cover is first painted (the same moment as the other art lookups).</summary>
+    private void QueueControllerSupport(LibGame g)
+    {
+        if (!g.IsSteam || g.Id.Length is 0 or > 12 || !g.Id.All(char.IsAsciiDigit) || !supportTried.Add(g.Id)) return;
+        if (supportQueue is null) { supportQueue = System.Threading.Channels.Channel.CreateUnbounded<string>(); _ = Task.Run(SupportLoopAsync); }
+        supportQueue.Writer.TryWrite(g.Id);
+    }
+
+    private async Task SupportLoopAsync()
+    {
+        var fetch = FetchControllerSupport ?? ((id, ct) => SupportCache.ControllerSupportAsync(id, ct));
+        try
+        {
+            await foreach (var id in supportQueue!.Reader.ReadAllAsync(lifetime))
+            {
+                (StoreControllerSupport Support, bool FromCache) r;
+                try { r = await fetch(id, lifetime); }
+                catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or ArgumentException || e is TaskCanceledException && !lifetime.IsCancellationRequested) { supportQueue.Writer.TryComplete(); return; }
+                if (r.Support != StoreControllerSupport.Unknown)
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        storeSupport[id] = r.Support;
+                        foreach (var g in games.Where(x => x.IsSteam && x.Id == id)) RefreshBadge(g);
+                        if (showcase && (filter == GameFilter.Controller || !ControllerChipShown())) Filter();
+                        if (current?.Id == id && current.IsSteam) ShowControllerAccepts(current);
+                    });
+                if (!r.FromCache) await Task.Delay(1500, lifetime); // the store allows about 200 requests per 5 minutes
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private ToggleButton? ControllerChip() => chips.Children.OfType<ToggleButton>().FirstOrDefault(c => c.Name == "LFilter_" + GameFilter.Controller);
+    private bool ControllerChipShown() => ControllerChip()?.IsVisible == true;
+
+    /// <summary>Shows the Controle chip only while some game qualifies; returns whether one does.</summary>
+    private bool SyncControllerChip() { bool any = Visible().Any(UsesController); if (ControllerChip() is { } c) c.IsVisible = any; return any; }
+
+    private void ShowControllerAccepts(LibGame g)
+    {
+        var store = StoreSupportOf(g);
+        storeControllerNote.IsVisible = store != StoreControllerSupport.Unknown;
+        storeControllerNote.Text = store == StoreControllerSupport.Full ? L.T("A loja da Steam informa suporte a controle (completo).") : store == StoreControllerSupport.Partial ? L.T("A loja da Steam informa suporte a controle (parcial).") : "";
+        chkAccepts.IsVisible = store == StoreControllerSupport.Unknown;
+    }
+    private readonly Dictionary<string, string> emuNotes = [];
     /// <summary>Reads the quality the game itself uses (default: its Unreal/Unity settings file). Settable for fixtures.</summary>
     public Func<LibGame, GameProfile, Task<DetectedQuality?>>? DetectQuality { get; init; }
     private UiKit.ChipGroup<string>? modeChips, resChips, styleChips, gfxPresetChips, gfxUpChips; private UiKit.ChipGroup<int>? hzChips;
@@ -229,7 +306,7 @@ public sealed class LauncherPage : Grid
         // Manual games: the experimental Proton options (when they apply) and, with the Otimiza option on, the bigger shader cache variables.
         return new LauncherPage(new LinuxGameLibrary(home), new SteamInfo(home), IlmenyxSettings.DefaultPath(),
             (g, p, v, status, learned, ct) => new LinuxGameLauncher().RunAsync(g, p, v, status, learned, ct,
-                LinuxGameExtras.ManualContext(g, p, v, multi, LinuxGameExtras.UmuProtonName(home)), new LinuxShaderCache(home).IsOn), owner, vendor, multi, lifetime, layout) { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
+                LinuxGameExtras.ManualContext(g, p, v, multi, LinuxGameExtras.RunnerName(p.Runner, LinuxGameExtras.UmuProtonName(home), LinuxGameExtras.GeProtonName(home))), new LinuxShaderCache(home).IsOn), owner, vendor, multi, lifetime, layout) { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
     }
 
     public LauncherPage(LinuxGameLibrary library, SteamInfo steam, string settingsPath, LaunchFunc launch, Func<Window?> owner, string gpuVendor, bool multiGpu, CancellationToken lifetime, LauncherLayout layout = LauncherLayout.Classic)
@@ -253,7 +330,7 @@ public sealed class LauncherPage : Grid
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape || e.Handled) return;
-            if (showcase) { if (DrawerOpen) { CloseDrawer(); e.Handled = true; } return; } // the vitrine always shows a game: Esc only closes the drawer
+            if (showcase) { if (HubOpen) { CloseHub(); e.Handled = true; } return; } // the vitrine always shows a game: Esc only leaves the game's hub
             if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox { Name: "LGameSearch" } box && !string.IsNullOrEmpty(box.Text)) { box.Text = ""; e.Handled = true; return; }
             if (current is not null) { var was = current; Select(null); FocusTile(was); e.Handled = true; }
         }, RoutingStrategies.Bubble); // bubble: an open drop-down handles its own Esc first
@@ -365,10 +442,11 @@ public sealed class LauncherPage : Grid
         var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 22, 0, 12), Children = { new StackPanel { Spacing = 2, Children = { title, count } }, manage } };
         Grid.SetColumn(manage, 1);
 
-        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent) })
+        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
         {
             var chip = new ToggleButton { Name = "LFilter_" + value, Content = label, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
-            AutomationProperties.SetName(chip, label);
+            AutomationProperties.SetName(chip, value == GameFilter.Controller ? L.T("Jogáveis com controle") : label);
+            if (value == GameFilter.Controller) ToolTip.SetTip(chip, L.T("Jogáveis com controle"));
             // ToggleButton's template recolours the checked state itself: pin every state to the chip colours.
             foreach (var (key, brush) in new (string, IBrush)[] {
                 ("ToggleButtonBackgroundChecked", Palette.Fg), ("ToggleButtonBackgroundCheckedPointerOver", Palette.Fg), ("ToggleButtonBackgroundCheckedPressed", Palette.Fg),
@@ -391,6 +469,25 @@ public sealed class LauncherPage : Grid
     }
 
     private StackPanel libraryBody = null!;
+    private bool heroCompact; private StackPanel scrollBody = null!;
+
+    /// <summary>Pinned: the hero sits above the scroll. On a page too short to leave the library a row of covers (a minimum window with 200% text) it scrolls with the library instead.</summary>
+    private void PinHero(bool pinned)
+    {
+        if (pinned == (hero.Parent == vitrine)) return;
+        if (pinned) { scrollBody.Children.Remove(hero); vitrine.Children.Insert(0, hero); Grid.SetRow(hero, 0); }
+        else { vitrine.Children.Remove(hero); scrollBody.Children.Insert(0, hero); }
+    }
+
+    /// <summary>Compact hero: label, subtitle, stats and tags go away, the name is one line and the text spans the width.</summary>
+    private void ApplyHeroCompact()
+    {
+        bool c = heroCompact;
+        heroLabel.IsVisible = !c; sub.IsVisible = !c; also.IsVisible = !c && also.Text is { Length: > 0 }; heroStats.IsVisible = !c;
+        title.FontSize = c ? 22 : 30; title.MaxLines = c ? 1 : 2; title.TextTrimming = TextTrimming.CharacterEllipsis;
+        heroText.MaxWidth = c ? double.PositiveInfinity : 560; heroText.Margin = c ? new Thickness(28, 12, 28, 14) : new Thickness(32, 24, 32, 28);
+        heroActions.Margin = new Thickness(0, c ? 8 : 18, 0, 0);
+    }
 
     private static Control SearchIcon()
     {
@@ -430,7 +527,7 @@ public sealed class LauncherPage : Grid
         AutomationProperties.SetLiveSetting(suggestText, AutomationLiveSetting.Polite);
         stopWatch.Click += async (_, _) => await StopWatchingAsync();
 
-        AttachedToVisualTree += (_, _) => { attached = true; EnsureTimer(); if (current is { } c) _ = DetectSelectedAsync(c); };
+        AttachedToVisualTree += (_, _) => { attached = true; EnsureTimer(); _ = PollPadsAsync(); if (current is { } c) _ = DetectSelectedAsync(c); };
         DetachedFromVisualTree += (_, _) => { attached = false; EnsureTimer(); };
 
         // Hero: the selected game (local Steam artwork when there is one, the brand gradient otherwise), its tags and the main action.
@@ -473,8 +570,11 @@ public sealed class LauncherPage : Grid
             L.T("O jogo de Windows passa a abrir direto no Wayland (PROTON_ENABLE_WAYLAND=1), sem o XWayland.\n\n• Só vale numa sessão Wayland e com GE-Proton ou UMU-Proton 10 ou mais novo; fora disso a opção fica guardada e não entra.\n• É experimental: alguns jogos abrem com janela errada, sem cursor ou sem controle. Se der problema, desmarque.\n• Não combina com o Gamescope.\n• Vale só para este jogo."));
         chkLowLat.IsCheckedChanged += async (_, _) => await ExtraToggledAsync(chkLowLat, L.T("Ligar a baixa latência (experimental)?"),
             L.T("Libera o NVIDIA Reflex para o jogo (PROTON_ENABLE_NVAPI=1, pelo DXVK-NVAPI). Depois, ligue a opção Reflex no menu do próprio jogo.\n\n• Só para placas NVIDIA com o driver proprietário. Em AMD e Intel o Proton não documenta uma opção equivalente, então nada é ligado.\n• Não combina com opções que desligam o NVAPI ou trocam o DXVK pelo OpenGL (PROTON_USE_WINED3D).\n• Vale só para este jogo."));
-        extrasBox.Children.Add(new TextBlock { Text = L.T("EXPERIMENTAL (JOGOS DE WINDOWS)"), FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, Margin = new Thickness(0, 0, 0, 6) });
-        extrasBox.Children.Add(chkWayland); extrasBox.Children.Add(chkLowLat); extrasBox.Children.Add(extrasNote);
+        if (!showcase) // the games window shows these as rows of the Proton e Wine section; extrasBox then only says whether they apply
+        {
+            extrasBox.Children.Add(new TextBlock { Text = L.T("EXPERIMENTAL (JOGOS DE WINDOWS)"), FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, Margin = new Thickness(0, 0, 0, 6) });
+            extrasBox.Children.Add(chkWayland); extrasBox.Children.Add(chkLowLat); extrasBox.Children.Add(extrasNote);
+        }
         ToolTip.SetTip(chkGpu, multiGpu ? L.T("Define as variáveis de PRIME offload para a GPU dedicada.") : L.T("Esta máquina tem uma única GPU: não há o que selecionar."));
         chkGpu.IsEnabled = multiGpu;
         bool hasGm = BoundedProcess.Find("gamemoderun") is not null, hasMango = hostMango;
@@ -491,27 +591,30 @@ public sealed class LauncherPage : Grid
         browseExe.Click += async (_, _) => { if (await PickExecutableAsync(current?.InstallDir) is { } picked) { exePath.Text = picked; SetExe(); } };
         var recommended = new Button { Name = "BtnRecommended", Content = L.T("Perfil para mais FPS"), FontSize = 12, Padding = new Thickness(14, 7) }; recommended.Click += (_, _) => Recommended();
         exeText.Margin = new Thickness(0, 6, 0, 0);
-        var perf = UiKit.Card(new StackPanel
+        var exeActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { browseExe, setExe, recommended } };
+        var perfNote = new TextBlock { Text = L.T("O perfil de energia vale só durante o jogo e volta ao anterior. Prioridade de processo elevada exige privilégios no Linux; o GameMode cuida disso quando instalado. O executável é descoberto sozinho; se errar, informe o caminho certo."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        Border perf = null!, quality = null!, controller = null!, gfx = null!, help = null!;
+        if (!showcase) perf = UiKit.Card(new StackPanel
         {
             Children =
             {
                 CardTitle(Icons.Oc, L.T("DESEMPENHO")), LiveNote(), chkPlan, chkGpu, chkGameMode, chkMango, mangoFlatpakBox, chkMeasure, measureNote, chkGuard, extrasBox, exeText, new Border { Height = 6 }, exePath, new Border { Height = 8 },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { browseExe, setExe, recommended } }, LiveNote(L.T("Feche o jogo para trocar o executável."), new Thickness(0, 6, 0, 0)), suggestBox, protonBox, achFixBox,
-                new TextBlock { Text = L.T("O perfil de energia vale só durante o jogo e volta ao anterior. Prioridade de processo elevada exige privilégios no Linux; o GameMode cuida disso quando instalado. O executável é descoberto sozinho; se errar, informe o caminho certo."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) }
+                exeActions, LiveNote(L.T("Feche o jogo para trocar o executável."), new Thickness(0, 6, 0, 0)), suggestBox, protonBox, achFixBox, perfNote
             }
         });
 
-        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); }
+        chkAccepts.IsCheckedChanged += (_, _) => Chosen(p => p.AcceptsController = chkAccepts.IsChecked == true);
+        ToolTip.SetTip(chkAccepts, L.T("Marque se o jogo funciona com controle. A capa mostra o ícone de controle quando há um controle conectado."));
+        void Chosen(Action<GameProfile> set) { if (loading || profile is null) return; set(profile); SaveProfile(current, profile); UpdatePreview(); RefreshBadge(current); if (showcase && !SyncControllerChip() && filter == GameFilter.Controller) Filter(); }
         modeChips = new("LModePanel", [(L.T("Padrão do jogo"), "default"), (L.T("Tela cheia"), "full"), (L.T("Sem bordas"), "borderless"), (L.T("Janela"), "window")], "default", v => Chosen(p => p.WinMode = v));
         resChips = new("LResPanel", [(L.T("Padrão"), "default"), ("1280x720", "1280x720"), ("1920x1080", "1920x1080"), ("2560x1440", "2560x1440"), ("3840x2160", "3840x2160")], "default", v => Chosen(p => p.Res = v));
         // What the user plays with inside the game (not applied): recorded with each MangoHud session, which the measured-FPS card groups by resolution and quality.
         gfxPresetChips = new("LGfxPresetPanel", [(L.T("Automático"), ""), (L.T("Baixo"), "Baixo"), (L.T("Médio"), "Médio"), (L.T("Alto"), "Alto"), ("Ultra", "Ultra")], "", v => { Chosen(p => p.GfxPreset = v); UpdateQualityActive(); });
         gfxUpChips = new("LGfxUpscalePanel", [(L.T("Não informado"), ""), (L.T("Nativo"), "Native"), (L.T("Qualidade"), "Quality"), (L.T("Desempenho"), "Performance")], "", v => Chosen(p => p.GfxUpscaling = v));
         hzChips = new("LHzPanel", [(L.T("Padrão"), 0), ("60", 60), ("120", 120), ("144", 144), ("165", 165), ("240", 240)], 0, v => Chosen(p => p.Hz = v));
-        styleChips = new("LStylePanel", [("Source / CS2", "source"), ("Unity", "unity"), ("Unreal", "unreal")], "source", v => Chosen(p => p.Style = v));
+        styleChips = new("LStylePanel", [("Source / CS2", "source"), ("Unity", "unity"), ("Unreal", "unreal")], "source", v => Chosen(p => { p.Style = v; p.StyleChosen = true; }));
         extra.TextChanged += (_, _) => SaveFromControls();
         // Windows games (.exe) run with Proton through the bundled umu-launcher; the Steam ID lets it apply the game's known fixes.
-        protonBox.Children.Add(UiKit.Label(L.T("PROTON (JOGO DE WINDOWS)")));
         var findId = new Button { Name = "BtnFindSteamId", Content = L.T("Buscar"), FontSize = 11, Padding = new Thickness(12, 5), Margin = new Thickness(8, 0, 0, 0) };
         ToolTip.SetTip(findId, L.T("Procura o ID pelo nome do jogo na loja Steam (só o nome é enviado)."));
         findId.Click += async (_, _) => await LookUpSteamIdAsync(automatic: false);
@@ -521,12 +624,11 @@ public sealed class LauncherPage : Grid
         no.Click += (_, _) => RejectSuggestion();
         suggestBox.Children.Add(suggestText); suggestBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { yes, no } });
         var idRow = new DockPanel(); DockPanel.SetDock(findId, Dock.Right); idRow.Children.Add(findId); idRow.Children.Add(protonId);
-        protonBox.Children.Add(new Border { Height = 6 }); protonBox.Children.Add(idRow); protonBox.Children.Add(protonIdStatus);
+        protonIdPanel.Children.Add(new Border { Height = 6 }); protonIdPanel.Children.Add(idRow); protonIdPanel.Children.Add(protonIdStatus);
         var protonHelp = new TextBlock { Text = L.T("Roda com Proton, sem a Steam. Com o ID Steam, o Proton aplica as correções conhecidas do jogo."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         ToolTip.SetTip(protonHelp, L.T("Na primeira vez o Proton é baixado (~1 GB) e o \"Windows\" do jogo é preparado; demora alguns minutos. O ID é o número em store.steampowered.com/app/ID; o Ilmenyx tenta achá-lo pelo nome quando o jogo é adicionado."));
-        protonBox.Children.Add(protonHelp);
+        protonIdPanel.Children.Add(protonHelp);
         // Which Proton or Wine runs the game, and where its "C:" drive (Wine prefix) lives. Automatic unless the user chooses.
-        protonBox.Children.Add(new Border { Height = 12 }); protonBox.Children.Add(UiKit.Label(L.T("VERSÃO DO PROTON OU WINE")));
         AutomationProperties.SetName(runnerBox, L.T("Versão do Proton ou Wine"));
         var fetchRunner = new Button { Name = "BtnRunnerDownload", Content = L.T("Baixar versão…"), FontSize = 11, Padding = new Thickness(12, 5), Margin = new Thickness(8, 0, 0, 0) };
         ToolTip.SetTip(fetchRunner, L.T("Baixa uma versão específica do GE-Proton ou do Proton (UMU-Proton) pelo GitHub e já seleciona para este jogo."));
@@ -541,7 +643,7 @@ public sealed class LauncherPage : Grid
         };
         var runnerRow = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 6, 0, 0) };
         Grid.SetColumn(fetchRunner, 1); runnerRow.Children.Add(runnerBox); runnerRow.Children.Add(fetchRunner);
-        protonBox.Children.Add(runnerRow);
+        runnerPanel.Children.Add(runnerRow);
         string runnerWhy = L.T("Feche o jogo para trocar a versão do Proton ou o prefixo.");
         LockWhileLive(runnerBox, runnerWhy); LockWhileLive(fetchRunner, runnerWhy);
         runnerBox.SelectionChanged += async (_, _) =>
@@ -560,10 +662,9 @@ public sealed class LauncherPage : Grid
                 value = folder;
             }
             profile.Runner = value; SaveProfile(current, profile); LoadRunner(profile);
-            protonName = value is not null && Path.IsPathFullyQualified(value) ? Path.GetFileName(value) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
+            protonName = LinuxGameExtras.RunnerLabel(value, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
             runnerStatus.Foreground = Palette.Faint; runnerStatus.Text = L.T("Salvo. Vale na próxima vez que o jogo abrir.");
         };
-        protonBox.Children.Add(new Border { Height = 12 }); protonBox.Children.Add(UiKit.Label(L.T("PREFIXO DO WINE (O \"C:\" DO JOGO)")));
         var pickPrefix = new Button { Name = "BtnPrefixPick", Content = L.T("Escolher pasta…"), FontSize = 11, Padding = new Thickness(12, 5), Margin = new Thickness(8, 0, 0, 0) };
         var defaultPrefix = new Button { Name = "BtnPrefixDefault", Content = L.T("Padrão"), FontSize = 11, Padding = new Thickness(12, 5), Margin = new Thickness(8, 0, 0, 0) };
         ToolTip.SetTip(pickPrefix, L.T("Use uma pasta vazia ou um prefixo que já existe (de outro launcher, por exemplo). Saves e instalações do prefixo anterior não são movidos."));
@@ -579,7 +680,13 @@ public sealed class LauncherPage : Grid
         var prefixRow = new Grid { ColumnDefinitions = new("*,Auto,Auto"), Margin = new Thickness(0, 6, 0, 0) };
         Grid.SetColumn(pickPrefix, 1); Grid.SetColumn(defaultPrefix, 2);
         prefixRow.Children.Add(prefixText); prefixRow.Children.Add(pickPrefix); prefixRow.Children.Add(defaultPrefix);
-        protonBox.Children.Add(prefixRow); protonBox.Children.Add(runnerStatus); protonBox.Children.Add(LiveNote(runnerWhy, new Thickness(0, 4, 0, 0)));
+        prefixPanel.Children.Add(prefixRow); prefixPanel.Children.Add(runnerStatus); prefixPanel.Children.Add(LiveNote(runnerWhy, new Thickness(0, 4, 0, 0)));
+        if (!showcase)
+        {
+            protonBox.Children.Add(UiKit.Label(L.T("PROTON (JOGO DE WINDOWS)"))); protonBox.Children.Add(protonIdPanel);
+            protonBox.Children.Add(new Border { Height = 12 }); protonBox.Children.Add(UiKit.Label(L.T("VERSÃO DO PROTON OU WINE"))); protonBox.Children.Add(runnerPanel);
+            protonBox.Children.Add(new Border { Height = 12 }); protonBox.Children.Add(UiKit.Label(L.T("PREFIXO DO WINE (O \"C:\" DO JOGO)"))); protonBox.Children.Add(prefixPanel);
+        }
         protonId.LostFocus += (_, _) => { if (current is { IsWindowsManual: true } cg && profile?.ProtonGameId is { Length: >= 3 } typed) FetchArtLater(cg, typed); };
         protonId.TextChanged += (_, _) =>
         {
@@ -604,24 +711,43 @@ public sealed class LauncherPage : Grid
         steamBox.Children.Add(steamNow); steamBox.Children.Add(steamApply);
         preview.FontSize = 12; preview.Margin = new Thickness(0);
         var code = new Border { Background = Palette.Hover, CornerRadius = new CornerRadius(IlmenyxTheme.ControlRadius), Padding = new Thickness(12, 9), Margin = new Thickness(0, 6, 0, 12), Child = preview };
+        var modeWrap = Wrap(modeChips.Panel); var resWrap = Wrap(resChips.Panel); var hzWrap = Wrap(hzChips.Panel); var styleWrap = Wrap(styleChips.Panel);
         Control Row(string label, Control chips) => new StackPanel { Margin = new Thickness(0, 0, 0, 12), Children = { new TextBlock { Text = label, Foreground = Palette.Muted, FontSize = 12 }, new Border { Height = 6 }, chips } };
-        var gfx = UiKit.Card(new StackPanel
+        if (!showcase) gfx = UiKit.Card(new StackPanel
         {
             Children =
             {
-                CardTitle(Icons.Gpu, L.T("GRÁFICOS (ARGUMENTOS DE INICIALIZAÇÃO)")), LiveNote(), Row(L.T("Modo de janela"), Wrap(modeChips.Panel)), Row(L.T("Resolução"), Wrap(resChips.Panel)), Row(L.T("Taxa de atualização (Hz)"), Wrap(hzChips.Panel)), Row(L.T("Tipo de argumento (depende do jogo)"), Wrap(styleChips.Panel)),
+                CardTitle(Icons.Gpu, L.T("GRÁFICOS (ARGUMENTOS DE INICIALIZAÇÃO)")), LiveNote(), Row(L.T("Modo de janela"), modeWrap), Row(L.T("Resolução"), resWrap), Row(L.T("Taxa de atualização (Hz)"), hzWrap), Row(L.T("Tipo de argumento (depende do jogo)"), styleWrap), styleAuto,
                 new TextBlock { Text = "Extras", Foreground = Palette.Muted, FontSize = 12, Margin = new Thickness(0, 0, 0, 6) }, extra, presets, UiKit.Label(L.T("LINHA FINAL")), code, steamBox, gfxNote
             }
         });
-        var quality = UiKit.Card(new StackPanel
+        emuChips = new("LEmuPanel", [(L.T("Original"), ""), ("Xbox 360", ControllerEmulationModel.Xbox360), (L.T("Xbox Series"), ControllerEmulationModel.XboxOne)], "", v => Chosen(p => p.EmulateAs = v.Length == 0 ? null : v));
+        AutomationProperties.SetName(emuDeadzone, L.T("Zona morta dos analógicos"));
+        emuDeadzone.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            emuDeadzoneText.Text = emuDeadzone.Value <= 0 ? L.T("Zona morta: a do próprio controle") : L.T($"Zona morta: {(int)Math.Round(emuDeadzone.Value * 100)}%");
+            Chosen(p => p.ControllerDeadzone = emuDeadzone.Value > 0 ? Math.Round(emuDeadzone.Value, 2) : null);
+        };
+        emuDeadzoneText.Text = L.T("Zona morta: a do próprio controle");
+        curveChips = new("LCurvePanel", [(L.T("Linear"), ResponseCurves.Linear), (L.T("Suave"), ResponseCurves.Soft), (L.T("Agressiva"), ResponseCurves.Aggressive)], ResponseCurves.Linear, v => Chosen(p => p.ResponseCurve = v == ResponseCurves.Linear ? null : v));
+        emuBox.Children.Add(Row(L.T("Emular como"), Wrap(emuChips.Panel)));
+        emuBox.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { emuDeadzoneText, emuDeadzone } });
+        emuBox.Children.Add(Row(L.T("Curva de resposta dos analógicos"), Wrap(curveChips.Panel)));
+        BuildRemapEditor(Chosen);
+        BuildKeyboardMouseEditor(Chosen);
+        emuBox.Children.Add(new TextBlock { Text = L.T("Só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução. O controle original fica escondido do jogo e volta ao fechar. Em Controles, na aba Emular, veja a permissão necessária (/dev/uinput)."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+        if (!showcase) controller = UiKit.Card(new StackPanel { Name = "LControllerCard", Children = { CardTitle(Icons.Gamepad, L.T("CONTROLE")), LiveNote(), storeControllerNote, chkAccepts, emuCardNote, emuSteamHint, kbmBox, emuBox } });
+        var presetWrap = Wrap(gfxPresetChips.Panel); var upWrap = Wrap(gfxUpChips.Panel);
+        var qualityNote = new TextBlock { Text = L.T("O Ilmenyx lê, sem alterar nada, o arquivo de configuração do próprio jogo (Unreal e Unity) para saber a qualidade gráfica e a resolução em uso. Cada sessão medida guarda esse valor, e o desempenho medido deste jogo é separado por resolução e qualidade."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        if (!showcase) quality = UiKit.Card(new StackPanel
         {
             Name = "QualityCard",
             Children =
             {
-                CardTitle(Icons.Gpu, L.T("QUALIDADE NO JOGO")),
-                new TextBlock { Text = L.T("O Ilmenyx lê, sem alterar nada, o arquivo de configuração do próprio jogo (Unreal e Unity) para saber a qualidade gráfica e a resolução em uso. Cada sessão medida guarda esse valor, e o desempenho medido deste jogo é separado por resolução e qualidade."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) },
+                CardTitle(Icons.Gpu, L.T("QUALIDADE NO JOGO")), qualityNote,
                 LiveNote(), qualityDetected, qualityActive,
-                Row(L.T("Qualidade gráfica"), Wrap(gfxPresetChips.Panel)), Row(L.T("Upscaling (DLSS / FSR)"), Wrap(gfxUpChips.Panel)),
+                Row(L.T("Qualidade gráfica"), presetWrap), Row(L.T("Upscaling (DLSS / FSR)"), upWrap),
             }
         });
         var measured = UiKit.Card(new StackPanel { Name = "FpsMeasuredCard", Children = { CardTitle(Icons.Fps, L.T("DESEMPENHO MEDIDO")), fpsGroupBox, fpsBig, fpsRange, fpsInfo, fpsEmpty } });
@@ -630,12 +756,14 @@ public sealed class LauncherPage : Grid
         AutomationProperties.SetName(fpsGroupBox, L.T("Resolução e qualidade do desempenho mostrado"));
         AutomationProperties.SetName(fpsBig, L.T("FPS típico medido")); 
         var addHelper = new Button { Name = "BtnAddHelper", Content = L.T("Adicionar"), FontSize = 12, Padding = new Thickness(14, 7) }; addHelper.Click += (_, _) => AddHelper();
-        var help = UiKit.Card(new StackPanel
+        var helpNote = new TextBlock { Text = L.T("Abrem antes do jogo (ex.: monitoramento) e podem fechar junto com ele. Iniciados sem shell, com os argumentos que você escrever após o caminho."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+        var helpAdd = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), ItemSpacing = 12, LineSpacing = 6, Children = { helperClose, addHelper } };
+        if (!showcase) help = UiKit.Card(new StackPanel
         {
             Children =
             {
-                CardTitle(Icons.Apps, L.T("PROGRAMAS AUXILIARES")), LiveNote(), new TextBlock { Text = L.T("Abrem antes do jogo (ex.: monitoramento) e podem fechar junto com ele. Iniciados sem shell, com os argumentos que você escrever após o caminho."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) },
-                helpers, helperPath, new WrapPanel { Margin = new Thickness(0, 10, 0, 0), ItemSpacing = 12, LineSpacing = 6, Children = { helperClose, addHelper } }
+                CardTitle(Icons.Apps, L.T("PROGRAMAS AUXILIARES")), LiveNote(), helpNote,
+                helpers, helperPath, helpAdd
             }
         });
         status.Margin = new Thickness(4, 12, 0, 4);
@@ -646,8 +774,13 @@ public sealed class LauncherPage : Grid
         ToolTip.SetTip(coverUrl, L.T("Baixa a imagem do link (só https) quando você confirma."));
         var coverCard = UiKit.Card(new StackPanel { Children = { CardTitle(Icons.Games, L.T("CAPA")), new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { coverFile, coverUrl, coverReset } }, coverStatus } });
         coverCard.Margin = new Thickness(0, 12, 0, 0);
-        if (showcase) { BuildVitrine(coverCard, measured, perf, quality, gfx, help); return; }
-        detail.Content = new StackPanel { Margin = new Thickness(0, 0, 8, 0), Children = { hero, playProgress, status, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, gfx, help } };
+        if (showcase)
+        {
+            BuildVitrine();
+            BuildHub(new(measured, exeActions, perfNote, modeWrap, resWrap, hzWrap, styleWrap, presetWrap, upWrap, qualityNote, presets, code, helpNote, helpAdd, coverCard));
+            return;
+        }
+        detail.Content = new StackPanel { Margin = new Thickness(0, 0, 8, 0), Children = { hero, playProgress, status, emuStatus, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, controller, gfx, help } };
         Grid.SetColumn(detail, 2); Grid.SetRow(detail, 1); Children.Add(detail);
     }
 
@@ -662,9 +795,8 @@ public sealed class LauncherPage : Grid
     }
 
     /// <summary>The vitrine of the games-only window: the hero of the selected game, the library below it (one scroll) and the per-game settings drawer over both.</summary>
-    private void BuildVitrine(Border coverCard, Border measured, Border perf, Border quality, Border gfx, Border help)
+    private void BuildVitrine()
     {
-        foreach (var card in new[] { coverCard, measured, perf, quality, gfx, help }) card.Padding = new Thickness(14, 12);
         title.FontSize = 30; title.MaxLines = 2; title.Foreground = Palette.Fg; title.Margin = new Thickness(0, 6, 0, 0);
         sub.FontSize = 14; sub.Foreground = Palette.Muted; sub.Margin = new Thickness(0, 4, 0, 0); also.Foreground = Palette.Muted;
         play.FontSize = 15; play.Padding = new Thickness(30, 12); play.Margin = new Thickness(0); play.VerticalAlignment = VerticalAlignment.Center; play.HorizontalAlignment = HorizontalAlignment.Left;
@@ -674,11 +806,12 @@ public sealed class LauncherPage : Grid
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) play.Resources[key] = Palette.Fg;
         foreach (var key in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) play.Resources[key] = Palette.OnFg;
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) play.Resources[key] = Brushes.Transparent;
-        settingsBtn.Click += (_, _) => OpenDrawer();
+        settingsBtn.Click += (_, _) => OpenHub();
         ToolTip.SetTip(settingsBtn, L.T("Perfil, gráficos, capa, desempenho medido e as outras opções deste jogo."));
-        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } };
+        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } }; heroActions = actions;
         status.Margin = new Thickness(0, 12, 0, 0); playProgress.Margin = new Thickness(0, 14, 0, 0); playProgress.Width = 320; playProgress.HorizontalAlignment = HorizontalAlignment.Left;
-        var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status } };
+        var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status, emuStatus } };
+        heroText = text;
         var scrimH = new Border { IsHitTestVisible = false, Background = HeroScrim.Horizontal() }; var scrimV = new Border { IsHitTestVisible = false, Background = HeroScrim.Vertical() };
         heroFront.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Normal, Easing = IlmenyxTheme.Premium }];
         hero = new Border
@@ -688,61 +821,12 @@ public sealed class LauncherPage : Grid
         };
         hero.ActualThemeVariantChanged += (_, _) => { scrimH.Background = HeroScrim.Horizontal(); scrimV.Background = HeroScrim.Vertical(); hero.BoxShadow = IlmenyxTheme.SoftShadow; };
         AutomationProperties.SetName(hero, L.T("Jogo selecionado"));
-        vitrine = new ScrollViewer { Name = "LGameScroll", Content = new StackPanel { Children = { hero, libraryBody } } };
+        // The hero stays put; only the library (title, filters, covers) scrolls under it.
+        scrollBody = new StackPanel { Children = { libraryBody } };
+        var librarySroll = new ScrollViewer { Name = "LGameScroll", Content = scrollBody }; Grid.SetRow(librarySroll, 1);
+        vitrine = new Grid { Name = "LVitrine", RowDefinitions = new("Auto,*"), Children = { hero, librarySroll } };
 
-        // Per-game settings: a drawer on the right (full width on narrow windows) over a dimmed vitrine; Esc, the close button and a click outside close it.
-        var manage = new WrapPanel { Name = "LManageActions", ItemSpacing = 8, LineSpacing = 6, Children = { gameShortcut, renameGame, removeGame, hideGame } };
-        drawerClose = new Button
-        {
-            Name = "BtnDrawerClose", Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17), Background = Palette.Field, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M2,2 L12,12 M12,2 L2,12"), Stroke = Palette.Muted, StrokeThickness = 2, StrokeLineCap = PenLineCap.Round, Width = 14, Height = 14 },
-        };
-        AutomationProperties.SetName(drawerClose, L.T("Fechar as configurações do jogo")); ToolTip.SetTip(drawerClose, L.T("Fechar (Esc)"));
-        drawerClose.Click += (_, _) => CloseDrawer();
-        var head = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(20, 16, 14, 10), Children = { new StackPanel { Children = { new TextBlock { Name = "LDrawerTitle", Text = L.T("Configurações do jogo"), FontSize = 17, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap }, drawerGame } }, drawerClose } };
-        Grid.SetColumn(drawerClose, 1);
-        heroTags.Margin = new Thickness(2, 0, 0, 0);
-        detail.IsVisible = true; detail.Padding = new Thickness(0, 0, 4, 0);
-        detail.Content = new StackPanel { Margin = new Thickness(16, 0, 12, 20), Children = { heroTags, UiKit.SectionHeader(L.T("Gerenciar")), manage, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, gfx, help } };
-        Grid.SetRow(detail, 1);
-        drawerPanel = new Border
-        {
-            Name = "LGamePanel", Background = Palette.Panel, BorderBrush = Palette.Line, BorderThickness = new Thickness(1, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Right, Width = ShowcaseLayout.DrawerWidth,
-            BoxShadow = IlmenyxTheme.SoftShadow, Child = new Grid { RowDefinitions = new("Auto,*"), Children = { head, detail } },
-        };
-        AutomationProperties.SetName(drawerPanel, L.T("Configurações do jogo"));
-        var scrim = new Border { Name = "LDrawerScrim", Background = HeroScrim.Glass(0x99) };
-        scrim.PointerPressed += (_, e) => { CloseDrawer(); e.Handled = true; };
-        drawerHost = new Grid { IsVisible = false, Children = { scrim, drawerPanel } };
-        drawerHost.KeyDown += TrapTab;
-        Children.Add(vitrine); Children.Add(drawerHost);
-    }
-
-    /// <summary>Opens the settings drawer of the selected game; the vitrine behind it is disabled (no focus, no clicks) until it closes.</summary>
-    public void OpenDrawer()
-    {
-        if (!showcase || current is null || DrawerOpen) return;
-        drawerHost.IsVisible = true; vitrine.IsEnabled = false;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => drawerClose.Focus(), Avalonia.Threading.DispatcherPriority.Loaded);
-    }
-
-    /// <summary>Closes the drawer; the focus goes back to the button that opened it unless another page took over.</summary>
-    public void CloseDrawer(bool restoreFocus = true)
-    {
-        if (!DrawerOpen) return;
-        drawerHost.IsVisible = false; vitrine.IsEnabled = true;
-        if (restoreFocus) settingsBtn.Focus();
-    }
-
-    /// <summary>Tab and Shift+Tab cycle inside the open drawer instead of reaching the controls behind it.</summary>
-    private void TrapTab(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Tab) return;
-        var items = drawerPanel.GetVisualDescendants().OfType<Control>().Where(c => c.Focusable && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && KeyboardNavigation.GetIsTabStop(c)).ToList();
-        if (items.Count == 0) return;
-        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control; bool back = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        int i = focused is null ? -1 : items.IndexOf(focused);
-        if (back ? i <= 0 : i < 0 || i == items.Count - 1) { items[back ? items.Count - 1 : 0].Focus(NavigationMethod.Tab); e.Handled = true; }
+        Children.Add(vitrine);
     }
 
     /// <summary>Hero tags: store and the parts of the profile that are on (refreshed whenever the profile changes).</summary>
@@ -762,6 +846,7 @@ public sealed class LauncherPage : Grid
         if (tags.Count == 1) tags.Add(L.T("Perfil padrão"));
         if (p.Helpers.Count > 0) tags.Add(p.Helpers.Count == 1 ? L.T("1 programa auxiliar") : p.Helpers.Count + L.T(" programas auxiliares"));
         foreach (var t in tags) heroTags.Children.Add(UiKit.Tag(t, onImage: heroArt));
+        RefreshHub();
     }
 
     private string SettingsKey(LibGame g) => g.Key;
@@ -820,7 +905,7 @@ public sealed class LauncherPage : Grid
     {
         if (showcase) { FilterPosters(); return; }
         string? keep = current?.Key;
-        list.Children.Clear();
+        list.Children.Clear(); badges.Clear();
         var shown = Shown();
         // Asymmetric grid: the selected game (or the first one) is a wide featured tile, the others pair up below it.
         string? big = current is null ? null : shown.Any(g => g.Key == keep) ? keep : shown.FirstOrDefault()?.Key; // browsing: all covers equal
@@ -852,6 +937,7 @@ public sealed class LauncherPage : Grid
                 new TextBlock { Text = g.Subtitle, FontSize = 11, Foreground = Palette.Faint, Margin = new Thickness(2, 0, 2, 0) },
             },
         };
+        if (body.Children[0] is Border { Height: not 0 } cov) { body.Children.RemoveAt(0); body.Children.Insert(0, new Grid { Children = { cov, CoverBadge(g) } }); }
         if (body.Children[0] is Border { Height: 0 } none) none.IsVisible = false; // compact one-column list: names only, except the featured tile
         return new Button
         {
@@ -871,8 +957,12 @@ public sealed class LauncherPage : Grid
             if (libraryBody is null) return;
             double w = Bounds.Width > 0 ? Bounds.Width : 1180;
             var m = ShowcaseLayout.Compute(w);
-            hero.IsVisible = current is not null; hero.MinHeight = ShowcaseLayout.HeroHeight(Bounds.Height);
-            drawerPanel.Width = m.DrawerFull ? double.NaN : m.Drawer; drawerPanel.HorizontalAlignment = m.DrawerFull ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+            // The hero is fixed: it takes ~45% of the page but always leaves the library room for a row of covers; short pages compact it (name and buttons only).
+            double heroH = ShowcaseLayout.HeroHeight(Bounds.Height); bool compact = ShowcaseLayout.CompactHero(Bounds.Height);
+            bool pinned = Bounds.Height <= 0 || Bounds.Height >= ShowcaseLayout.PinMin; PinHero(pinned); if (!pinned) { heroH = ShowcaseLayout.CompactHeroMin; compact = true; }
+            hero.IsVisible = current is not null; hero.MinHeight = heroH; hero.MaxHeight = pinned && Bounds.Height > 0 ? Math.Max(heroH, ShowcaseLayout.MaxHero(Bounds.Height)) : double.PositiveInfinity;
+            heroCompact = compact; ApplyHeroCompact();
+            HubLayout(w);
             if (Math.Abs(m.Cover - posterWidth) >= 1) { posterWidth = m.Cover; Filter(); }
             return;
         }
@@ -892,10 +982,17 @@ public sealed class LauncherPage : Grid
     private sealed class PosterState(Border ring, Grid cover, StackPanel labels)
     {
         public bool Selected, Hover, Focused;
-        public void Apply()
+        /// <summary>D1 motion: hover 140 ms, focus and selection 160 ms.</summary>
+        public const int HoverMs = 140, FocusMs = 160;
+        public void Apply(int ms = FocusMs)
         {
+            var t = TimeSpan.FromMilliseconds(ms);
+            ring.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
+            labels.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
+            cover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = t, Easing = IlmenyxTheme.Premium }];
             bool on = Selected || Focused;
-            ring.Opacity = on ? 1 : Hover ? 0.45 : 0;
+            // Focus wins: a selected cover that is not focused keeps a dimmer ring, so the pad focus is never ambiguous with two equal rings.
+            ring.Opacity = Focused ? 1 : Selected ? 0.5 : Hover ? 0.45 : 0;
             cover.RenderTransform = TransformOperations.Parse(on ? "scale(1.06)" : Hover ? "scale(1.03)" : "scale(1)");
             labels.Opacity = on ? 1 : 0.7;
         }
@@ -911,15 +1008,17 @@ public sealed class LauncherPage : Grid
         bool anyRecent = Visible().Any(g => LastPlayedOf(g) is not null);
         if (recent is not null) recent.IsVisible = anyRecent;
         if (!anyRecent && filter == GameFilter.Recent) filter = GameFilter.All;
+        // "Controle" only exists once some game qualifies (store says so, the user marked it, emulation or keyboard/mouse mapping); no pad needed.
+        if (!SyncControllerChip() && filter == GameFilter.Controller) filter = GameFilter.All;
         foreach (var chip in chips.Children.OfType<ToggleButton>()) { bool on = chip.Name == "LFilter_" + filter; chip.IsChecked = on; UiKit.ChipStyle(chip, on); }
-        posters.Children.Clear(); posterStates.Clear();
-        var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf)).ToList();
+        posters.Children.Clear(); posterStates.Clear(); badges.Clear();
+        var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf, UsesController)).ToList();
         if (filter == GameFilter.Recent) shown = shown.OrderByDescending(g => LastPlayedOf(g)).ToList();
         foreach (var g in shown)
         {
             var item = Poster(g, posterWidth);
             if (IsHidden(g)) item.Opacity = 0.55;
-            var game = g; item.Click += (_, _) => { Select(game); vitrine.Offset = default; }; // the hero is at the top: bring it into view
+            var game = g; item.Click += (_, _) => Select(game); // a cover only selects the game (the fixed hero shows it); the game's page opens from its Configurações do jogo button
             posters.Children.Add(item);
         }
         UpdateRings();
@@ -939,12 +1038,12 @@ public sealed class LauncherPage : Grid
         var art = ArtFor(g, hero: false);
         var face = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = art is null ? Palette.Card : new ImageBrush { Source = art, Stretch = Stretch.UniformToFill } };
         if (art is null) face.Child = new TextBlock { Text = GameArt.Initials(g.Name), FontSize = Math.Max(24, h * 0.36), FontWeight = FontWeight.Bold, Foreground = Palette.Muted, LetterSpacing = 1, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        // White ring (3 px) 3 px outside the cover: the cover keeps its size and place, the ring is drawn around it.
-        const double RingWidth = 3, RingGap = 3;
+        // White ring (2 px) 2 px outside the cover: the cover keeps its size and place, the ring is drawn around it.
+        const double RingWidth = 2, RingGap = 2;
         var ring = new Border { CornerRadius = new CornerRadius(12 + RingWidth + RingGap), BorderBrush = Palette.Fg, BorderThickness = new Thickness(RingWidth), Margin = new Thickness(-(RingWidth + RingGap)), Opacity = 0, IsHitTestVisible = false, Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium }] };
         var cover = new Grid
         {
-            Width = w, Height = h, Children = { ring, face }, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)"),
+            Width = w, Height = h, Children = { ring, face, CoverBadge(g) }, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)"),
             Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium }],
         };
         var name = new TextBlock { Text = g.Name, FontSize = 12.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -958,11 +1057,17 @@ public sealed class LauncherPage : Grid
         };
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBackgroundDisabled" }) b.Resources[key] = Brushes.Transparent;
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[key] = Brushes.Transparent;
+        b.Classes.Add("cover"); b.FocusAdorner = null; // the cover draws its own ring (around the art only, not the name)
         AutomationProperties.SetName(b, g.Name + " (" + g.Subtitle + ")");
-        b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(); };
-        b.PointerExited += (_, _) => { state.Hover = false; state.Apply(); };
-        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); };
-        b.LostFocus += (_, _) => { state.Focused = false; state.Apply(); };
+        b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(PosterState.HoverMs); };
+        b.PointerExited += (_, _) => { state.Hover = false; state.Apply(PosterState.HoverMs); };
+        // The window takes the tone of the cover in focus (keyboard or controller) and goes back to the open game's when focus leaves the grid.
+        b.GotFocus += (_, _) => { state.Focused = true; state.Apply(); b.BringIntoView(new Rect(-10, -10, b.Bounds.Width + 20, b.Bounds.Height + 20)); if (!HubOpen) _ = TintAsync(ArtFor(g, hero: false)); };
+        b.LostFocus += (_, _) =>
+        {
+            state.Focused = false; state.Apply();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!HubOpen && current is { } c && !posters.Children.OfType<Button>().Any(x => x.IsFocused)) _ = TintAsync(ArtFor(c, hero: true)); }, Avalonia.Threading.DispatcherPriority.Background);
+        };
         return b;
     }
 
@@ -1048,7 +1153,6 @@ public sealed class LauncherPage : Grid
         _ = TintAsync(art);
         bool last = GameFilters.MostRecent(Visible(), LastPlayedOf)?.Key == g.Key;
         heroLabel.Text = last ? L.T("Continuar jogando") : g.Kind ?? g.Store;
-        drawerGame.Text = g.Name;
         heroInitials.Text = GameArt.Initials(g.Name); heroInitials.IsVisible = art is null;
         heroBack.Background = art is null ? null : heroFront.Background; // the previous picture stays under the new one while it fades in
         var fade = heroFront.Transitions; heroFront.Transitions = null; heroFront.Opacity = art is null || heroBack.Background is null ? 1 : 0;
@@ -1056,12 +1160,13 @@ public sealed class LauncherPage : Grid
         heroFront.Transitions = fade;
         if (heroFront.Opacity < 1) Avalonia.Threading.Dispatcher.UIThread.Post(() => heroFront.Opacity = 1, Avalonia.Threading.DispatcherPriority.Render);
         UpdateHeroStats();
+        if (hubHost is not null) PaintHubHero(g, art);
     }
 
-    private void FocusTile(LibGame g)
+    private void FocusTile(LibGame g, bool directional = false)
     {
         string name = "LGame_" + SafeName(g.Key);
-        foreach (var b in (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>()) if (b.Name == name) { b.Focus(); return; }
+        foreach (var b in (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>()) if (b.Name == name) { b.Focus(directional ? NavigationMethod.Directional : NavigationMethod.Unspecified); return; }
     }
 
     public static string SafeName(string key) => new(key.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
@@ -1069,7 +1174,7 @@ public sealed class LauncherPage : Grid
     public void Select(LibGame? g)
     {
         current = g; HideSuggestion();
-        if (g is null) { profile = null; also.IsVisible = false; ApplyLayout(force: true); if (showcase) UpdateRings(); UpdateButtons(); return; }
+        if (g is null) { profile = null; also.IsVisible = false; CloseHub(false); ApplyLayout(force: true); if (showcase) UpdateRings(); UpdateButtons(); return; }
         ApplyLayout(force: true);
         if (!settings.GameProfiles.TryGetValue(SettingsKey(g), out var p)) { p = new GameProfile(); settings.GameProfiles[SettingsKey(g)] = p; }
         loading = true; profile = p;
@@ -1091,9 +1196,10 @@ public sealed class LauncherPage : Grid
         if (g.IsWindowsManual) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
+        emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam && !p.KeyboardMouseOn; ShowKeyboardMouse(p); emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
-            : p.Runner is { Length: > 0 } chosen && Path.IsPathFullyQualified(chosen) ? Path.GetFileName(chosen) : (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))();
+            : LinuxGameExtras.RunnerLabel(p.Runner, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
         RebuildHelpers(); RebuildAchFix();
         steamBox.IsVisible = g.IsSteam; steamNow.Text = g.IsSteam ? L.T("Opções atuais na Steam: ") + (steam.GetLaunchOptions(g.Id) is { Length: > 0 } cur ? cur : L.T("(nenhuma)")) : "";
@@ -1138,11 +1244,17 @@ public sealed class LauncherPage : Grid
     private async Task DetectQualityAsync(LibGame g, GameProfile p)
     {
         detectedQuality = null; qualityDetected.Text = L.T("Procurando a configuração do jogo…"); UpdateQualityActive();
+        engine = null; autoStyle = null; UpdatePreview();
         int gen = ++detectGen;
+        var hint = await Task.Run(() => GameEngineDetector.Detect(p.ExePath ?? g.ExePath ?? LinuxGameLibrary.FindMainExe(g.InstallDir, g.Name)));
+        if (gen != detectGen || current?.Key != g.Key) return;
+        engine = hint; autoStyle = hint?.Style; UpdatePreview();
         {
             var det = await (DetectQuality?.Invoke(g, p) ?? DetectRealAsync(g, p));
             if (gen != detectGen || current?.Key != g.Key) return;
             detectedQuality = det;
+            if (GameLaunchOptions.StyleOfEngine(det?.Engine) is { } detStyle) { autoStyle = detStyle; engine = new(det!.Engine, detStyle); }
+            UpdatePreview();
             qualityDetected.Text = det is null
                 ? L.T("Não detectado: o Ilmenyx só sabe ler jogos Unreal e Unity, e o jogo precisa já ter sido aberto uma vez. Escolha a qualidade abaixo, se quiser.")
                 : L.T($"Detectado em {Path.GetFileName(det.File)}: ") + string.Join(", ", new[] { det.Level.Length > 0 ? QualityLabel(det.Level) + (det.Preset is null && det.Engine == "Unity" ? L.T(" (posição na lista do jogo, não um preset)") : "") : null,
@@ -1219,11 +1331,24 @@ public sealed class LauncherPage : Grid
             : L.T("Desligado: este jogo não terá desempenho medido, a menos que você marque o MangoHud.");
     }
 
+    /// <summary>"Unreal (automático)" under the style chips while the user has not picked one and the engine is known; the chips show the style in use.</summary>
+    private void UpdateStyleAuto()
+    {
+        if (profile is null) return;
+        bool auto = !GameLaunchOptions.StyleIsExplicit(profile) && engine is not null;
+        styleAuto.IsVisible = auto;
+        if (auto) styleAuto.Text = engine!.Name + L.T(" (automático)") + (engine.HasLaunchStyle ? "" : "\n" + NoLaunchStyleNote);
+        styleChips?.Select(auto ? engine!.Style : profile.Style);
+    }
+
+    private static string NoLaunchStyleNote => L.T("Este motor não aceita resolução pela linha de comando; use o menu do jogo.");
+
     private void UpdatePreview()
     {
         if (profile is null) return;
-        string a = GameLaunchOptions.BuildArgs(profile);
-        string o = current?.IsSteam == true ? GameLaunchOptions.BuildSteamOptions(profile, gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow()) : a;
+        UpdateStyleAuto();
+        var launch = GameLaunchOptions.WithAutoStyle(profile, autoStyle); string a = GameLaunchOptions.BuildArgs(launch);
+        string o = current?.IsSteam == true ? GameLaunchOptions.BuildSteamOptions(launch, gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow()) : a;
         preview.Text = o.Length > 0 ? o : L.T("(nenhum argumento)");
         var choices = ExtraChoices();
         extrasNote.Text = choices.Count == 0 ? L.T("Desligadas. Opções novas do Proton, para testar jogo a jogo; cada uma explica o que faz antes de ligar.")
@@ -1286,7 +1411,7 @@ public sealed class LauncherPage : Grid
         string? exe = p.ExePath ?? current?.ExePath;
         string prefix = p.WinePrefix is { Length: > 0 } w ? w : exe is null ? "" : LinuxGameLauncher.ProtonEnvironment(exe, p.ProtonGameId, LinuxGameLauncher.DefaultPrefixRoot())[0].Value;
         prefixText.Text = (p.WinePrefix is { Length: > 0 } ? "" : L.T("Padrão: ")) + prefix; ToolTip.SetTip(prefixText, prefix);
-        loading = was;
+        loading = was; RefreshHub();
     }
 
     /// <summary>Test seam: the "Baixar versão…" window (default: the real one, which talks to GitHub).</summary>
@@ -1323,7 +1448,7 @@ public sealed class LauncherPage : Grid
     private Bitmap? ArtFor(LibGame g, bool hero, bool portrait = false)
     {
         if (CoverOf(g) is { } cover && GameArt.FromFile(cover, hero) is { } custom) return custom;
-        if (g.IsSteam) return GameArt.Steam(steamRoot, g.Id, hero, portrait);
+        if (g.IsSteam) { QueueControllerSupport(g); return GameArt.Steam(steamRoot, g.Id, hero, portrait); }
         if (g.Store == "Linux")
         {
             if (nativeArt.Cached(g.Id) is { } shot) return GameArt.FromFile(shot, hero);
@@ -1645,7 +1770,7 @@ public sealed class LauncherPage : Grid
     private async Task ApplySteamAsync(Button button)
     {
         if (current is not { IsSteam: true } g || profile is null || owner() is not { } window) return;
-        string options = GameLaunchOptions.BuildSteamOptions(profile, gpuVendor, profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        string options = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
         button.IsEnabled = false;
         try
         {
@@ -1693,11 +1818,11 @@ public sealed class LauncherPage : Grid
         if (folder is null) { target.Text = L.T("Não achei a pasta da área de trabalho. Use o menu de aplicativos."); return null; }
         var self = AppShortcuts.SelfCommand(DesktopBackend.AppId);
         string text = game is null
-            ? AppShortcuts.Entry(L.T("Jogos — Ilmenyx Controller"), [.. self, AppShortcuts.GamesArg], DesktopBackend.AppId, L.T("Biblioteca de jogos do Ilmenyx Controller"), DesktopBackend.AppId)
-            : AppShortcuts.Entry(game.Name, [.. self, AppShortcuts.PlayArg, game.Key], ShortcutIcon(game), L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"), DesktopBackend.AppId);
+            ? AppShortcuts.Entry(L.T("Jogos — Ilmenyx Controller"), [.. self, AppShortcuts.GamesArg], DesktopBackend.AppId, L.T("Biblioteca de jogos do Ilmenyx Controller"), DesktopBackend.GamesAppId)
+            : AppShortcuts.Entry(game.Name, [.. self, AppShortcuts.PlayArg, game.Key], ShortcutIcon(game), L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"), DesktopBackend.GamesAppId);
         try
         {
-            string path = AppShortcuts.Write(folder, game is null ? "ilmenyx-jogos.desktop" : AppShortcuts.GameFileName(game.Key), text);
+            string path = AppShortcuts.Write(folder, game is null ? AppShortcuts.GamesFile : AppShortcuts.GameFileName(game.Key), text);
             target.Text = desktop ? L.T("Atalho criado na área de trabalho. Se o sistema perguntar, permita abrir.") : L.T("Atalho criado no menu de aplicativos.");
             ToolTip.SetTip(target, path);
             return path;
@@ -1739,21 +1864,22 @@ public sealed class LauncherPage : Grid
         stopWatch.IsVisible = k is not null && (opening || watchers.ContainsKey(k));
         closeGame.IsVisible = on && !closing.Contains(k!);
         playProgress.IsVisible = opening && !on && !opened.Contains(k!);
+        UpdateHubButtons();
         if (playFocus && !play.IsEnabled) (stopWatch.IsVisible ? stopWatch : FocusFallback).Focus();
         else if (stopFocus && !stopWatch.IsVisible) (play.IsEnabled ? play : FocusFallback).Focus();
         UpdateLive();
     }
 
     /// <summary>"Fechar jogo": confirmation, SIGTERM to the game's own processes, up to 10 s of waiting, then a second confirmation for SIGKILL.</summary>
-    private async Task CloseGameAsync()
+    private async Task CloseGameAsync(LibGame? target = null, bool confirmed = false)
     {
-        if (current is not { } g || owner() is not { } window || !closing.Add(g.Key)) return;
+        if ((target ?? current) is not { } g || owner() is not { } window || !closing.Add(g.Key)) return;
         string key = g.Key; bool hadFocus = closeGame.IsFocused;
         void Say(string text) { if (current?.Key == key) status.Text = text; }
         try
         {
             closeGame.IsVisible = false;
-            if (!await ConfirmDialog.AskAsync(window, L.T("Fechar jogo"), L.T($"Fechar {g.Name}? O progresso que não foi salvo no jogo pode ser perdido."), L.T("Fechar jogo"), L.T("Cancelar"))) return;
+            if (!confirmed && !await ConfirmDialog.AskAsync(window, L.T("Fechar jogo"), L.T($"Fechar {g.Name}? O progresso que não foi salvo no jogo pode ser perdido."), L.T("Fechar jogo"), L.T("Cancelar"))) return;
             Say(L.T($"Fechando {g.Name}…"));
             Task<IReadOnlyList<int>> Find(CancellationToken ct) => GameProcesses.FindAsync("/proc", g, ExeOf(g), ct);
             bool gone = await GameCloser.CloseAsync(Find, GameCloser.SignalAsync, false, TimeSpan.FromSeconds(10), lifetime);
@@ -1778,6 +1904,12 @@ public sealed class LauncherPage : Grid
     /// <summary>Name of a game that is open or being followed (the window must not close silently over it), or null.</summary>
     /// <summary>True when a game is being followed (not only open): closing the window then stops that following.</summary>
     public bool ActiveGameFollowed => following.Count > 0;
+
+    private LibGame? RunningGame => running.Select(k => games.FirstOrDefault(x => x.Key == k)).FirstOrDefault(g => g is not null);
+    /// <summary>Name of a game that is running now (opened by Ilmenyx), or null; what the controller hotkey asks about.</summary>
+    public string? RunningGameName => RunningGame?.Name;
+    /// <summary>Closes the running game through the normal path (SIGTERM, wait, then the force question) without asking the first confirmation again: the caller already asked.</summary>
+    public Task CloseRunningGameAsync() => RunningGame is { } g ? CloseGameAsync(g, true) : Task.CompletedTask;
 
     public string? ActiveGameName => following.Keys.Concat(running).Select(k => games.FirstOrDefault(x => x.Key == k)?.Name).FirstOrDefault(n => n is not null);
 
@@ -1883,6 +2015,7 @@ public sealed class LauncherPage : Grid
         ticking = true;
         try
         {
+            if (attached && IsEffectivelyVisible) await PollPadsAsync();
             var keys = new HashSet<string>(following.Keys); keys.UnionWith(watchers.Keys); keys.UnionWith(running);
             if (attached && IsEffectivelyVisible && current is { } c) keys.Add(c.Key);
             foreach (var key in keys)
@@ -1914,6 +2047,7 @@ public sealed class LauncherPage : Grid
         status.Text = L.T($"Abrindo {g.Name}…");
         UpdateButtons(); EnsureTimer();
         var ready = new TaskCompletionSource();
+        EmulationHandle? emulation = null;
         try
         {
             if (running.Contains(key) || await RunningNowAsync(g, follow.Token)) { SetRunning(key, true); status.Text = L.T("Já está em execução."); return; }
@@ -1925,6 +2059,7 @@ public sealed class LauncherPage : Grid
             // The emulator reads its settings at startup: wait a little for the achievement list so the fix is in place for this launch.
             await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(5), follow.Token));
             launched.Add(key);
+            emulation = await StartEmulationAsync(g, launchProfile, follow.Token);
             var session = await launch(g, launchProfile, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (current?.Key == key) status.Text = t;
@@ -1947,9 +2082,112 @@ public sealed class LauncherPage : Grid
         {
             following.Remove(key); follow.Dispose(); launchProfiles.Remove(key);
             RecordPlay(key);
+            if (emulation is not null) { await emulation.DisposeAsync(); SetEmuNote(key, null); } // the virtual pad goes away with the game
             try { ApplyRunning(g, await RunningNowAsync(g, lifetime)); } catch (OperationCanceledException) { } // a running game keeps its watch and the Jogar stays off
             UpdateButtons(); EnsureTimer();
         }
+    }
+
+    /// <summary>
+    /// Xbox emulation of this launch: only a game marked in its profile, opened by Ilmenyx, and not a Steam game (Steam's own environment is not ours).
+    /// Returns the handle to dispose when the game stops being followed, or null (the reason is shown in the status line).
+    /// </summary>
+    private async Task<EmulationHandle?> StartEmulationAsync(LibGame g, GameProfile launchProfile, CancellationToken ct)
+    {
+        bool kbm = launchProfile.KeyboardMouseOn; // wins over the Xbox emulation of the same game
+        if (!kbm && !ControllerEmulationModel.ShouldRun(launchProfile.EmulateAs, launchProfile.Corrections)) return null;
+        if (g.IsSteam) { SetEmuNote(g.Key, L.T("Na Steam, use o Steam Input: a emulação do Ilmenyx não vale para jogos da Steam.")); return null; }
+        var h = kbm ? await Emulation.StartKeyboardMouseAsync(KeyboardMouseConfig.Parse(launchProfile.KeyboardMouseMap), ct) : await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
+        if (h.Status != EmulationStatus.Active)
+        {
+            SetEmuNote(g.Key, L.T($"Emulação de controle não iniciada: {h.Reason}") + (h.Status == EmulationStatus.NoUinputAccess ? L.T(" Veja a aba Controles, Emular, para liberar.") : "") + L.T(" O jogo abre com o controle original."));
+            return null;
+        }
+        launchProfile.SessionEnvironment = ControllerEmulationModel.Environment(h.Emulated);
+        SetEmuNote(g.Key, L.T($"Emulação de controle ativa: {h.Reason}"));
+        return h;
+    }
+
+    /// <summary>"Remapear botões": one dropdown per remappable button (default = itself) and presets. Everything goes through <paramref name="chosen"/>, which saves the profile.</summary>
+    private void BuildRemapEditor(Action<Action<GameProfile>> chosen)
+    {
+        var presets = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 4, 0, 6) };
+        Button Preset(string name, string label, Action<GameProfile> act)
+        {
+            var b = new Button { Name = name, Content = label, FontSize = 11, Padding = new Thickness(11, 4), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), Background = Palette.Card, Foreground = Palette.Muted, BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
+            b.Click += (_, _) => { chosen(act); if (profile is not null) ShowRemap(profile); }; return b;
+        }
+        presets.Children.Add(Preset("LRemapSwapAB", L.T("Trocar A↔B"), p => p.ButtonRemap = Clean(ControllerEmulationModel.Swap(p.ButtonRemap, GamepadButtons.South, GamepadButtons.East))));
+        presets.Children.Add(Preset("LRemapSwapXY", L.T("Trocar X↔Y"), p => p.ButtonRemap = Clean(ControllerEmulationModel.Swap(p.ButtonRemap, GamepadButtons.West, GamepadButtons.North))));
+        presets.Children.Add(Preset("LRemapReset", L.T("Restaurar"), p => p.ButtonRemap = null));
+        var grid = new WrapPanel { ItemSpacing = 14, LineSpacing = 6 };
+        foreach (var btn in GamepadButtons.Remappable)
+        {
+            var combo = new ComboBox { Name = "LRemap_" + btn, ItemsSource = GamepadButtons.Remappable.Select(ControllerEmulationModel.ButtonLabel).ToList(), SelectedIndex = GamepadButtons.Remappable.ToList().IndexOf(btn), MinWidth = 96, FontSize = 12 };
+            AutomationProperties.SetName(combo, L.T($"Botão {ControllerEmulationModel.ButtonLabel(btn)} age como"));
+            string src = btn; combo.SelectionChanged += (_, _) =>
+            {
+                if (loading || combo.SelectedIndex < 0) return;
+                string target = GamepadButtons.Remappable[combo.SelectedIndex];
+                chosen(p => { var r = new Dictionary<string, string>(p.ButtonRemap ?? []); if (target == src) r.Remove(src); else r[src] = target; p.ButtonRemap = Clean(r); });
+            };
+            remapCombos[btn] = combo;
+            grid.Children.Add(new StackPanel { Spacing = 2, Children = { new TextBlock { Text = ControllerEmulationModel.ButtonLabel(btn), FontSize = 11, Foreground = Palette.Muted }, combo } });
+        }
+        remapBox.Children.Add(new TextBlock { Text = L.T("REMAPEAR BOTÕES"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Palette.Faint, Margin = new Thickness(0, 6, 0, 0) });
+        remapBox.Children.Add(new TextBlock { Text = L.T("Cada botão pode agir como outro dentro do jogo. Gatilhos e direcional não mudam."), FontSize = 11, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap });
+        remapBox.Children.Add(presets); remapBox.Children.Add(grid);
+        emuBox.Children.Add(remapBox);
+    }
+
+    private static Dictionary<string, string>? Clean(Dictionary<string, string> r) => ControllerCorrections.Of(null, null, r).Remap is { Count: > 0 } c ? new(c) : null;
+
+    /// <summary>Syncs the dropdowns with the profile without saving.</summary>
+    private void ShowRemap(GameProfile p)
+    {
+        bool was = loading; loading = true;
+        foreach (var (btn, combo) in remapCombos) combo.SelectedIndex = GamepadButtons.Remappable.ToList().IndexOf(p.ButtonRemap?.GetValueOrDefault(btn, btn) is { } t && GamepadButtons.Remappable.Contains(t) ? t : btn);
+        loading = was;
+    }
+
+    /// <summary>Gamepad icon at the bottom-right of a cover: white, no backdrop, shown only with a pad connected and a reason (see <see cref="ControllerCover"/>).</summary>
+    private Border CoverBadge(LibGame g)
+    {
+        var b = new Border
+        {
+            Name = "LBadge_" + SafeName(g.Key), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 9, 8), Child = UiKit.Icon(Icons.GamepadSolid, 18, Brushes.White),
+            Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 0, BlurRadius = 6, Color = Color.Parse("#000000"), Opacity = 0.55 }, // soft dark halo keeps it readable on any art
+        };
+        if (!badges.TryGetValue(g.Key, out var l)) badges[g.Key] = l = [];
+        l.Add(b); PaintBadge(g, b); return b;
+    }
+
+    private void PaintBadge(LibGame g, Border b)
+    {
+        string? t = ControllerCover.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g), padsOn == true);
+        b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
+    }
+
+    private async Task PollPadsAsync()
+    {
+        bool on; try { on = await Task.Run(PadsConnected, lifetime); } catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { return; }
+        if (on == padsOn) return;
+        padsOn = on;
+        foreach (var (key, l) in badges) if (games.FirstOrDefault(x => x.Key == key) is { } g) foreach (var b in l) PaintBadge(g, b);
+    }
+
+    private void RefreshBadge(LibGame? g) { if (g is not null && badges.TryGetValue(g.Key, out var l)) foreach (var b in l) PaintBadge(g, b); }
+
+    private void SetEmuNote(string key, string? text)
+    {
+        if (text is null) emuNotes.Remove(key); else emuNotes[key] = text;
+        if (current?.Key == key) ShowEmuNote();
+    }
+
+    private void ShowEmuNote()
+    {
+        string? t = current is { } g ? emuNotes.GetValueOrDefault(g.Key) : null;
+        emuStatus.Text = emuCardNote.Text = t ?? ""; emuStatus.IsVisible = emuCardNote.IsVisible = t is not null;
     }
 
     /// <summary>Last played and play time: only for a game Ilmenyx opened and followed (its process seen) until it stopped following; games opened elsewhere are not counted.</summary>
@@ -2138,8 +2376,17 @@ public static class ShowcaseLayout
         return (cols, cover, DrawerWidth, pageWidth < DrawerBreakpoint);
     }
 
-    /// <summary>Height of the hero: ~45% of the page, never under <see cref="MinHero"/> (it grows by itself when the text wraps).</summary>
-    public static double HeroHeight(double pageHeight) => Math.Max(MinHero, Math.Round(pageHeight * HeroShare));
+    /// <summary>The library must keep this much height under the fixed hero (one row of covers with its header, scrolled a little).</summary>
+    public const double LibraryReserve = 230, CompactBelow = 270, CompactHeroMin = 150, PinMin = 320 /* compact hero + margins + one row of covers */;
+
+    /// <summary>Height of the hero: ~45% of the page, never under <see cref="MinHero"/> unless the page is so short that the library would be left under <see cref="LibraryReserve"/>; then it shrinks (to at least <see cref="CompactHeroMin"/>).</summary>
+    public static double HeroHeight(double pageHeight) => pageHeight <= 0 ? MinHero : Math.Min(Math.Max(MinHero, Math.Round(pageHeight * HeroShare)), MaxHero(pageHeight));
+
+    /// <summary>The tallest the hero may grow (its text wrapping with large fonts) before it would take the library's reserve.</summary>
+    public static double MaxHero(double pageHeight) => Math.Max(CompactHeroMin, pageHeight - LibraryReserve);
+
+    /// <summary>Short pages show only the name and the buttons in the hero.</summary>
+    public static bool CompactHero(double pageHeight) => pageHeight > 0 && HeroHeight(pageHeight) < CompactBelow;
 }
 
 /// <summary>Scrims over the hero picture, tinted with the theme background so the text on it keeps its contrast whatever the picture is (checked against the worst picture, not a real one).</summary>

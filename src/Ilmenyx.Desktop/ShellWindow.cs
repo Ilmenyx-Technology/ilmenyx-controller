@@ -35,7 +35,7 @@ public sealed partial class ShellWindow : Window
     private StressPage? stressPage;
     private DashboardWindow? classic;
     private readonly string settingsPath;
-    private DeviceToastService? toasts;
+    private DeviceToastService? toasts; private ControllerBackground? controllerBackground;
     private readonly IlmenyxSettings appSettings;
 
     public string CurrentPage { get; private set; } = "";
@@ -91,15 +91,19 @@ public sealed partial class ShellWindow : Window
             if (!OperatingSystem.IsLinux()) { hardware.SetStatus(L.T("Backend disponível apenas no Linux.")); return; }
             usage.Start(stop.Token);
             toasts = new DeviceToastService(() => LinuxDeviceWatcher.Read()) { Enabled = appSettings.DeviceToasts }; toasts.Notified += t => { sessionEvents.Insert(0, (DateTimeOffset.Now, t.Title, t.Text)); if (sessionEvents.Count > 50) sessionEvents.RemoveAt(50); overviewRefresh?.Invoke(); }; toasts.Start();
-            _ = RefreshBlockedBadgeAsync();
             _ = FirstRunAsync();
             StartBackgroundFeatures();
+            if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")
+            {
+                controllerBackground = new ControllerBackground(ControllersServices.Real(), () => pages.TryGetValue("launcher", out var e) ? e.Page as LauncherPage : null, () => this, () => { RestoreFromTray(); if (pages.ContainsKey("launcher")) Select("launcher"); }, stop.Token);
+                controllerBackground.Start();
+            }
             await hardware.RefreshAsync(stop.Token);
             await sensors.RefreshAsync(stop.Token);
         };
         Closed += async (_, _) =>
         {
-            stop.Cancel(); toasts?.Dispose(); StopBackgroundFeatures(); await usage.StopAsync(); usage.Dispose(); sensors.Dispose(); smartImport.Dispose();
+            stop.Cancel(); toasts?.Dispose(); controllerBackground?.Dispose(); StopBackgroundFeatures(); await usage.StopAsync(); usage.Dispose(); sensors.Dispose(); smartImport.Dispose();
             cpu.Dispose(); memory.Dispose(); simulation.Dispose(); cpuPanel?.Dispose(); stressPage?.Stop(L.T("Parado: janela fechada"));
         };
     }
@@ -119,9 +123,9 @@ public sealed partial class ShellWindow : Window
     private static readonly Dictionary<string, string> NavIcons = new()
     {
         ["dash"] = Icons.Overview, ["system"] = Icons.System, ["sensors"] = Icons.Sensors, ["gpu"] = Icons.Gpu, ["disks"] = Icons.Disks, ["energy"] = Icons.Energy, ["net"] = Icons.Network,
-        ["procs"] = Icons.Processes, ["launcher"] = Icons.Games, ["achievements"] = Icons.Achievements, ["compat"] = Icons.Compat, ["gamecheck"] = Icons.Validate, ["canrun"] = Icons.CanRun, ["bottleneck"] = Icons.Bottleneck, ["bench"] = Icons.Bench, ["oc"] = Icons.Oc,
+        ["procs"] = Icons.Processes, ["launcher"] = Icons.Games, ["achievements"] = Icons.Achievements, ["compat"] = Icons.Compat, ["gamecheck"] = Icons.Validate, ["canrun"] = Icons.CanRun, ["controllers"] = Icons.Gamepad, ["bottleneck"] = Icons.Bottleneck, ["bench"] = Icons.Bench, ["oc"] = Icons.Oc,
         ["overlay"] = Icons.Overlay, ["validate"] = Icons.Validate, ["stress"] = Icons.Stress, ["makerports"] = Icons.Ports, ["makerdrv"] = Icons.SerialDrivers, ["optimize"] = Icons.Optimize, ["cleanup"] = Icons.Broom,
-        ["lighting"] = Icons.Lighting, ["startup"] = Icons.Startup, ["apps"] = Icons.Apps, ["driver"] = Icons.Drivers, ["nvdriver"] = Icons.Gpu, ["report"] = Icons.Report, ["blocked"] = Icons.Blocked, ["tools"] = Icons.About, ["help"] = Icons.Help,
+        ["lighting"] = Icons.Lighting, ["startup"] = Icons.Startup, ["apps"] = Icons.Apps, ["driver"] = Icons.Drivers, ["nvdriver"] = Icons.Gpu, ["report"] = Icons.Report, ["tools"] = Icons.About, ["help"] = Icons.Help,
     };
 
     /// <summary>Active item: a small accent bar at the left edge, accent text and icon. No filled capsule.</summary>
@@ -184,10 +188,10 @@ public sealed partial class ShellWindow : Window
             items.Children.Add(head); items.Children.Add(list);
         }
         Group(L.T("DIAGNÓSTICO"), ("system", L.T("Sistema")), ("sensors", L.T("Sensores")), ("gpu", "GPU"), ("disks", L.T("Discos")), ("energy", L.T("Energia")), ("net", L.T("Rede")), ("procs", L.T("Processos")));
-        Group(L.T("JOGOS"), ("launcher", L.T("Jogos")), ("achievements", L.T("Conquistas")), ("compat", L.T("Compatibilidade")), ("gamecheck", L.T("Jogo não abre?")), ("canrun", L.T("Meu PC roda isso?")), ("bottleneck", L.T("Detector de gargalo")));
+        Group(L.T("JOGOS"), ("launcher", L.T("Jogos")), ("achievements", L.T("Conquistas")), ("compat", L.T("Compatibilidade")), ("gamecheck", L.T("Jogo não abre?")), ("canrun", L.T("Meu PC roda isso?")), ("controllers", L.T("Controles")), ("bottleneck", L.T("Detector de gargalo")));
         Group(L.T("DESEMPENHO"), ("bench", "Benchmark"), ("oc", "OC"), ("overlay", "Overlay"), ("validate", L.T("Validações reduzidas")), ("stress", "Stress test"));
         Group("MAKER", ("makerports", L.T("Portas")), ("makerdrv", L.T("Drivers seriais")));
-        Group(L.T("FERRAMENTAS"), ("optimize", L.T("Otimiza")), ("cleanup", L.T("Liberar espaço")), ("lighting", L.T("Integração")), ("startup", L.T("Inicialização")), ("apps", L.T("Instalar apps")), ("driver", "Drivers"), ("nvdriver", L.T("Driver NVIDIA")), ("report", L.T("Relatório")), ("blocked", L.T("Bloqueados (!)")), ("tools", L.T("Requisitos e sobre")));
+        Group(L.T("FERRAMENTAS"), ("optimize", L.T("Otimiza")), ("cleanup", L.T("Liberar espaço")), ("lighting", L.T("Integração")), ("startup", L.T("Inicialização")), ("apps", L.T("Instalar apps")), ("driver", "Drivers"), ("nvdriver", L.T("Driver NVIDIA")), ("report", L.T("Relatório")), ("tools", L.T("Requisitos e sobre")));
         // Help Center at the bottom of the menu (also reachable from the header "?" and the search).
         var helpItem = NavItem("help", help[HelpKeys.HelpNav]); helpItem.Margin = new Thickness(0, 14, 0, 1); items.Children.Add(helpItem);
 
@@ -221,13 +225,16 @@ public sealed partial class ShellWindow : Window
         usage.Updated += () => fix.IsVisible = CurrentFixes().Count > 0;
         Grid.SetRow(fix, 2); Grid.SetColumnSpan(fix, 3); readout.RowDefinitions.Add(new RowDefinition(GridLength.Auto)); readout.Children.Add(fix);
         sensorFixButton = fix;
+        var bugButton = BugButton.Create(); Grid.SetColumn(bugButton, 1);
         var footer = new StackPanel
         {
             Margin = new Thickness(14, 6, 14, 18),
             Children =
             {
                 (sideReadout = new Border { Name = "SideReadout", Background = Palette.Card, BorderBrush = Palette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius), Padding = new Thickness(14, 11), Child = readout }),
-                (sideVersion = new TextBlock { Name = "SideVersion", Text = "v" + ReleaseCheck.Current, Foreground = Palette.Faint, FontSize = 11, Margin = new Thickness(6, 10, 0, 0), TextWrapping = TextWrapping.Wrap })
+                new Grid { Margin = new Thickness(0, 6, 0, 0), ColumnDefinitions = new("*,Auto"), Children = {
+                    (sideVersion = new TextBlock { Name = "SideVersion", Text = "v" + ReleaseCheck.Current, Foreground = Palette.Faint, FontSize = 11, Margin = new Thickness(6, 0, 0, 0), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }),
+                    bugButton } }
             }
         };
         var dock = new DockPanel { Name = "Sidebar" };

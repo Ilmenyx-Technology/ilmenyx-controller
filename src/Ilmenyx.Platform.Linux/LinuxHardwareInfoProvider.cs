@@ -62,7 +62,7 @@ public sealed class LinuxHardwareInfoProvider(ILinuxFiles files, ISensorProvider
             new("gpu", gpuSnapshot?.Status ?? "unavailable", gpuSnapshot?.Reason ?? (gpuSnapshot is null ? L.T("Leitor DRM não configurado.") : L.T("Inventário DRM/PCI disponível; telemetria depende do driver."))),
             new("html", "available", L.T("CLI info --html e UI: relatório offline de snapshot; sem coleta ou carga adicional.")),
             new("json", "available", L.T("Snapshot local, sem upload; destino novo escolhido pelo usuário.")),
-            new("cpu-renderer-validation", "available", L.T("CLI e UI: validação reduzida sem score; carga completa somente na CLI com opt-in e não validada.")),
+            new("cpu-renderer-validation", "available", L.T("CLI e UI: validação reduzida sem score; carga completa somente na CLI com opt-in.")),
             new("memory-algorithm-validation", "available", L.T("CLI/UI: algoritmos em buffers pequenos, sem latência, GB/s, score ou stress.")),
             new("gamesim-validation", "available", L.T("CLI/UI: simulação sintética reduzida por passos fixos, sem FPS, score ou perfil completo.")),
             new("benchmarks", "partial", L.T("Renderizador CPU experimental, validações reduzidas de memória e GameSim. Scores não comparáveis; demais benchmarks indisponíveis."))

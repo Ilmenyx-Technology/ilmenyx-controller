@@ -79,7 +79,6 @@ public sealed class ZramPanel : StackPanel
         var show = new Button { Name = "BtnZramScript", Content = L.T("Ver o script"), FontSize = 11.5, Background = Brushes.Transparent, Foreground = Palette.AccentText };
         show.Click += (_, _) => { scripts.IsVisible = !scripts.IsVisible; show.Content = scripts.IsVisible ? L.T("Esconder o script") : L.T("Ver o script"); };
         row.Children.Add(show);
-        if (plan.Actions.Any(a => !a.Tested)) row.Children.Add(UiKit.Tag(L.T("NÃO TESTADO"), Palette.Warn));
         actions.Children.Add(row); actions.Children.Add(scripts);
     }
 
@@ -93,7 +92,7 @@ public sealed class ZramPanel : StackPanel
     {
         if (busy || services.RunPrivileged is not { } runner || owner() is not { } window) return;
         string message = string.Join("\n", a.Steps.Select(s => "• " + s)) + (a.Risks.Count > 0 ? "\n\nRiscos:\n" + string.Join("\n", a.Risks.Select(r => "! " + r)) : "") +
-            L.T("\n\nO sistema vai pedir a sua senha (o Ilmenyx não a vê). O script exato está em \"Ver o script\".") + (a.Tested ? "" : L.T("\n\nNÃO TESTADO nesta distribuição."));
+            L.T("\n\nO sistema vai pedir a sua senha (o Ilmenyx não a vê). O script exato está em \"Ver o script\".");
         if (!await ConfirmDialog.AskAsync(window, a.Title + "?", message, a.Button, L.T("Cancelar"))) { result.Text = L.T("Cancelado: nada foi feito."); result.Foreground = Palette.Muted; result.IsVisible = true; return; }
         busy = true; refresh.IsEnabled = false;
         foreach (var b in actions.GetLogicalDescendantsOfType()) b.IsEnabled = false;

@@ -38,7 +38,7 @@ public sealed record ZramFacts
     public string? State { get; init; }
 }
 
-/// <param name="Tested">Exercised for real on a machine; false = NÃO TESTADO (shown on the card).</param>
+/// <param name="Tested">Exercised for real on a machine; false = not exercised yet (tracked in Sem_teste.md, not shown in the UI).</param>
 public sealed record ZramAction(ZramActionKind Kind, string Title, string Button, IReadOnlyList<string> Steps, IReadOnlyList<string> Risks, string Script, bool Tested = false);
 
 public sealed record ZramPlan(ZramState State, string Headline, string Summary, IReadOnlyList<string> Findings, IReadOnlyList<ZramAction> Actions, ZramTool? Tool, long? SizeMiB);

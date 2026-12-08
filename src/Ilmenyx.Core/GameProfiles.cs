@@ -34,6 +34,8 @@ public sealed class GameProfile
     public string Res { get; set; } = "default";       // default | 1280x720 | 1920x1080 | 2560x1440 | 3840x2160
     public int Hz { get; set; }                        // 0 = do not set
     public string Style { get; set; } = "source";      // source | unity | unreal
+    /// <summary>The user picked <see cref="Style"/> himself. Without it (and with "source", the default) the launcher guesses the engine of the game, see <see cref="GameLaunchOptions.WithAutoStyle"/>. Profiles that already hold unity/unreal count as chosen.</summary>
+    public bool StyleChosen { get; set; }
     public string Extra { get; set; } = "";
     /// <summary>Steam AppID of a Windows game run with Proton outside Steam (umu GAMEID umu-&lt;id&gt;, so the known per-game fixes apply). Digits only; null = generic.</summary>
     public string? ProtonGameId { get; set; }
@@ -56,6 +58,24 @@ public sealed class GameProfile
     public bool ProtonWayland { get; set; }
     /// <summary>Experimental, off by default: NVIDIA Reflex availability through NVAPI (NVIDIA proprietary driver only). See <see cref="GameExtras"/>.</summary>
     public bool LowLatency { get; set; }
+    /// <summary>Per-game controller emulation, only while the game opened by Ilmenyx runs: null = original pad, "xbox360" or "xboxone". See <see cref="ControllerEmulationModel"/>.</summary>
+    public string? EmulateAs { get; set; }
+    /// <summary>Radial dead zone (0..0.5) applied to both sticks of the emulated pad; null = none (the pad's own).</summary>
+    public double? ControllerDeadzone { get; set; }
+    /// <summary>Response curve of both sticks: null/"linear", "suave" or "agressiva". Applied after the dead zone, in the virtual pad.</summary>
+    public string? ResponseCurve { get; set; }
+    /// <summary>Button remap: the pad's button (key) reaches the game as another one (value); canonical names of <see cref="GamepadButtons"/>. Null or empty = none.</summary>
+    public Dictionary<string, string>? ButtonRemap { get; set; }
+    /// <summary>The user says this game accepts controllers (the switch for non-Steam games, or for a Steam game whose store page does not say). See <see cref="ControllerCover"/>.</summary>
+    public bool AcceptsController { get; set; }
+    /// <summary>"Controller as keyboard/mouse" is on for this game (non-Steam, opened by Ilmenyx). Wins over "Emular como". See <see cref="KeyboardMouseConfig"/>.</summary>
+    public bool KeyboardMouseOn { get; set; }
+    /// <summary>The mapping (pad input → text, see <see cref="KeyboardMouseConfig.Parse"/>): LeftStick/RightStick/DPad modes and button → key or mouse button. Null or empty = blank.</summary>
+    public Dictionary<string, string>? KeyboardMouseMap { get; set; }
+    /// <summary>The corrections of this profile, normalized. See <see cref="ControllerCorrections"/>.</summary>
+    [JsonIgnore] public ControllerCorrections Corrections => ControllerCorrections.Of(ControllerDeadzone, ResponseCurve, ButtonRemap);
+    /// <summary>Variables of this launch only (never saved): set by the launcher after the profile copy, e.g. the controller hiding of an emulated session.</summary>
+    [JsonIgnore] public IReadOnlyList<KeyValuePair<string, string>>? SessionEnvironment { get; set; }
     public List<HelperProgram> Helpers { get; set; } = [];
     /// <summary>Files and folders Ilmenyx created next to a game's Steam emulator (steam_settings/achievements.json...), so "Desfazer" removes only those.</summary>
     public List<string> AchievementFixFiles { get; set; } = [];
@@ -108,6 +128,18 @@ public static class GameLaunchOptions
     public static readonly string[] WinModes = ["default", "full", "borderless", "window"];
     public static readonly string[] Styles = ["source", "unity", "unreal"];
 
+    public static bool StyleIsExplicit(GameProfile p) => p.StyleChosen || p.Style is not ("source" or null or "");
+
+    /// <summary>"Unreal"/"Unity" (the detector's engine name) as a style id; null for anything else.</summary>
+    public static string? StyleOfEngine(string? engine) => engine switch { "Unreal" => "unreal", "Unity" => "unity", _ => null };
+
+    /// <summary>The profile as it launches: when the user did not choose a style, the guessed one ("none" = engine with no known resolution/window arguments; null/"source" keep the default). An explicit choice always wins.</summary>
+    public static GameProfile WithAutoStyle(GameProfile p, string? auto)
+    {
+        if (StyleIsExplicit(p) || auto is not ("unity" or "unreal" or "none")) return p;
+        var c = p.Clone(); c.Style = auto; return c;
+    }
+
     /// <summary>Graphics arguments of the profile in the style of the chosen engine (same logic as the original BuildArgs).</summary>
     public static string BuildArgs(GameProfile p)
     {
@@ -116,6 +148,7 @@ public static class GameLaunchOptions
         if (m.Success) { w = int.Parse(m.Groups[1].Value); h = int.Parse(m.Groups[2].Value); }
         switch (p.Style)
         {
+            case "none": break; // engine without a known command-line format: only the user's own extra arguments
             case "unity":
                 if (p.WinMode == "full") a.Add("-screen-fullscreen 1"); else if (p.WinMode == "window") a.Add("-screen-fullscreen 0"); else if (p.WinMode == "borderless") a.Add("-popupwindow");
                 if (w > 0) a.Add($"-screen-width {w} -screen-height {h}");
@@ -255,6 +288,12 @@ public sealed class IlmenyxSettings
     public bool MinimizeToTray { get; set; }
     /// <summary>System notification when the CPU stays above <see cref="TempAlertC"/> (see <see cref="TemperatureAlert"/>). Off by default.</summary>
     public bool TempAlerts { get; set; }
+    /// <summary>Notice when a connected controller's battery drops to 15% and 5% (see <see cref="BatteryAlertTracker"/>). On by default.</summary>
+    public bool ControllerBatteryAlerts { get; set; } = true;
+    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"; see <see cref="HotkeyModes"/>). Off by default.</summary>
+    public string ControllerHotkey { get; set; } = "off";
+    /// <summary>Names the user gave to controllers, by <see cref="GamepadInfo.Id"/> (vid:pid:uniq, or vid:pid:phys when the pad has no uniq). See <see cref="ControllerNames"/>.</summary>
+    public Dictionary<string, string> ControllerNames { get; set; } = [];
     public int TempAlertC { get; set; } = TemperatureAlert.DefaultLimit;
     /// <summary>Check GitHub for a newer version once a day: null = not asked yet, then the user's answer. See <see cref="ReleaseCheck"/>.</summary>
     public bool? UpdateCheck { get; set; }
@@ -298,7 +337,7 @@ public sealed class IlmenyxSettings
             if (new FileInfo(path).Length < 4 << 20 && JsonSerializer.Deserialize<IlmenyxSettings>(File.ReadAllText(path)) is { } loaded)
             {
                 loaded.UnknownFields?.Remove("HowManyFpsKey");
-                loaded.GameProfiles ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
+                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
                 loaded.FpsSessions = (loaded.FpsSessions ?? []).Where(x => x is not null && x.IsValid).Take(FpsSession.MaxEntries).ToList();
                 return loaded;
             }

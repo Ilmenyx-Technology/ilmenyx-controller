@@ -15,7 +15,7 @@ namespace Ilmenyx.Desktop;
 /// Games-only window ("--games", game shortcuts with "--play KEY"): the JOGOS pages except the bottleneck detector (it needs the usage monitor). No monitor, sensors, tray icon or other pages
 /// are created, so it opens fast and runs nothing in the background besides what the game being played needs.
 /// </summary>
-public sealed class GamesWindow : Window
+public sealed partial class GamesWindow : Window
 {
     private readonly CancellationTokenSource lifetime = new();
     public LauncherPage Page { get; }
@@ -23,51 +23,60 @@ public sealed class GamesWindow : Window
     private static readonly (string Key, Func<string> Label)[] Tabs =
     [
         ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("compat", () => L.T("Compatibilidade")),
-        ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")),
+        ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")), ("controllers", () => L.T("Controles")),
     ];
-    private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun;
+    private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun; private readonly Func<CancellationToken, ControllersPage>? controllers;
     private readonly Dictionary<string, Button> nav = new();
     private readonly Dictionary<string, Control> pages = new();
     private readonly Panel host = new() { Name = "GamesHost" };
     private Control searchHost = null!;
     public string CurrentTab { get; private set; } = "";
+    /// <summary>The pad navigation of this window (null until it opens, and in automated runs without fixture pads).</summary>
+    public GamesPadNavigation? PadNavigation { get; private set; }
 
     /// <summary>Maps a page key asked by a page (GameCheckPage links) to a tab of this window; null for pages that only exist in the full app.</summary>
     public static string? TabFor(string key) => Tabs.Any(t => t.Key == key) ? key : null;
 
     /// <param name="pageFactory">Builds the library page (default: the real one). Settable for UI fixtures, which never touch the real library or launch games.</param>
     /// <param name="achievements">Builds the Conquistas page (default: the real one). Settable for UI fixtures, which never read the real library or ask Steam.</param>
+    /// <param name="padServices">The pads read for navigating this window (default: the real ones, except in automated runs with ILMENYX_NO_ONBOARDING=1). Settable so UI fixtures never open a device.</param>
     /// <param name="canRun">Builds the Meu PC roda isso? page (default: the real one). Settable for UI fixtures, which never touch the network or the real hardware.</param>
-    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null)
+    public GamesWindow(Func<Func<Window?>, CancellationToken, LauncherPage>? pageFactory = null, Func<CancellationToken, AchievementsPage>? achievements = null, Func<CancellationToken, CanRunPage>? canRun = null, Func<CancellationToken, ControllersPage>? controllers = null, ControllersServices? padServices = null)
     {
-        this.achievements = achievements; this.canRun = canRun;
+        this.achievements = achievements; this.canRun = canRun; this.controllers = controllers;
         if (IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ThemeLight) Palette.Apply(true);
         Icon = AppIcon.Window; Title = L.T("Jogos — Ilmenyx Controller"); Width = 1180; Height = 780; MinWidth = 900; MinHeight = 560; Background = Palette.Bg;
         Page = pageFactory is null ? LauncherPage.Create(() => this, lifetime.Token, LauncherLayout.Showcase) : pageFactory(() => this, lifetime.Token);
         // Top bar: wordmark, one pill per page (the active one white), the clock and, on the Jogos page, the search field.
         var tabs = new WrapPanel { Name = "GamesNav", ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(tabs, L.T("JOGOS"));
+        AutomationProperties.SetName(tabs, L.T("JOGOS")); tabsPanel = tabs;
         foreach (var (key, label) in Tabs)
         {
-            var b = new Button { Name = "GamesNav_" + key, Content = label(), FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(15, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0) };
+            var b = new Button { Name = "GamesNav_" + key, Content = label(), FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(13, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0) };
             AutomationProperties.SetName(b, label());
             string k = key; b.Click += (_, _) => Select(k);
             nav[key] = b; tabs.Children.Add(b);
         }
+        Page.HubChanged += RefreshPadHints;
         tabs.KeyDown += (_, e) =>
         {
             if (e.Key is not (Key.Left or Key.Right) || TopLevel.GetTopLevel(tabs)?.FocusManager?.GetFocusedElement() is not Button f) return;
             var list = tabs.Children.OfType<Button>().ToList(); int i = list.IndexOf(f); if (i < 0) return;
             list[Math.Clamp(i + (e.Key == Key.Right ? 1 : -1), 0, list.Count - 1)].Focus(NavigationMethod.Directional); e.Handled = true;
         };
-        var wordmark = new TextBlock { FontSize = 17, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
-        wordmark.Inlines!.Add(new Avalonia.Controls.Documents.Run("Ilmenyx")); wordmark.Inlines.Add(new Avalonia.Controls.Documents.Run(" " + L.T("Jogos")) { Foreground = Palette.AccentText });
-        searchHost = Page.SearchField; searchHost.Width = 230; searchHost.VerticalAlignment = VerticalAlignment.Center;
+        // Lockup (MANUAL-ILMENYX §2, "sem endosso" inside the app): the approved symbol, "Ilmenyx" in Inter Bold with the serif "I" (cv08), a hairline and "Jogos" in regular, muted.
+        var wordmark = new StackPanel { Name = "GamesWordmark", Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(wordmark, "Ilmenyx " + L.T("Jogos"));
+        if (AppIcon.Symbol is { } symbol) wordmark.Children.Add(new Image { Name = "GamesSymbol", Source = symbol, Height = 24, VerticalAlignment = VerticalAlignment.Center });
+        wordmark.Children.Add(new TextBlock { Name = "GamesProductName", Text = "Ilmenyx", FontSize = 17, FontWeight = FontWeight.Bold, FontFeatures = FontFeatureCollection.Parse("cv08"), VerticalAlignment = VerticalAlignment.Center });
+        wordmark.Children.Add(new Border { Width = 1, Height = 16, Background = Palette.Line, VerticalAlignment = VerticalAlignment.Center });
+        wordmark.Children.Add(new TextBlock { Name = "GamesSection", Text = L.T("Jogos"), FontSize = 15, FontWeight = FontWeight.Normal, Foreground = Palette.Muted, VerticalAlignment = VerticalAlignment.Center });
+        searchHost = Page.SearchField; searchHost.Width = 200; searchHost.VerticalAlignment = VerticalAlignment.Center;
         // Clock (local time, HH:mm) before the search; refreshed at every minute change until the window closes. No network or battery indicators.
         var clock = new TextBlock { Name = "GamesClock", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
         AutomationProperties.SetName(clock, L.T("Hora"));
         var bar = new Grid { Name = "GamesTopBar", ColumnDefinitions = new("Auto,*,Auto,Auto"), RowDefinitions = new("Auto,Auto"), Margin = new Thickness(24, 10, 24, 10) };
-        wordmark.Margin = new Thickness(0, 0, 22, 0); Grid.SetColumn(tabs, 1); Grid.SetColumn(clock, 2); Grid.SetColumn(searchHost, 3);
+        wordmark.Margin = new Thickness(0, 0, 16, 0); Grid.SetColumn(tabs, 1); Grid.SetColumn(clock, 2); Grid.SetColumn(searchHost, 3);
         bar.Children.Add(wordmark); bar.Children.Add(tabs); bar.Children.Add(searchHost); bar.Children.Add(clock);
         _ = RunClockAsync(clock, lifetime.Token);
         // Under ~1120 px the search drops to its own row instead of squeezing the pills.
@@ -80,14 +89,25 @@ public sealed class GamesWindow : Window
         var top = new Border { Name = "GamesTop", Background = Brushes.Transparent, BorderBrush = Palette.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
         pages["launcher"] = Page;
         host.Children.Add(Page);
-        var grid = new Grid { RowDefinitions = new("Auto,*") };
-        Grid.SetRow(host, 1); grid.Children.Add(top); grid.Children.Add(host);
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        // The Bug button has a reserved strip at the bottom, so it never covers covers or the drawer.
+        var bug = BugButton.Create(); Grid.SetColumn(bug, 1);
+        var bugStrip = new Grid { Name = "GamesBugStrip", Height = 40, ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 0, 14, 0), Children = { PadHintBar, bug } };
+        Grid.SetRow(host, 1); Grid.SetRow(bugStrip, 2); grid.Children.Add(top); grid.Children.Add(host); grid.Children.Add(bugStrip);
         Content = grid;
+        Styles.AddRange(FocusStyle.Create()); // one visible keyboard/pad focus ring for every focusable control of this window
         // Ambient background: dark tint of the selected game's art, eased in ~400 ms; the plain background without art (and in the light theme, which keeps its own surface).
         Transitions = [new Avalonia.Animation.BrushTransition { Property = BackgroundProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = IlmenyxTheme.Premium }];
         Page.AmbientChanged += c => Background = c is { } t && !Palette.IsLight ? new SolidColorBrush(t) : Palette.Bg;
         Select(DefaultTab);
         LauncherPage.GuardClose(this, () => Page);
+        ControllerBackground? controllerBackground = null; GamesPadNavigation? padNavigation = null;
+        Opened += (_, _) =>
+        {
+            if (padNavigation is null && (padServices is not null || Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")) { padNavigation = new GamesPadNavigation(padServices ?? ControllersServices.Real(), () => Page, this, lifetime.Token); PadNavigation = padNavigation; padNavigation.Start(); }
+            if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") == "1" || controllerBackground is not null) return;
+            controllerBackground = new ControllerBackground(ControllersServices.Real(), () => Page, () => this, Bring, lifetime.Token); controllerBackground.Start();
+        };
         Closed += (_, _) => lifetime.Cancel(); // a game being followed stops being followed; its temporary changes are undone
     }
 
@@ -111,14 +131,14 @@ public sealed class GamesWindow : Window
         if (TabFor(key) is not { } tab) return;
         if (!pages.ContainsKey(tab)) { var page = Build(tab); pages[tab] = page; host.Children.Add(page); }
         foreach (var (k, p) in pages) p.IsVisible = k == tab;
-        if (tab != "launcher") Page.CloseDrawer(restoreFocus: false); // the settings drawer belongs to the Jogos page
+        if (tab != "launcher") Page.CloseHub(restoreFocus: false); // the game page belongs to the Jogos page
         searchHost.IsVisible = tab == "launcher";
         foreach (var (k, b) in nav) PaintTab(b, k == tab);
-        CurrentTab = tab;
+        CurrentTab = tab; RefreshPadHints();
     }
 
     /// <summary>Active pill: white (Fg) fill with OnFg text, like the console's focused tab; the others muted, with the hover tint. The template's own hover colours are pinned too.</summary>
-    private static void PaintTab(Button b, bool on)
+    internal static void PaintTab(Button b, bool on)
     {
         IBrush bg = on ? Palette.Fg : Brushes.Transparent, fg = on ? Palette.OnFg : Palette.Muted, hoverBg = on ? Palette.Fg : Palette.Hover, hoverFg = on ? Palette.OnFg : Palette.Fg;
         b.Background = bg; b.Foreground = fg;
@@ -136,6 +156,7 @@ public sealed class GamesWindow : Window
             case "compat": return Scroll("CompatScroll", new CompatPage(GamePages.CompatServicesNow(), () => this, lifetime.Token));
             case "gamecheck":
                 return Scroll("GameCheckScroll", new GameCheckPage(OperatingSystem.IsLinux() ? new GameCheckServices(new GameLaunchProbe().CollectAsync, GameUserFixRunner.RunAsync) /* its links go to Otimiza/Driver NVIDIA, full-app pages: null hides them instead of dead buttons */ : throw new PlatformNotSupportedException(), () => this, lifetime.Token));
+            case "controllers": return Scroll("ControllersScroll", controllers?.Invoke(lifetime.Token) ?? new ControllersPage(ControllersServices.Real(), lifetime.Token));
             default:
                 // CPU model and RAM come straight from /proc (no usage monitor in this window); the GPU/disk facts use the same collectors as the shell.
                 return Scroll("CanRunScroll", canRun?.Invoke(lifetime.Token) ?? new CanRunPage(CanRunServices.Real(() => GamePages.LocalPcNow(LinuxMemoryInfo.CpuModel(), LinuxMemoryInfo.TotalBytes()), GamePages.SteamLibraryNow, GamePages.SteamArtNow), lifetime.Token));

@@ -68,7 +68,7 @@ public class HtmlReportTests
             Assert.Contains("/sys/class/hwmon/hwmon0/temp1_input", html); Assert.Contains("kernel-raw", html);
             Assert.Contains("2026-10-21T00:00:00.0000000+00:00", html); Assert.Contains("<td>12.5</td>", html);
             Assert.Contains("Indisponível", System.Net.WebUtility.HtmlDecode(html)); Assert.Contains("<td>0</td>", html);
-            Assert.Contains(System.Net.WebUtility.HtmlEncode(ValidationNotices.AmdNvidia), html);
+            Assert.DoesNotContain("não testad", html);
             Assert.Contains("default-src 'none'", html); Assert.Contains("<meta charset=\"utf-8\">", html);
             Assert.DoesNotContain("<script", html); Assert.DoesNotContain("<link", html); Assert.DoesNotContain("<iframe", html);
             Assert.DoesNotContain("<form", html);
@@ -138,15 +138,5 @@ public class HtmlReportTests
         Assert.True(CliArguments.Parse(["sensors", "--html"]).Html);
         Assert.Throws<ArgumentException>(() => CliArguments.Parse(["sensors", "--html", "--json"]));
         Assert.Throws<ArgumentException>(() => CliArguments.Parse(["capabilities", "--html"]));
-    }
-
-    [Fact]
-    public void GpuValidationNoticeOnlyForTheVendorsPresent()
-    {
-        Assert.Null(ValidationNotices.For(["0x8086"])); // Intel only: validated on the development machine
-        Assert.Equal(ValidationNotices.Nvidia, ValidationNotices.For(["0x8086", "0x10DE"]));
-        Assert.Equal(ValidationNotices.Amd, ValidationNotices.For(["0x1002\n"]));
-        Assert.Equal(ValidationNotices.AmdNvidia, ValidationNotices.For(["0x1002", "0x10de"]));
-        Assert.Equal(ValidationNotices.AmdNvidia, ValidationNotices.For([])); // nothing known: keep the whole notice
     }
 }

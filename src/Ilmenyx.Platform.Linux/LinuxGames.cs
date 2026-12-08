@@ -501,7 +501,7 @@ public sealed class LinuxGameLauncher(string procRoot = "/proc")
             if (GameLaunchOptions.GuardApplies(p, gpuVendor)) proton.Add(new(GameLaunchOptions.GuardVariable, GameLaunchOptions.GuardValue));
         }
         if (wrappers.Count > 0) { program = wrappers[0]; args.AddRange(wrappers.Skip(1)); args.Add(exe); }
-        string graphics = GameLaunchOptions.BuildArgs(p);
+        string graphics = GameLaunchOptions.BuildArgs(GameLaunchOptions.WithAutoStyle(p, GameEngineDetector.StyleFor(exe)));
         var gameList = GameLaunchOptions.SplitArguments((gameArgs + " " + graphics).Trim());
         if (flatpakMango && FlatpakLaunch.AppId(gameList) is { } app && flatpakCommand?.Invoke(app) is { } command)
             gameList = FlatpakLaunch.WithMangoHud(gameList, command, mangoConfig, mangoLogFolder ?? MangoHudLogReader.DefaultFolder());
@@ -509,6 +509,7 @@ public sealed class LinuxGameLauncher(string procRoot = "/proc")
         var env = new List<KeyValuePair<string, string>>(p.GpuHigh ? GameLaunchOptions.GpuEnvironment(gpuVendor) : []);
         if (mango && mangoConfig is not null && wrappers.Contains(find("mangohud") ?? "") ) env.Add(new("MANGOHUD_CONFIGFILE", mangoConfig));
         env.AddRange(proton);
+        if (p.SessionEnvironment is { } session) env.AddRange(session.Where(v => env.All(e => e.Key != v.Key))); // e.g. hides the real pads while emulating
         if (shaderCache) env.AddRange(ShaderCacheTweak.Variables.Where(v => env.All(e => e.Key != v.Key)));
         if (extras is not null && proton.Count > 0)
         {

@@ -57,7 +57,7 @@ public static class SystemCheckCommand
         foreach (var a in plan.Actions)
         {
             await o.WriteLineAsync();
-            await o.WriteLineAsync($"== {a.Button}: {a.Title}{(a.Tested ? "" : L.T("  [NÃO TESTADO]"))}");
+            await o.WriteLineAsync($"== {a.Button}: {a.Title}");
             foreach (var st in a.Steps) await o.WriteLineAsync("  - " + st);
             foreach (var r in a.Risks) await o.WriteLineAsync("  ! " + r);
             await o.WriteLineAsync("-- script (root, via pkexec na interface):");

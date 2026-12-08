@@ -103,4 +103,12 @@ public static class DriverTools
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || url.Length > 512) throw new ArgumentException(L.T("Somente URLs https são abertas."));
         await BoundedProcess.RunAsync("xdg-open", [uri.AbsoluteUri], TimeSpan.FromSeconds(5), 4096, ct);
     }
+
+    /// <summary>Opens the user's mail program on the problem-report address (nothing is sent by Ilmenyx). Only that mailto, no shell; false when no program took it.</summary>
+    public static async Task<bool> OpenReportMailAsync(string mailto, CancellationToken ct = default)
+    {
+        if (!mailto.StartsWith("mailto:" + BugReport.Address + "?", StringComparison.Ordinal) || mailto.Length > BugReport.MaxUriLength) throw new ArgumentException(L.T("Endereço de relato inválido."));
+        var (code, _) = await BoundedProcess.RunAsync("xdg-open", [mailto], TimeSpan.FromSeconds(5), 4096, ct);
+        return code == 0;
+    }
 }

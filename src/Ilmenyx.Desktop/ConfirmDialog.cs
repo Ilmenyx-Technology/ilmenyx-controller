@@ -14,8 +14,9 @@ namespace Ilmenyx.Desktop;
 /// <summary>Application-owned Yes/No confirmation. Escape and closing the window mean No; nothing proceeds without a click on Yes.</summary>
 public sealed class ConfirmDialog : Window
 {
-    public ConfirmDialog(string title, string message, string? yes = null, string? no = null)
+    public ConfirmDialog(string title, string message, string? yes = null, string? no = null, bool front = false)
     {
+        if (front) { Topmost = true; Opened += (_, _) => Activate(); } // asked from a controller hotkey while a game covers the screen
         Icon = AppIcon.Window; Title = title; Width = 520; MinWidth = 360; SizeToContent = SizeToContent.Height; CanResize = false; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = Palette.Panel; Foreground = Palette.Fg;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
@@ -31,6 +32,9 @@ public sealed class ConfirmDialog : Window
         };
         Opened += (_, _) => noButton.Focus();
     }
+
+    /// <summary>Closes the dialog with the answer (the controller path of the "Fechar o jogo?" question).</summary>
+    public void Answer(bool yes) => Close(yes);
 
     public static async Task<bool> AskAsync(Window owner, string title, string message, string? yes = null, string? no = null) =>
         await new ConfirmDialog(title, message, yes, no).ShowDialog<bool?>(owner) == true;

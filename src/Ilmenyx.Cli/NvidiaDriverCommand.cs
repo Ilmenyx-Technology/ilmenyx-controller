@@ -33,7 +33,7 @@ public static class NvidiaDriverCommand
         foreach (var a in plan.Actions)
         {
             await o.WriteLineAsync();
-            await o.WriteLineAsync($"== {a.Button}: {a.Title}{(a.Tested ? "" : L.T("  [NÃO TESTADO]"))}");
+            await o.WriteLineAsync($"== {a.Button}: {a.Title}");
             if (a.Blocked is { } b) { await o.WriteLineAsync(L.T("Sem execução por clique: ") + b); continue; }
             foreach (var s in a.Steps) await o.WriteLineAsync("  - " + s);
             foreach (var r in a.Risks) await o.WriteLineAsync("  ! " + r);

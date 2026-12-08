@@ -14,6 +14,8 @@ public static class DesktopBackend
     public const string LegacyEnvironmentVariable = "SILEX_DISPLAY_BACKEND";
     /// <summary>Reverse-DNS app ID (packaging/linux): X11 WM_CLASS and Wayland app_id, so the desktop matches windows to the .desktop entry and icon.</summary>
     public const string AppId = "io.github.ilmenyx_technology.IlmenyxController";
+    /// <summary>Window class (X11 WM_CLASS / Wayland app_id) of the games-only window: it matches ilmenyx-jogos.desktop, so the dock shows that shortcut's icon and keeps the window apart from the main one.</summary>
+    public const string GamesAppId = "ilmenyx-jogos";
     public static string? ReadSelection() => Resolve(Environment.GetEnvironmentVariable(EnvironmentVariable), Environment.GetEnvironmentVariable(LegacyEnvironmentVariable));
     public static string? Resolve(string? current, string? legacy) => current ?? legacy;
     public static DisplayBackend Parse(string? value) => value switch
@@ -30,7 +32,7 @@ public static class DesktopBackend
     public static DisplayBackend ForSession(DisplayBackend requested, string? display, string? waylandDisplay) =>
         requested == DisplayBackend.Auto && string.IsNullOrEmpty(display) && !string.IsNullOrEmpty(waylandDisplay) ? DisplayBackend.Wayland : requested;
 
-    public static AppBuilder Configure(AppBuilder builder, DisplayBackend backend)
+    public static AppBuilder Configure(AppBuilder builder, DisplayBackend backend, string? appId = null)
     {
         if (OperatingSystem.IsLinux())
             backend = ForSession(backend, Environment.GetEnvironmentVariable("DISPLAY"), Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
@@ -38,8 +40,8 @@ public static class DesktopBackend
             throw new PlatformNotSupportedException(L.T("Seleção explícita X11/Wayland está disponível somente no Linux."));
         builder = builder.UsePlatformDetect() // Also configures Skia and font services.
             .WithInterFont().With(new Avalonia.Media.FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }) // brand typeface (MANUAL-ILMENYX), bundled (OFL-1.1)
-            .With(new X11PlatformOptions { WmClass = AppId })
-            .With(new WaylandPlatformOptions { AppId = AppId });
+            .With(new X11PlatformOptions { WmClass = appId ?? AppId })
+            .With(new WaylandPlatformOptions { AppId = appId ?? AppId });
         return backend switch
         {
             DisplayBackend.Auto => builder,

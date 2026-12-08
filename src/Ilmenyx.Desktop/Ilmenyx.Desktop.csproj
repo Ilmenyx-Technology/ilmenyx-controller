@@ -21,7 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Identidade visual oficial: ícone da janela e símbolo do cabeçalho. -->
-    <AvaloniaResource Include="Assets/**" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/Controllers/source/**" />
   </ItemGroup>
   <!-- Pacote autocontido (scripts/package-linux-x64.sh): runtime e ICU acompanham o app. -->
   <PropertyGroup Condition="'$(IlmenyxBundleIcu)' == 'true'">

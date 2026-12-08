@@ -214,6 +214,22 @@ public sealed class GameExtrasTests : IDisposable
     }
 
     [Fact]
+    public void LatestGeRunnerShowsTheNewestGeProtonNotUmu()
+    {
+        string data = Path.Combine(root, "data2"), tools = Path.Combine(data, "Steam", "compatibilitytools.d");
+        Assert.Null(LinuxGameExtras.GeProtonName(root, data));
+        Assert.Equal("GE-Proton (baixa ao abrir)", LinuxGameExtras.RunnerLabel(GameRunners.LatestGe, "UMU-Proton-10.0-12", null)); // nothing downloaded yet: never UMU-Proton
+        Assert.Null(LinuxGameExtras.RunnerName(GameRunners.LatestGe, "UMU-Proton-10.0-12", null)); // so the launch context has no build to judge
+        foreach (var d in new[] { "UMU-Proton-10.0-12", "GE-Proton9-27", "GE-Proton10-4", "GE-Proton10-25" }) Directory.CreateDirectory(Path.Combine(tools, d));
+        string? ge = LinuxGameExtras.GeProtonName(root, data), umu = LinuxGameExtras.UmuProtonName(root, data);
+        Assert.Equal("GE-Proton10-25", ge); Assert.Equal("UMU-Proton-10.0-12", umu);
+        Assert.Equal("GE-Proton10-25", LinuxGameExtras.RunnerLabel(GameRunners.LatestGe, umu, ge));
+        Assert.Equal("UMU-Proton-10.0-12", LinuxGameExtras.RunnerLabel(null, umu, ge));
+        Assert.Equal("GE-Proton9-27", LinuxGameExtras.RunnerLabel(Path.Combine(tools, "GE-Proton9-27"), umu, ge));
+        Assert.Equal(10, GameExtras.ParseProton(LinuxGameExtras.RunnerName(GameRunners.LatestGe, umu, ge))!.Major);
+    }
+
+    [Fact]
     public void UmuProtonAndSteamMappingAreRead()
     {
         string tools = Path.Combine(root, "data", "Steam", "compatibilitytools.d");
