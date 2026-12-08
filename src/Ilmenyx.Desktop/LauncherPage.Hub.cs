@@ -48,6 +48,8 @@ public sealed partial class LauncherPage
     private readonly Dictionary<string, Button> hubAdvancedToggles = [];
     private Grid hubHost = null!;
     private Border hubHero = null!, hubArt = null!, hubBodyHost = null!, hubEngineNote = null!;
+    private Border hubSteamNote = null!;
+    private string? hubSteamNow; // the game's current Steam launch options, read when the page opens and after Aplicar (not on every change: localconfig.vdf can be large)
     private TextBlock hubEngineText = null!, hubTitle = null!, hubStatus = null!, hubSectionTitle = null!;
     private WrapPanel hubChips = null!;
     private Button hubPlay = null!, hubStop = null!, hubClose = null!, hubBack = null!;
@@ -145,7 +147,16 @@ public sealed partial class LauncherPage
 
         hubSectionTitle = new TextBlock { Name = "LHubSectionTitle", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 14) };
         hubBodyHost = new Border { Name = "LHubSectionHost", Child = hubOverview };
-        var body = new ScrollViewer { Name = "LHubBody", Padding = new Thickness(0, 0, 8, 0), Content = new StackPanel { Margin = new Thickness(32, 14, 24, 28), Children = { hubSectionTitle, hubBodyHost } } };
+        // Steam games only get their settings through Steam's launch options: say so loudly while what Steam has differs from what the page shows.
+        var steamApplyNow = UiKit.Primary("BtnHubSteamApply", L.T("Aplicar na Steam")); steamApplyNow.VerticalAlignment = VerticalAlignment.Center;
+        steamApplyNow.Click += async (_, _) => { await ApplySteamAsync(steamApplyNow); RefreshHub(); };
+        var steamNoteText = new TextBlock { Text = L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam (inclusive a medição de FPS). A Steam precisa ser fechada nessa hora."), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var steamNoteGrid = new Grid { ColumnDefinitions = new("*,Auto"), Children = { steamNoteText, steamApplyNow } };
+        Grid.SetColumn(steamApplyNow, 1);
+        hubSteamNote = new Border { Name = "LHubSteamNote", Background = Palette.AccentContainer, BorderBrush = Palette.Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12), Margin = new Thickness(0, 0, 0, 14), IsVisible = false, Child = steamNoteGrid };
+        AutomationProperties.SetName(hubSteamNote, L.T("Ajustes ainda não aplicados na Steam"));
+        AutomationProperties.SetLiveSetting(hubSteamNote, AutomationLiveSetting.Polite);
+        var body = new ScrollViewer { Name = "LHubBody", Padding = new Thickness(0, 0, 8, 0), Content = new StackPanel { Margin = new Thickness(32, 14, 24, 28), Children = { hubSteamNote, hubSectionTitle, hubBodyHost } } };
 
         hubNavColumn = new ColumnDefinition(240, GridUnitType.Pixel);
         var lower = new Grid { Children = { navBorder, body } };
@@ -419,8 +430,17 @@ public sealed partial class LauncherPage
         hubEngineText.Text = engine is null ? L.T("Não identificamos o motor deste jogo. Se a resolução ou o modo de janela não mudarem, escolha o formato dos argumentos em Avançado.")
             : engine.HasLaunchStyle ? L.T($"Detectamos {engine.Name}: os argumentos já usam o formato dele. Alguns jogos ignoram a linha de comando e só obedecem ao próprio menu.")
             : L.T($"Detectamos {engine.Name}. ") + NoLaunchStyleNote;
+        hubSteamNote.IsVisible = SteamOptionsPending();
         UpdateHubChips();
         if (hubSection == "overview") RefreshOverview();
+    }
+
+    /// <summary>True for a Steam game whose launch options in Steam differ from the ones this page would apply (same text Aplicar writes).</summary>
+    private bool SteamOptionsPending()
+    {
+        if (current is not { IsSteam: true } || profile is null) return false;
+        string want = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        return GameLaunchOptions.SteamOptionsDiffer(want, hubSteamNow);
     }
 
     private void PaintHubNav()
@@ -513,6 +533,7 @@ public sealed partial class LauncherPage
         foreach (var it in hubItems) SetOpen(it, false);
         foreach (var k in hubAdvancedBoxes.Keys) SetAdvanced(k, false);
         hubHost.Opacity = 0; hubHost.IsVisible = true; vitrine.IsVisible = false;
+        hubSteamNow = current.IsSteam ? steam.GetLaunchOptions(current.Id) : null;
         RefreshHub(); ShowSection("overview");
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { hubHost.Opacity = 1; hubPlay.Focus(NavigationMethod.Directional); }, Avalonia.Threading.DispatcherPriority.Render);
         UpdateButtons(); RaiseHubChanged();

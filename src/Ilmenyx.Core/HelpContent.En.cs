@@ -146,7 +146,7 @@ public static partial class HelpContent
                     "Games from Steam, Heroic (Epic and GOG) and Lutris show up by themselves; Refresh list looks again.",
                     "For another game, click + Add executable and use Browse… to choose the file: a Linux program or a Windows .exe.",
                     "Choose the game and adjust the profile: dedicated GPU, MangoHud, GameMode, power profile and arguments. Profile for more FPS turns on the recommended options. Something that is not a game showed up in the list? Select it and click Hide from library; Show hidden brings it back. Under Cover, pick an image from your computer or an https link to change any game's cover.",
-                    "Click Play. For Steam games, the arguments only apply after Apply to Steam options.",
+                    "Click Play. For Steam games, the arguments only apply after Apply to Steam options; while Steam has something different, the game page shows a notice with an Apply in Steam button.",
                     "Do you only have a Windows game's installer (setup.exe)? Click Install Windows game, choose the installer and the game's folder and follow the window's tips.",
                 ],
                 Q("winfirst", "Why does the Windows game take a while the first time?", ".exe games run with Proton (the layer that makes Windows games work on Linux), without needing Steam. The first time, Proton is downloaded (about 1 GB) and the game's folder is prepared, which takes a few minutes. After that it opens normally."),
