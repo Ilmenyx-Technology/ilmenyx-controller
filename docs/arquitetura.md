@@ -391,13 +391,15 @@ seção Controle do Hub e aba Emular. Só por jogo marcado e só com o jogo aber
 
 ## Ícone de controle na capa, filtro Controle e botão Bug (2026-12-04)
 - Core `ControllerCover.cs`: regra pura. O ícone (branco, sem fundo, com halo escuro) aparece só com um controle conectado **e** um motivo, na ordem:
-  o jogo aceita controle (`controller_support` da loja da Steam "full"/"partial", ou `GameProfile.AcceptsController`), emulação configurada (`EmulateAs`, nunca em
+  o jogo aceita controle (loja da Steam "full"/"partial", catálogo da GOG, ou `GameProfile.AcceptsController`, que prevalece), emulação configurada (`EmulateAs`, nunca em
   jogo Steam) ou `GameProfile.KeyboardMouseMap` não vazio (só o campo e a regra por enquanto). O balão e o nome acessível dizem o motivo. `GameFilter.Controller`
   (chip "Controle", dica "Jogáveis com controle") usa a mesma regra sem exigir controle e some quando nenhum jogo qualifica.
-- `CompatOnline.ControllerSupportAsync` consulta `appdetails?filters=controller_support` (só o AppID), com cache de 7 dias em `online/ctrl-<id>.json`.
-  `LauncherPage` enfileira o AppID quando a capa do jogo Steam é pintada (`QueueControllerSupport`), fila lenta (1,5 s entre consultas de rede, limite da loja),
-  encerrada na sessão após falha de rede/429. Desconhecido = não aceita; no Hub, a chave "Este jogo aceita controle" vale para jogos fora da Steam e para jogos
-  da Steam sem resposta da loja (com resposta, uma nota somente leitura).
+- Fontes (2026-12-08): `CompatOnline.ControllerSupportAsync` (Steam `appdetails?filters=controller_support`, só o AppID) e `GogControllerSupportAsync` (`catalog.gog.com/v1/catalog?query=like:<nome>&limit=5`,
+  só o nome; `ControllerCover.ParseGog` exige título igual após `NormalizeTitle` e o recurso `controller_support`; resposta limitada a 256 mil caracteres). Cache persistente
+  `online/controller-support.json` (chave `steam:<id>` ou `gog:<título normalizado>`, fonte e data; 30 dias com resposta, 7 sem). `ControllerSupportFinder` (Core) aplica a ordem Steam, depois GOG,
+  com disjuntor e limite de 300 consultas de rede por fonte e por sessão. `LauncherPage.ScanAsync` chama `QueueControllerLookups` (jogo adicionado, renomeado ou primeira aparição; identidade = AppID ou título normalizado);
+  o desenho da capa (`ArtFor`) não consulta nada, e não há temporizador. Fila lenta (1,5 s entre consultas de rede). Desconhecido = não aceita; no Hub, a chave "Este jogo aceita controle" vale para jogos sem resposta
+  (com resposta, uma nota somente leitura com a fonte). A PCGamingWiki não é usada: o Cloudflare dela recusa clientes que não são navegador (Sem_teste.md, CTRL-SRC-PCGW).
 - Avisos de "não testado" saíram da interface (`Sem_teste.md` é o registro). O botão **Bug** (`BugButton.cs`; no rodapé da barra lateral da janela principal e numa faixa própria no fim da janela de jogos, nunca sobre o conteúdo; alvo de 32 px, popover opaco)
   abre um popover com avisos gerais e "Relatar um problema": Core `BugReport.cs` monta o `mailto:` (assunto, modelo, informações básicas editáveis lidas de
   `/etc/os-release` ou `/run/host/os-release` no Flatpak, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`) e `DriverTools.OpenReportMailAsync` chama `xdg-open` só para

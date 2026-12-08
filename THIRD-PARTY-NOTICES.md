@@ -132,6 +132,8 @@ Inventário, hashes e avisos coletados não equivalem a liberação jurídica de
   Contents License (DbCL) 1.0. O Ilmenyx monta um índice derivado só na máquina do usuário e mostra a atribuição na página. O índice não é redistribuído.
 - **AreWeAntiCheatYet** — `games.json`, licença MIT (Copyright © 2021 Starz0r, Curve).
 - **Steam Deck** — status de compatibilidade da loja Steam (Valve), consultado sob demanda. Steam e Steam Deck são marcas da Valve.
+- **GOG (catálogo público)** — consulta por nome, sem login, só do recurso "controller_support" do produto com título igual (`catalog.gog.com/v1/catalog`), quando a loja da Steam não sabe; nada é guardado além do resultado (sim ou desconhecido) em cache local. GOG é marca de GOG sp. z o.o.; não há afiliação. Os termos de uso dessa API não foram lidos neste registro (PENDENTE DE REVISÃO).
+- **PCGamingWiki** — não usada (API bloqueada para clientes que não são navegador); sem crédito necessário enquanto não for usada.
 - **SteamDB** — não usado como fonte de dados (o FAQ do site proíbe scraping); apenas link.
 
 ## Wine e Proton para instaladores (não acompanham o pacote; baixados a pedido do usuário)

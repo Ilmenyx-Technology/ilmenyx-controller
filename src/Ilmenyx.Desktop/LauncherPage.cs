@@ -230,46 +230,54 @@ public sealed partial class LauncherPage : Grid
     public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
     private bool? padsOn;
     public bool? PadLedOn => padsOn;
-    // Steam store controller_support per AppID: cache first (7 days), then one slow queue; offline or rate-limited stops it for the session. Never on a timer.
-    private readonly Dictionary<string, StoreControllerSupport> storeSupport = [];
+    // Controller support per game (Steam store by AppID, then GOG by exact title): persistent cache first (30 days known / 7 unknown), then one slow queue.
+    // Asked when a game is added, renamed or first shown in the library (ScanAsync), never when a cover is painted and never on a timer.
+    // Each source has its own breaker for the session (see ControllerSupportFinder).
+    private readonly Dictionary<string, ControllerInfo> ctrlInfo = [];
     private readonly HashSet<string> supportTried = new(StringComparer.Ordinal);
-    private System.Threading.Channels.Channel<string>? supportQueue;
+    private System.Threading.Channels.Channel<(string? AppId, string Name, string Id)>? supportQueue;
     private static readonly CompatOnline SupportCache = new(CompatPaths.Folder());
-    /// <summary>Reads Steam's controller_support of an AppID (default: the Steam store through the Compatibility cache; FromCache = no network used). Settable for fixtures.</summary>
-    public Func<string, CancellationToken, Task<(StoreControllerSupport Support, bool FromCache)>>? FetchControllerSupport { get; init; }
+    /// <summary>Answers for a game (AppID or name; FromCache = no network used). Settable for fixtures; default: Steam store then GOG catalog through the Compatibility cache.</summary>
+    public ControllerSupportFinder? SupportFinder { get; init; }
     private readonly CheckBox chkAccepts = new() { Name = "LChkAcceptsController", Content = L.T("Este jogo aceita controle"), FontSize = 13, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock storeControllerNote = new() { Name = "LStoreController", Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), IsVisible = false };
 
-    private StoreControllerSupport StoreSupportOf(LibGame g) => g.IsSteam ? storeSupport.GetValueOrDefault(g.Id) : StoreControllerSupport.Unknown;
+    private string? SteamIdOf(LibGame g) =>
+        g.IsSteam ? g.Id : g.Store == "Manual" && settings.GameProfiles.TryGetValue(SettingsKey(g), out var gp) && (gp.ProtonGameId ?? gp.ArtSteamId) is { } id && ControllerSupportFinder.IsAppId(id) ? id : null;
+    private ControllerInfo InfoOf(LibGame g) => ctrlInfo.GetValueOrDefault(ControllerSupportFinder.Identity(SteamIdOf(g), g.Name), ControllerInfo.Unknown);
+    private StoreControllerSupport StoreSupportOf(LibGame g) => InfoOf(g).Support;
     private bool UsesController(LibGame g) => ControllerCover.Qualifies(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g));
 
-    /// <summary>Once per AppID and session, when its cover is first painted (the same moment as the other art lookups).</summary>
-    private void QueueControllerSupport(LibGame g)
+    /// <summary>Queues every library game not asked yet this session (new, renamed or first shown); answers still fresh in the cache cost no network.</summary>
+    private void QueueControllerLookups()
     {
-        if (!g.IsSteam || g.Id.Length is 0 or > 12 || !g.Id.All(char.IsAsciiDigit) || !supportTried.Add(g.Id)) return;
-        if (supportQueue is null) { supportQueue = System.Threading.Channels.Channel.CreateUnbounded<string>(); _ = Task.Run(SupportLoopAsync); }
-        supportQueue.Writer.TryWrite(g.Id);
+        foreach (var g in games)
+        {
+            string? app = SteamIdOf(g); string id = ControllerSupportFinder.Identity(app, g.Name);
+            if (g.Name.Trim().Length == 0 || !supportTried.Add(id)) continue;
+            if (supportQueue is null) { supportQueue = System.Threading.Channels.Channel.CreateUnbounded<(string?, string, string)>(); _ = Task.Run(SupportLoopAsync); }
+            supportQueue.Writer.TryWrite((app, g.Name, id));
+        }
     }
 
     private async Task SupportLoopAsync()
     {
-        var fetch = FetchControllerSupport ?? ((id, ct) => SupportCache.ControllerSupportAsync(id, ct));
+        var finder = SupportFinder ?? new ControllerSupportFinder((id, ct) => SupportCache.ControllerSupportAsync(id, ct), (name, ct) => SupportCache.GogControllerSupportAsync(name, ct));
         try
         {
-            await foreach (var id in supportQueue!.Reader.ReadAllAsync(lifetime))
+            await foreach (var (app, name, id) in supportQueue!.Reader.ReadAllAsync(lifetime))
             {
-                (StoreControllerSupport Support, bool FromCache) r;
-                try { r = await fetch(id, lifetime); }
-                catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or ArgumentException || e is TaskCanceledException && !lifetime.IsCancellationRequested) { supportQueue.Writer.TryComplete(); return; }
-                if (r.Support != StoreControllerSupport.Unknown)
+                var (info, net) = await finder.FindAsync(app, name, lifetime);
+                if (info.Support != StoreControllerSupport.Unknown)
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     {
-                        storeSupport[id] = r.Support;
-                        foreach (var g in games.Where(x => x.IsSteam && x.Id == id)) RefreshBadge(g);
+                        ctrlInfo[id] = info;
+                        foreach (var g in games.Where(x => ControllerSupportFinder.Identity(SteamIdOf(x), x.Name) == id)) RefreshBadge(g);
                         if (showcase && (filter == GameFilter.Controller || !ControllerChipShown())) Filter();
-                        if (current?.Id == id && current.IsSteam) ShowControllerAccepts(current);
+                        if (current is not null && ControllerSupportFinder.Identity(SteamIdOf(current), current.Name) == id) ShowControllerAccepts(current);
                     });
-                if (!r.FromCache) await Task.Delay(1500, lifetime); // the store allows about 200 requests per 5 minutes
+                if (finder.Exhausted) { supportQueue.Writer.TryComplete(); return; }
+                if (net) await Task.Delay(1500, lifetime); // the stores allow about 200 requests per 5 minutes
             }
         }
         catch (OperationCanceledException) { }
@@ -283,9 +291,10 @@ public sealed partial class LauncherPage : Grid
 
     private void ShowControllerAccepts(LibGame g)
     {
-        var store = StoreSupportOf(g);
+        var info = InfoOf(g); var store = info.Support;
         storeControllerNote.IsVisible = store != StoreControllerSupport.Unknown;
-        storeControllerNote.Text = store == StoreControllerSupport.Full ? L.T("A loja da Steam informa suporte a controle (completo).") : store == StoreControllerSupport.Partial ? L.T("A loja da Steam informa suporte a controle (parcial).") : "";
+        storeControllerNote.Text = info.Source == ControllerSource.Gog ? L.T("A GOG informa suporte a controle.")
+            : store == StoreControllerSupport.Full ? L.T("A loja da Steam informa suporte a controle (completo).") : store == StoreControllerSupport.Partial ? L.T("A loja da Steam informa suporte a controle (parcial).") : "";
         chkAccepts.IsVisible = store == StoreControllerSupport.Unknown;
     }
     private readonly Dictionary<string, string> emuNotes = [];
@@ -874,6 +883,7 @@ public sealed partial class LauncherPage : Grid
             var groups = GameDedup.Group(await library.ScanAsync(settings.CustomGames.ToList(), lifetime),
                 x => DocumentPortal.IsAlias(x) ? (DocumentPortal.HostPath(x) is var host && host != x ? host : null) : x, ProfileData);
             games = groups.Select(x => x.Game).ToList(); merged = groups.Where(x => x.Merged.Count > 0).ToDictionary(x => x.Game.Key, x => x.Merged);
+            QueueControllerLookups();
             Filter();
             UpdateCount();
         }
@@ -1448,7 +1458,7 @@ public sealed partial class LauncherPage : Grid
     private Bitmap? ArtFor(LibGame g, bool hero, bool portrait = false)
     {
         if (CoverOf(g) is { } cover && GameArt.FromFile(cover, hero) is { } custom) return custom;
-        if (g.IsSteam) { QueueControllerSupport(g); return GameArt.Steam(steamRoot, g.Id, hero, portrait); }
+        if (g.IsSteam) return GameArt.Steam(steamRoot, g.Id, hero, portrait);
         if (g.Store == "Linux")
         {
             if (nativeArt.Cached(g.Id) is { } shot) return GameArt.FromFile(shot, hero);
@@ -2165,7 +2175,7 @@ public sealed partial class LauncherPage : Grid
 
     private void PaintBadge(LibGame g, Border b)
     {
-        string? t = ControllerCover.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g), padsOn == true);
+        string? t = ControllerCover.BadgeText(settings.GameProfiles.GetValueOrDefault(SettingsKey(g)), g.IsSteam, StoreSupportOf(g), padsOn == true, InfoOf(g).Source);
         b.IsVisible = t is not null; ToolTip.SetTip(b, t); AutomationProperties.SetName(b, t ?? "");
     }
 

@@ -83,10 +83,11 @@ direitos e eventual aplicação de LGPD/ANPD: PENDENTE DE REVISÃO humana confor
   (Flatpak, AppImage ou pacote local), nome e versão da distribuição, desktop e tipo de sessão (Wayland ou X11). Nunca vão números
   de série, caminhos, nome de usuário ou da máquina. O Ilmenyx não envia nada: quem envia é você, pelo seu e-mail. "Copiar informações"
   só copia o mesmo texto para a área de transferência.
-- **Suporte a controle na loja da Steam (página Jogos):** ao mostrar a capa de um jogo da Steam, o app consulta
-  `store.steampowered.com/api/appdetails?filters=controller_support` com só o número do jogo (AppID), em fila lenta, uma vez por jogo
-  e por sessão, guardando a resposta por 7 dias no cache da Compatibilidade. Se a loja recusar ou estiver fora do ar, o app para de
-  perguntar até a próxima vez que abrir. Nunca por temporizador.
+- **Suporte a controle (página Jogos):** o app pergunta se o jogo aceita controle primeiro à loja da Steam
+  (`store.steampowered.com/api/appdetails?filters=controller_support`, só o número do jogo, o AppID, quando ele tem um) e, se ela não souber, ao catálogo
+  público da GOG (`catalog.gog.com/v1/catalog`, só o nome do jogo, sem login). A pergunta é feita quando um jogo é adicionado ou renomeado, ou na primeira vez que
+  um jogo da Steam aparece na biblioteca, em fila lenta, uma vez por jogo e por sessão; nunca ao mostrar a capa nem por temporizador. A resposta fica neste PC por
+  30 dias (7 quando não há resposta). Se um serviço recusar ou estiver fora do ar, só ele deixa de ser consultado até a próxima vez que abrir o app. A PCGamingWiki não é consultada.
 - **Estimativa de FPS:** não usa a internet; tudo é calculado no seu PC. (A consulta opcional à HowManyFPS, com chave do usuário,
   foi removida em 2026-11-08; uma chave salva por versões antigas é apagada do `settings.json` na próxima gravação.)
 - **Teste de rede (página Rede):** baixa e envia cerca de 100 MB de/para `speed.cloudflare.com` e mede a latência até `1.1.1.1` e

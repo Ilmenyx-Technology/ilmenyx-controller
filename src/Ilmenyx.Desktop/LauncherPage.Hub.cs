@@ -219,7 +219,7 @@ public sealed partial class LauncherPage
         Add("gfx", "extra", L.T("Argumentos extras"), L.T("Adicionados ao fim da linha"), () => string.IsNullOrWhiteSpace(P().Extra) ? L.T("Nenhum") : P().Extra, [extra, h.ExtraPresets], () => !string.IsNullOrWhiteSpace(P().Extra), p => { p.Extra = ""; extra.Text = ""; }, advanced: true);
 
         // Controle
-        Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
+        Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (InfoOf(current!).Source == ControllerSource.Gog ? L.T("Aceita, pela GOG") : s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
             [storeControllerNote, chkAccepts], () => P().AcceptsController, p => p.AcceptsController = false);
         Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => current?.IsSteam == false);
         Add("controller", "emulate", L.T("Emulação e ajustes dos analógicos"), L.T("Emular Xbox, zona morta, curva e botões"), () => EmulationSummary(P()), [emuCardNote, emuSteamHint, emuBox],
@@ -380,11 +380,11 @@ public sealed partial class LauncherPage
             ovTimeNote!.Text = profile.LastPlayed is { } last ? L.T($"última vez em {last.ToLocalTime():dd/MM/yyyy}") : "";
         }
         else { ovTime!.Text = L.T("Sem registro"); ovTime.FontSize = 18; ovTimeNote!.Text = L.T("Só conta o tempo dos jogos abertos pelo Ilmenyx."); }
-        var store = StoreSupportOf(current);
+        var info = InfoOf(current); var store = info.Support;
         if (profile.KeyboardMouseOn) { ovCtl!.Text = L.T("Teclado e mouse"); ovCtlNote!.Text = L.T("O controle age como teclado e mouse neste jogo."); }
         else if (profile.EmulateAs is not null) { ovCtl!.Text = L.T($"Emula {EmulationSummary(profile).Split(" + ")[0]}"); ovCtlNote!.Text = profile.ButtonRemap is { Count: > 0 } ? L.T("Com botões remapeados.") : ""; }
-        else if (store != StoreControllerSupport.Unknown) { ovCtl!.Text = store == StoreControllerSupport.Full ? L.T("Aceita controle") : L.T("Controle parcial"); ovCtlNote!.Text = L.T("Informado pela loja da Steam."); }
-        else if (profile.AcceptsController) { ovCtl!.Text = L.T("Aceita controle"); ovCtlNote!.Text = L.T("Marcado por você."); }
+        else if (profile.AcceptsController) { ovCtl!.Text = L.T("Aceita controle"); ovCtlNote!.Text = ControllerCover.SourceLabel(profile, store, info.Source) + "."; }
+        else if (store != StoreControllerSupport.Unknown) { ovCtl!.Text = store == StoreControllerSupport.Full ? L.T("Aceita controle") : L.T("Controle parcial"); ovCtlNote!.Text = ControllerCover.SourceLabel(profile, store, info.Source) + "."; }
         else { ovCtl!.Text = L.T("Sem informação"); ovCtlNote!.Text = L.T("Marque “Este jogo aceita controle” em Controle, se aceitar."); }
 
         ovDiff!.Children.Clear();
