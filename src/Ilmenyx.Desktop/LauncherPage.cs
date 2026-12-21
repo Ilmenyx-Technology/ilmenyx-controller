@@ -75,6 +75,8 @@ public sealed partial class LauncherPage : Grid
     private readonly CheckBox chkMango = new() { Name = "LChkMango", Content = L.T("MangoHud (overlay de desempenho)") };
     private readonly CheckBox chkMeasure = new() { Name = "LChkMeasure", Content = L.T("Medir FPS (sem mostrar nada na tela)") };
     private readonly TextBlock measureNote = new() { Name = "LMeasureNote", Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(26, -2, 0, 8) };
+    private readonly CheckBox chkBorderless = new() { Name = "ChkBorderless", Content = L.T("Garantir avisos do Ilmenyx (tela cheia sem borda)"), IsVisible = OperatingSystem.IsWindows() };
+    private readonly TextBlock borderlessNote = new() { Name = "BorderlessNote", Text = L.T("Antes de abrir o jogo, o Ilmenyx põe o modo de tela dele em tela cheia sem borda, para as conquistas aparecerem por cima. Desmarcar devolve o valor antigo. Em tela cheia exclusiva nenhum aviso aparece."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = OperatingSystem.IsWindows() };
     private readonly CheckBox chkGuard = new() { Name = "LChkGuard", Content = L.T("Proteção contra travamento em tela cheia (vsync)") };
     private readonly CheckBox chkWayland = new() { Name = "LChkWayland", Content = GameExtras.WaylandLabel };
     private readonly CheckBox chkLowLat = new() { Name = "LChkLowLat", Content = GameExtras.LowLatencyLabel };
@@ -359,7 +361,7 @@ public sealed partial class LauncherPage : Grid
         var add = new Button { Name = "BtnAddExe", Content = L.T("+ Adicionar executável"), Padding = new Thickness(14, 8), FontSize = 12 };
         scan.Click += async (_, _) => await ScanAsync(); add.Click += (_, _) => addBox.IsVisible = !addBox.IsVisible;
         // Fast exec: one disposable run of a Windows installer with Proton; the installed game can then be added here.
-        var installWin = new Button { Name = "BtnFastExec", Content = L.T("Instalar jogo de Windows"), Padding = new Thickness(14, 8), FontSize = 12 };
+        var installWin = new Button { Name = "BtnFastExec", Content = L.T("Instalar jogo de Windows"), Padding = new Thickness(14, 8), FontSize = 12, IsVisible = !OperatingSystem.IsWindows() };
         async Task InstallWindowsGame()
         {
             if (owner() is not { } window) return;
@@ -440,7 +442,7 @@ public sealed partial class LauncherPage : Grid
         MenuItem Item(string name, string header, Action click) { var m = new MenuItem { Name = name, Header = header }; m.Click += (_, _) => click(); return m; }
         menu.Items.Add(Item("MenuScan", L.T("Atualizar lista"), () => _ = ScanAsync()));
         menu.Items.Add(Item("MenuAddExe", L.T("+ Adicionar executável"), () => addBox.IsVisible = !addBox.IsVisible));
-        menu.Items.Add(Item("MenuFastExec", L.T("Instalar jogo de Windows"), () => _ = installWindowsGame()));
+        if (!OperatingSystem.IsWindows()) menu.Items.Add(Item("MenuFastExec", L.T("Instalar jogo de Windows"), () => _ = installWindowsGame()));
         var shortcut = new MenuItem { Name = "MenuGamesShortcut", Header = L.T("Atalho dos Jogos") };
         foreach (var (label, desktop) in new[] { (L.T("No menu de aplicativos"), false), (L.T("Na área de trabalho"), true) }) shortcut.Items.Add(Item("MenuGamesShortcut_" + (desktop ? "Desktop" : "Menu"), label, () => CreateShortcut(desktop, null)));
         menu.Items.Add(shortcut); menu.Items.Add(new Separator());
@@ -530,7 +532,7 @@ public sealed partial class LauncherPage : Grid
         emptyBox.Child = new StackPanel
         {
             Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { UiKit.Icon(Icons.Games, 40, Palette.Faint), empty, new TextBlock { Text = L.T("Use + Adicionar executável ou Instalar jogo de Windows."), Foreground = Palette.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 } },
+            Children = { UiKit.Icon(Icons.Games, 40, Palette.Faint), empty, new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("Use + Adicionar executável.") : L.T("Use + Adicionar executável ou Instalar jogo de Windows."), Foreground = Palette.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 } },
         };
         empty.HorizontalAlignment = HorizontalAlignment.Center; empty.FontSize = 14;
         // Empty state of the full-page library (nothing installed or nothing matches the search), under the search box.
@@ -578,6 +580,13 @@ public sealed partial class LauncherPage : Grid
         ToolTip.SetTip(chkGuard, L.T("Em notebooks com duas GPUs, jogos de Windows em tela cheia sem vsync podem travar a tela inteira (só reiniciando). Com a proteção, o Proton sincroniza os quadros com o monitor; o FPS fica limitado à taxa da tela. Vale quando o jogo usa a GPU dedicada NVIDIA."));
         foreach (var c in new[] { chkPlan, chkGpu, chkGameMode, chkMango, chkMeasure, chkGuard }) { c.Margin = new Thickness(0, 0, 0, 6); c.FontSize = 13; c.IsCheckedChanged += (_, _) => { SaveFromControls(); NoteLiveChange(c); }; }
         // Experimental Proton options (off by default): each asks before turning on and shows whether it applies to this game and session.
+        chkBorderless.IsCheckedChanged += (_, _) =>
+        {
+            if (loading || profile is null || current is null) return;
+            bool on = chkBorderless.IsChecked == true; profile.BorderlessNotices = on;
+            if (!on) { BorderlessMode.Restore(profile.BorderlessUndo, new WindowsPrefsRegistry()); profile.BorderlessUndo = []; status.Text = L.T("Modo de tela do jogo restaurado."); }
+            SaveProfile(current, profile);
+        };
         ToolTip.SetTip(chkWayland, L.T("Faz o jogo de Windows abrir direto no Wayland, sem passar pelo XWayland (PROTON_ENABLE_WAYLAND=1). Pode melhorar a fluidez e o HDR, mas é experimental: alguns jogos abrem com janela errada, sem cursor ou sem controle. Só vale numa sessão Wayland com GE-Proton ou UMU-Proton 10 ou mais novo."));
         ToolTip.SetTip(chkLowLat, L.T("Libera o NVIDIA Reflex nos jogos que têm essa opção no menu (PROTON_ENABLE_NVAPI=1, pelo DXVK-NVAPI). Diminui o atraso entre o clique e a imagem; depois ligue o Reflex no menu do jogo. Só para placas NVIDIA com o driver proprietário."));
         foreach (var c in new[] { chkWayland, chkLowLat }) { c.Margin = new Thickness(0, 0, 0, 6); c.FontSize = 13; }
@@ -594,6 +603,7 @@ public sealed partial class LauncherPage : Grid
         chkGpu.IsEnabled = multiGpu;
         bool hasGm = BoundedProcess.Find("gamemoderun") is not null, hasMango = hostMango;
         chkGameMode.IsEnabled = hasGm; chkMango.IsEnabled = hasMango;
+        if (OperatingSystem.IsWindows()) foreach (var c in new Control[] { chkPlan, chkGpu, chkGameMode, chkMango }) c.IsVisible = false; // Linux-only options
         mangoFlatpakBox.Children.Add(mangoFlatpakStatus);
         mangoFlatpakBox.Children.Add(new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { mangoFlatpakInstall, mangoFlatpakProgress } });
         mangoFlatpakInstall.Click += async (_, _) => await InstallFlatpakMangoAsync();
@@ -854,7 +864,7 @@ public sealed partial class LauncherPage : Grid
         if (p.GpuHigh && multiGpu) tags.Add(L.T("GPU dedicada"));
         if (p.GameMode && chkGameMode.IsEnabled) tags.Add("GameMode");
         if (p.MangoHud && chkMango.IsEnabled) tags.Add("MangoHud");
-        if (g.IsWindowsManual) tags.Add(p.ProtonGameId is { } pid ? "Proton · ID " + pid : "Proton");
+        if (g.IsWindowsManual && !OperatingSystem.IsWindows()) tags.Add(p.ProtonGameId is { } pid ? "Proton · ID " + pid : "Proton");
         foreach (var c in ExtraChoices().Where(c => c.Applies)) tags.Add(c.Id == GameExtras.WaylandId ? L.T("Wayland (exp.)") : L.T("Baixa latência (exp.)"));
         if (p.Res != "default") tags.Add(p.Res);
         if (p.Hz > 0) tags.Add(p.Hz + " Hz");
@@ -1206,7 +1216,7 @@ public sealed partial class LauncherPage : Grid
         if (showcase) PaintVitrine(g, art);
         else { hero.Background = art is null ? UiKit.HeroBrush() : new ImageBrush { Source = art, Stretch = Stretch.UniformToFill }; heroScrim.IsVisible = heroArt; title.Foreground = heroArt ? Brushes.White : Palette.Fg; sub.Foreground = also.Foreground = heroArt ? GameArt.OnImageMuted : Palette.Muted; }
         also.IsVisible = MergedOf(g).Count > 0; also.Text = also.IsVisible ? L.T("Também aparece como: ") + GameDedup.AlsoAppearsAs(MergedOf(g)) : "";
-        chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; UpdateFlatpakMango(g); UpdateMeasure(); chkGuard.IsChecked = p.FullscreenGuard; chkGuard.IsVisible = multiGpu && gpuVendor == "NVIDIA";
+        chkBorderless.IsChecked = p.BorderlessNotices; chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; UpdateFlatpakMango(g); UpdateMeasure(); chkGuard.IsChecked = p.FullscreenGuard; chkGuard.IsVisible = multiGpu && gpuVendor == "NVIDIA";
         modeChips!.Select(p.WinMode); resChips!.Select(p.Res); hzChips!.Select(p.Hz); styleChips!.Select(p.Style); gfxPresetChips!.Select(p.GfxPreset ?? ""); gfxUpChips!.Select(p.GfxUpscaling ?? ""); extra.Text = p.Extra; exePath.Text = p.ExePath ?? g.ExePath ?? "";
         protonBox.IsVisible = g.IsWindowsManual && !OperatingSystem.IsWindows(); protonId.Text = p.ProtonGameId ?? ""; protonIdStatus.Text = ""; runnerStatus.Text = "";
         if (g.IsWindowsManual && !OperatingSystem.IsWindows()) LoadRunner(p);
@@ -1214,7 +1224,7 @@ public sealed partial class LauncherPage : Grid
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
         emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam && !p.KeyboardMouseOn; ShowKeyboardMouse(p); emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
         chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = (g.IsSteam || g.IsWindowsManual) && !OperatingSystem.IsWindows();
-        protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
+        protonName = OperatingSystem.IsWindows() ? null : g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : LinuxGameExtras.RunnerLabel(p.Runner, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
         RebuildHelpers(); RebuildAchFix();
@@ -1336,7 +1346,7 @@ public sealed partial class LauncherPage : Grid
     /// <summary>"Medir FPS" only applies where the launcher itself starts the game (not Steam or store shortcuts) and needs MangoHud (host, packaged, or the Flatpak extension).</summary>
     private void UpdateMeasure()
     {
-        bool applies = current is { } g && !g.IsSteam && g.LaunchUri is null;
+        bool applies = current is { } g && !g.IsSteam && g.LaunchUri is null && !OperatingSystem.IsWindows(); // FPS is measured through MangoHud
         chkMeasure.IsVisible = measureNote.IsVisible = applies;
         if (!applies) return;
         bool available = chkMango.IsEnabled, overlay = chkMango.IsChecked == true;
@@ -1861,7 +1871,9 @@ public sealed partial class LauncherPage : Grid
     private string? ExeOf(LibGame g) => settings.GameProfiles.GetValueOrDefault(g.Key)?.ExePath ?? g.ExePath;
 
     private async Task<bool> RunningNowAsync(LibGame g, CancellationToken ct) =>
-        IsRunning is { } f ? await f(g, ExeOf(g), ct) : (await GameProcesses.FindAsync("/proc", g, ExeOf(g), ct)).Count > 0;
+        IsRunning is { } f ? await f(g, ExeOf(g), ct)
+        : OperatingSystem.IsWindows() ? await Task.Run(() => WindowsGameLauncher.IsRunning(g, ExeOf(g)), ct)
+        : (await GameProcesses.FindAsync("/proc", g, ExeOf(g), ct)).Count > 0;
 
     private void SetRunning(string key, bool on)
     {
@@ -1990,6 +2002,41 @@ public sealed partial class LauncherPage : Grid
         }
     }
 
+    /// <summary>Windows: right before the launch, sets the engine's own screen mode to fullscreen window (the game rewrites it, so every time), remembering the old values in the profile.</summary>
+    private async Task ApplyBorderlessAsync(LibGame g, CancellationToken ct)
+    {
+        string key = g.Key;
+        var result = await Task.Run(() =>
+        {
+            var (engineName, exe) = BorderlessEngine(g, ExeOf(g));
+            return BorderlessMode.Apply(engineName, exe, new WindowsPrefsRegistry());
+        }, ct);
+        if (result.Undo.Count > 0)
+            UpdateProfile(key, gp => { foreach (var u in result.Undo) if (!gp.BorderlessUndo.Any(x => x.Split('\t').Take(3).SequenceEqual(u.Split('\t').Take(3)))) gp.BorderlessUndo.Add(u); }); // the oldest value of each setting is the one to restore
+        if (current?.Key == key) status.Text = result.Message;
+    }
+
+    /// <summary>"Unity" or "Unreal" with the executable that tells it (a Steam or store game has none of its own: the install folder is probed a little), else (null, null).</summary>
+    internal static (string? Engine, string? Exe) BorderlessEngine(LibGame g, string? exe)
+    {
+        var candidates = new List<string>();
+        if (exe is not null) candidates.Add(exe);
+        else if (g.InstallDir.Length > 0 && Directory.Exists(g.InstallDir))
+            try
+            {
+                candidates.AddRange(Directory.EnumerateFiles(g.InstallDir, "*.exe").Take(40));
+                foreach (var sub in Directory.EnumerateDirectories(g.InstallDir).Take(64))
+                {
+                    string win64 = Path.Combine(sub, "Binaries", "Win64");
+                    if (Directory.Exists(win64)) candidates.AddRange(Directory.EnumerateFiles(win64, "*-Shipping.exe").Take(4));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (var c in candidates)
+            if (GameEngineDetector.Detect(c) is { Name: "Unity" or "Unreal" } found) return (found.Name, c);
+        return (null, null);
+    }
+
     private void EndWatch(string key)
     {
         if (!watchers.Remove(key, out var w)) return;
@@ -2076,6 +2123,7 @@ public sealed partial class LauncherPage : Grid
             // The emulator reads its settings at startup: wait a little for the achievement list so the fix is in place for this launch.
             await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(5), follow.Token));
             launched.Add(key);
+            if (OperatingSystem.IsWindows() && launchProfile.BorderlessNotices) await ApplyBorderlessAsync(g, follow.Token);
             emulation = await StartEmulationAsync(g, launchProfile, follow.Token);
             var session = await launch(g, launchProfile, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
@@ -2222,7 +2270,7 @@ public sealed partial class LauncherPage : Grid
     /// </summary>
     private async Task WatchAchievementsAsync(LibGame g, GameProfile p, TaskCompletionSource ready, CancellationToken ct)
     {
-        if (!g.IsWindowsManual || !OperatingSystem.IsLinux()) { ready.TrySetResult(); return; }
+        if (!g.IsWindowsManual) { ready.TrySetResult(); return; }
         string[] roots = steamRoot is null ? [] : [steamRoot];
         var now = settings.GameProfiles.GetValueOrDefault(g.Key) ?? p; // the profile as it is now, with the executable the launcher will run
         string? exeNow = now.ExePath ?? g.ExePath;
@@ -2253,10 +2301,13 @@ public sealed partial class LauncherPage : Grid
                     string? picture = null;
                     try { if (d.Icon.Length > 0) picture = await ArtCache.AchievementIconAsync(source.AppId, d.Icon, ct); }
                     catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { }
-                    var shown = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => AchievementToast.TryShow(d.Name, d.Description, g.Name, picture, () => _ = DesktopNotification.PlaySoundAsync()));
-                    if (!shown) _ = DesktopNotification.PlaySoundAsync(); // one sound per notice: a toast plays its own when it appears
-                    // With our own toast the system notice only goes to the history (low urgency); otherwise it is critical so it pops over the game.
-                    await DesktopNotification.SendAsync(L.T("Conquista desbloqueada"), d.Name + (d.Description.Length > 0 ? " — " + d.Description : "") + "\n" + g.Name, CancellationToken.None, picture, urgent: !shown, quiet: shown);
+                    var shown = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => AchievementToast.TryShow(d.Name, d.Description, g.Name, picture, () => _ = ToastSound.PlayAsync()));
+                    if (!OperatingSystem.IsWindows()) // Windows: only Ilmenyx's own toast, never the system one
+                    {
+                        if (!shown) _ = ToastSound.PlayAsync(); // one sound per notice: a toast plays its own when it appears
+                        // With our own toast the system notice only goes to the history (low urgency); otherwise it is critical so it pops over the game.
+                        await DesktopNotification.SendAsync(L.T("Conquista desbloqueada"), d.Name + (d.Description.Length > 0 ? " — " + d.Description : "") + "\n" + g.Name, CancellationToken.None, picture, urgent: !shown, quiet: shown);
+                    }
                     Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (current?.Key == g.Key) status.Text = L.T("Conquista desbloqueada: ") + d.Name; });
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { } // one failed notice must not end the watch

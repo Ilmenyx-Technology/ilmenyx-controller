@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Ilmenyx.Core;
+using Ilmenyx.Platform.Windows;
 
 namespace Ilmenyx.Desktop;
 
@@ -28,6 +29,9 @@ public sealed class AchievementToast : Window
     public static PixelPoint ToastPosition(PixelRect workingArea, double scaling, double widthDip, double marginDip = 24) =>
         new(workingArea.Right - (int)Math.Round((widthDip + marginDip) * scaling), workingArea.Y + (int)Math.Round(marginDip * scaling));
 
+    /// <summary>Linux (X11 only, checked per window) and Windows draw this toast; elsewhere the caller falls back.</summary>
+    private static bool CanDraw => OperatingSystem.IsLinux() || OperatingSystem.IsWindows();
+
     private sealed record Pending(string Title, string Description, string Game, string? IconPath, Action? Shown, int? Battery = null);
     private static readonly ToastQueue<Pending> queue = new();
 
@@ -37,7 +41,7 @@ public sealed class AchievementToast : Window
     /// </summary>
     public static bool TryShow(string title, string description, string game, string? iconPath, Action? shown = null)
     {
-        if (!OperatingSystem.IsLinux()) return false;
+        if (!CanDraw) return false;
         var item = new Pending(title, description, game, iconPath, shown);
         if (!queue.Offer(item)) return true;
         if (Display(item)) return true;
@@ -48,7 +52,7 @@ public sealed class AchievementToast : Window
     /// <summary>The low-battery toast of a controller (console style: gamepad glyph, title, "name · 12%", small battery in the warning tone). Same queue and rules as <see cref="TryShow"/>.</summary>
     public static bool TryShowBattery(string title, string subtitle, int percent, Action? shown = null)
     {
-        if (!OperatingSystem.IsLinux()) return false;
+        if (!CanDraw) return false;
         var item = new Pending(title, subtitle, "", null, shown, percent);
         if (!queue.Offer(item)) return true;
         if (Display(item)) return true;
@@ -71,13 +75,16 @@ public sealed class AchievementToast : Window
         {
             toast = new AchievementToast(p.Title, p.Description, p.Game, p.IconPath, p.Battery);
             // The platform window already exists here (Avalonia creates it in the constructor); anything but an X11 window means native Wayland.
-            if (!OperatingSystem.IsLinux() || toast.TryGetPlatformHandle() is not { HandleDescriptor: "XID" } handle) { toast.Close(); return false; }
-            X11.SetNotificationHints(handle.Handle);
+            var handle = toast.TryGetPlatformHandle();
+            if (OperatingSystem.IsWindows() && handle is { HandleDescriptor: "HWND" }) { } // styled after Show: Avalonia sets its own extended styles while showing
+            else if (OperatingSystem.IsLinux() && handle is { HandleDescriptor: "XID" }) X11.SetNotificationHints(handle.Handle);
+            else { toast.Close(); return false; }
             var screen = toast.Screens.Primary;
             if (screen is null) { toast.Close(); return false; }
             toast.Position = ToastPosition(screen.WorkingArea, screen.Scaling, toast.Width);
             toast.Closed += (_, _) => Next();
             toast.Show();
+            if (OperatingSystem.IsWindows() && !WindowsOverlay.MakeOverlay(handle!.Handle)) { toast.Close(); return false; } // topmost, click-through, never activated
             toast.Begin();
             p.Shown?.Invoke();
             return true;

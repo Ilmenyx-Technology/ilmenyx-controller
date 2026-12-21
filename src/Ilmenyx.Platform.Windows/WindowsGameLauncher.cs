@@ -51,6 +51,13 @@ public sealed class WindowsGameLauncher
         return null;
     }
 
+    /// <summary>True while a process runs from the game's folder (the install folder, else the executable's). Replaceable list of paths for fixtures.</summary>
+    public static bool IsRunning(LibGame g, string? exe, Func<IReadOnlyList<string>>? paths = null)
+    {
+        string folder = g.InstallDir is { Length: > 0 } d ? d : exe is null ? "" : Path.GetDirectoryName(exe) ?? "";
+        return folder.Length > 0 && Under((paths ?? ProcessPaths)(), folder);
+    }
+
     private static ProcessStartInfo Shell(string address) => new(address) { UseShellExecute = true };
 
     /// <summary>True when one of the paths is a file inside <paramref name="folder"/>.</summary>

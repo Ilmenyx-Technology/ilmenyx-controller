@@ -79,6 +79,10 @@ public sealed class GameProfile
     public List<HelperProgram> Helpers { get; set; } = [];
     /// <summary>Files and folders Ilmenyx created next to a game's Steam emulator (steam_settings/achievements.json...), so "Desfazer" removes only those.</summary>
     public List<string> AchievementFixFiles { get; set; } = [];
+    /// <summary>Windows only, off by default: before each launch Ilmenyx sets the engine's own screen mode to fullscreen window (borderless), so its achievement toast can show over the game.</summary>
+    public bool BorderlessNotices { get; set; }
+    /// <summary>What <see cref="BorderlessNotices"/> changed (old values, see BorderlessMode), so unchecking restores them exactly.</summary>
+    public List<string> BorderlessUndo { get; set; } = [];
     /// <summary>Custom cover chosen by the user: a copy inside the app cache (never the user's original file). Used for tile and hero.</summary>
     public string? CoverPath { get; set; }
     /// <summary>Steam AppID found by name only to fetch the cover of a manual game that is not a .exe (Proton settings stay .exe-only).</summary>
@@ -116,7 +120,7 @@ public sealed class CustomGame
 public sealed record LibGame(string Store, string Id, string Name, string InstallDir, string? ExePath = null, string? LaunchUri = null, string Args = "", string? Kind = null, string? Icon = null)
 {
     public string Key => Store + ":" + Id;
-    public string Subtitle => Kind ?? (IsWindowsManual ? "Windows · Proton" : Store);
+    public string Subtitle => Kind ?? (IsWindowsManual ? OperatingSystem.IsWindows() ? "Windows" : "Windows · Proton" : Store);
     /// <summary>A manually added Windows program (.exe): Ilmenyx runs it with Proton (umu-launcher).</summary>
     public bool IsWindowsManual => Store == "Manual" && (ExePath ?? Id).EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
     public bool IsSteam => Store == "Steam";

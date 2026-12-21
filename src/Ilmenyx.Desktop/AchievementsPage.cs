@@ -267,9 +267,9 @@ public sealed class AchievementsPage : Grid
             string? picture = null;
             try { if (d.Icon.Length > 0) picture = await icon(v.Source.AppId, d.Icon, lifetime); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { }
-            if (!AchievementToast.TryShow(d.Name, d.Description, v.Source.Game.Name, picture, () => _ = DesktopNotification.PlaySoundAsync()))
+            if (!AchievementToast.TryShow(d.Name, d.Description, v.Source.Game.Name, picture, () => _ = ToastSound.PlayAsync()))
             {
-                _ = DesktopNotification.PlaySoundAsync();
+                _ = ToastSound.PlayAsync();
                 await DesktopNotification.SendAsync(L.T("Conquista desbloqueada"), d.Name + (d.Description.Length > 0 ? " — " + d.Description : "") + "\n" + v.Source.Game.Name, lifetime, picture, urgent: true);
             }
         }

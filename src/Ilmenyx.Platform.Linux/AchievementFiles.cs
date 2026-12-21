@@ -37,9 +37,7 @@ public static class AchievementFiles
         bool emulator = HasEmulator(Path.GetDirectoryName(exe) ?? gameDir, gameDir);
         string? appId = EmulatorAppId(gameDir) ?? (emulator ? p?.ProtonGameId : null);
         if (!emulator || appId is null) return null;
-        string prefix = p?.WinePrefix is { Length: > 0 } own && Path.IsPathFullyQualified(own) ? own
-            : LinuxGameLauncher.ProtonEnvironment(exe, p?.ProtonGameId, prefixRoot ?? LinuxGameLauncher.DefaultPrefixRoot())[0].Value;
-        return new(g, appId, AchievementOrigin.Emulator, SaveFiles(prefix, appId));
+        return new(g, appId, AchievementOrigin.Emulator, EmulatorFiles(exe, appId, p, prefixRoot));
     }
 
     /// <summary>
@@ -99,6 +97,31 @@ public static class AchievementFiles
             if (ReadSmall(Path.Combine(root, "appcache", "stats", $"UserGameStatsSchema_{appId}.bin")) is { } data && Achievements.ParseSteamSchema(data, language) is { Defs.Count: > 0 } schema)
                 return schema;
         return null;
+    }
+
+    /// <summary>The one place that picks where an emulator's saves are by OS: the user's own folders on Windows (no prefix), the game's Wine prefix elsewhere.</summary>
+    public static IReadOnlyList<string> EmulatorFiles(string exe, string appId, GameProfile? p, string? prefixRoot = null)
+    {
+        if (OperatingSystem.IsWindows() && prefixRoot is null) return WindowsSaveFiles(appId); // an explicit prefix root asks for the Wine layout (tests)
+        string prefix = p?.WinePrefix is { Length: > 0 } own && Path.IsPathFullyQualified(own) ? own
+            : LinuxGameLauncher.ProtonEnvironment(exe, p?.ProtonGameId, prefixRoot ?? LinuxGameLauncher.DefaultPrefixRoot())[0].Value;
+        return SaveFiles(prefix, appId);
+    }
+
+    /// <summary>Emulator save files of a game run natively on Windows (same emulators as <see cref="SaveFiles"/>, plus EMPRESS). The roots are parameters for tests.</summary>
+    public static IReadOnlyList<string> WindowsSaveFiles(string appId, string? publicDir = null, string? appData = null)
+    {
+        publicDir ??= Environment.GetEnvironmentVariable("PUBLIC") is { Length: > 0 } pub ? pub : Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) ?? "C:\\", "Users", "Public");
+        appData ??= Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return
+        [
+            Path.Combine(publicDir, "Documents", "Steam", "CODEX", appId, "achievements.ini"),
+            Path.Combine(publicDir, "Documents", "Steam", "RUNE", appId, "achievements.ini"),
+            Path.Combine(appData, "Steam", "CODEX", appId, "achievements.ini"),
+            Path.Combine(appData, "Goldberg SteamEmu Saves", appId, "achievements.json"),
+            Path.Combine(appData, "GSE Saves", appId, "achievements.json"),
+            Path.Combine(appData, "EMPRESS", appId, "remote", appId, "achievements.json"),
+        ];
     }
 
     /// <summary>Emulator save files inside a Wine prefix (umu keeps drive_c in the prefix itself; Proton layouts add "pfx").</summary>

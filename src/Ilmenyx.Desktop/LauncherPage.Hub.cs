@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
 using Ilmenyx.Core;
+using Ilmenyx.Platform.Windows;
 using Ilmenyx.Platform.Linux;
 
 namespace Ilmenyx.Desktop;
@@ -38,8 +39,10 @@ public sealed partial class LauncherPage
         public bool Open;
     }
 
-    private static readonly (string Key, Func<string> Label)[] HubSections =
+    private static readonly (string Key, Func<string> Label)[] AllHubSections =
         [("overview", () => L.T("Visão geral")), ("perf", () => L.T("Desempenho")), ("proton", () => L.T("Proton e Wine")), ("gfx", () => L.T("Gráficos")), ("controller", () => L.T("Controle")), ("helpers", () => L.T("Programas auxiliares")), ("manage", () => L.T("Gerenciar"))];
+
+    private static readonly (string Key, Func<string> Label)[] HubSections = AllHubSections.Where(s => !(OperatingSystem.IsWindows() && s.Key == "proton")).ToArray(); // no Proton or Wine on Windows
 
     private readonly List<HubItem> hubItems = [];
     private readonly Dictionary<string, Button> hubNav = [];
@@ -176,20 +179,23 @@ public sealed partial class LauncherPage
     {
         void Add(string section, string id, string label, string help, Func<string> value, Control[] editor, Func<bool>? changed = null, Action<GameProfile>? restore = null, Func<bool>? visible = null, bool advanced = false)
         {
+            if (!HubSections.Any(x => x.Key == section)) return; // a section this platform does not show (Proton and Wine on Windows)
             var it = new HubItem { Id = id, Section = section, Label = label, Help = help, Value = value, Editor = editor, Visible = visible, Advanced = advanced };
             if (changed is not null) it.Changed = changed;
             if (restore is not null) it.Restore = () => RestoreProfile(restore);
             hubItems.Add(it);
         }
         GameProfile P() => profile ?? new GameProfile();
+        static bool linuxOnly() => !OperatingSystem.IsWindows(); // power profile, GameMode, MangoHud, uinput emulation: nothing of this exists on Windows
         string Mode(string v) => v switch { "full" => L.T("Tela cheia"), "borderless" => L.T("Sem bordas"), "window" => L.T("Janela"), _ => L.T("Padrão do jogo") };
         string Plain(string v) => v is "" or "default" or "0" ? L.T("Padrão") : v;
 
         // Desempenho
-        Add("perf", "plan", L.T("Perfil de energia"), L.T("Alto desempenho só enquanto joga"), () => OnOff(P().HighPerfPlan), [chkPlan], () => P().HighPerfPlan, p => p.HighPerfPlan = false);
-        Add("perf", "gpu", L.T("GPU dedicada"), L.T("Usa a placa de vídeo mais forte (PRIME offload)"), () => multiGpu ? OnOff(P().GpuHigh) : L.T("Uma só GPU"), [chkGpu], () => multiGpu && P().GpuHigh, p => p.GpuHigh = false);
-        Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false);
-        Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false);
+        Add("perf", "plan", L.T("Perfil de energia"), L.T("Alto desempenho só enquanto joga"), () => OnOff(P().HighPerfPlan), [chkPlan], () => P().HighPerfPlan, p => p.HighPerfPlan = false, linuxOnly);
+        Add("perf", "gpu", L.T("GPU dedicada"), L.T("Usa a placa de vídeo mais forte (PRIME offload)"), () => multiGpu ? OnOff(P().GpuHigh) : L.T("Uma só GPU"), [chkGpu], () => multiGpu && P().GpuHigh, p => p.GpuHigh = false, linuxOnly);
+        Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false, linuxOnly);
+        Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false, linuxOnly);
+        Add("gfx", "borderless", L.T("Avisos do Ilmenyx sobre o jogo"), L.T("Tela cheia sem borda, para as conquistas aparecerem"), () => OnOff(P().BorderlessNotices), [chkBorderless, borderlessNote], () => P().BorderlessNotices, p => { p.BorderlessNotices = false; BorderlessMode.Restore(p.BorderlessUndo, new WindowsPrefsRegistry()); p.BorderlessUndo = []; }, () => OperatingSystem.IsWindows());
         Add("perf", "measure", L.T("Medir FPS"), L.T("Grava o FPS sem mostrar nada na tela"), () => OnOff(P().MeasureFps), [chkMeasure, measureNote], () => !P().MeasureFps, p => p.MeasureFps = true, () => chkMeasure.IsVisible);
         Add("perf", "guard", L.T("Proteção contra travamento"), L.T("Vsync em tela cheia (notebook com NVIDIA)"), () => OnOff(P().FullscreenGuard), [chkGuard], () => !P().FullscreenGuard, p => p.FullscreenGuard = true, () => chkGuard.IsVisible);
         Add("perf", "exe", L.T("Executável do jogo"), L.T("Descoberto sozinho; informe só se errar"), () => Path.GetFileName(P().ExePath ?? current?.ExePath ?? "") is { Length: > 0 } n ? n : L.T("Automático"),
@@ -197,11 +203,11 @@ public sealed partial class LauncherPage
             p => { p.ExePath = null; exePath.Text = current?.ExePath ?? ""; }, advanced: true);
 
         // Proton e Wine
-        bool win() => current?.IsWindowsManual == true;
+        bool win() => current?.IsWindowsManual == true && !OperatingSystem.IsWindows(); // "Windows game run with Proton": false on Windows itself
         bool steamGame() => current?.IsSteam == true;
         Add("proton", "runner", L.T("Versão do Proton ou Wine"), L.T("Quem roda este jogo de Windows"), () => protonName is { Length: > 0 } n ? n : L.T("Automático"), [runnerPanel], () => P().Runner is { Length: > 0 }, p => p.Runner = null, win);
         Add("proton", "steamproton", L.T("Proton da Steam"), L.T("Escolhido nas propriedades do jogo, na Steam"), () => protonName is { Length: > 0 } n ? n : L.T("Padrão da Steam"),
-            [new TextBlock { Text = L.T("A versão do Proton deste jogo é escolhida na Steam (Propriedades, Compatibilidade). O Ilmenyx só mostra qual está em uso."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }], visible: steamGame);
+            [new TextBlock { Text = L.T("A versão do Proton deste jogo é escolhida na Steam (Propriedades, Compatibilidade). O Ilmenyx só mostra qual está em uso."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }], visible: () => steamGame() && !OperatingSystem.IsWindows());
         Add("proton", "prefix", L.T("Prefixo do Wine"), L.T("O “C:” do jogo"), () => prefixText.Text ?? "", [prefixPanel], () => P().WinePrefix is { Length: > 0 }, p => p.WinePrefix = null, win);
         Add("proton", "steamid", L.T("ID Steam do jogo"), L.T("Aplica as correções conhecidas do Proton"), () => P().ProtonGameId ?? L.T("Não informado"), [suggestBox, protonIdPanel], () => P().ProtonGameId is { Length: > 0 }, p => { p.ProtonGameId = null; protonId.Text = ""; }, win);
         Add("proton", "wayland", L.T("Wayland nativo (experimental)"), L.T("O jogo abre direto no Wayland, sem XWayland"), () => OnOff(P().ProtonWayland), [chkWayland], () => P().ProtonWayland, p => p.ProtonWayland = false, () => extrasBox.IsVisible, advanced: true);
@@ -221,10 +227,10 @@ public sealed partial class LauncherPage
         // Controle
         Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (InfoOf(current!).Source == ControllerSource.Gog ? L.T("Aceita, pela GOG") : s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
             [storeControllerNote, chkAccepts], () => P().AcceptsController, p => p.AcceptsController = false);
-        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => current?.IsSteam == false);
+        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => linuxOnly() && current?.IsSteam == false);
         Add("controller", "emulate", L.T("Emulação e ajustes dos analógicos"), L.T("Emular Xbox, zona morta, curva e botões"), () => EmulationSummary(P()), [emuCardNote, emuSteamHint, emuBox],
             () => P().EmulateAs is not null || P().ControllerDeadzone is not null || P().ResponseCurve is not null || P().ButtonRemap is { Count: > 0 },
-            p => { p.EmulateAs = null; p.ControllerDeadzone = null; p.ResponseCurve = null; p.ButtonRemap = null; });
+            p => { p.EmulateAs = null; p.ControllerDeadzone = null; p.ResponseCurve = null; p.ButtonRemap = null; }, linuxOnly);
 
         // Programas auxiliares
         Add("helpers", "helpers", L.T("Programas abertos com o jogo"), L.T("Abrem antes do jogo e podem fechar junto"), () => P().Helpers.Count == 0 ? L.T("Nenhum") : P().Helpers.Count == 1 ? L.T("1 programa") : P().Helpers.Count + L.T(" programas"),
@@ -266,7 +272,7 @@ public sealed partial class LauncherPage
     private void SyncControls(GameProfile p)
     {
         bool was = loading; loading = true;
-        chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; chkGuard.IsChecked = p.FullscreenGuard;
+        chkBorderless.IsChecked = p.BorderlessNotices; chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; chkGuard.IsChecked = p.FullscreenGuard;
         modeChips!.Select(p.WinMode); resChips!.Select(p.Res); hzChips!.Select(p.Hz); styleChips!.Select(p.Style); gfxPresetChips!.Select(p.GfxPreset ?? ""); gfxUpChips!.Select(p.GfxUpscaling ?? ""); extra.Text = p.Extra;
         emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController;
         emuBox.IsVisible = current?.IsSteam != true && !p.KeyboardMouseOn; ShowKeyboardMouse(p);

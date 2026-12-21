@@ -28,6 +28,22 @@ Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice 
 Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos, a emulação de
 controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
 
+## Conquistas e avisos
+
+- **Steam:** lê `<Steam>\appcache\stats\UserGameStatsSchema_<appid>.bin` e `UserGameStats_<conta>_<appid>.bin` (a pasta vem do registro).
+- **Cópias com emulador**, rodando direto no Windows (sem prefixo): `%PUBLIC%\Documents\Steam\CODEX|RUNE\<appid>\achievements.ini`, `%APPDATA%\Steam\CODEX\<appid>\achievements.ini`,
+  `%APPDATA%\Goldberg SteamEmu Saves\<appid>\achievements.json`, `%APPDATA%\GSE Saves\...` e `%APPDATA%\EMPRESS\<appid>\remote\<appid>\achievements.json`.
+  Enquanto o jogo, aberto pelo Ilmenyx, roda, cada conquista nova vira um aviso; a correção automática do Goldberg (com Desfazer) também vale.
+- **O aviso é do próprio Ilmenyx**, nunca o do Windows nem `notify-send`: janela sem borda, sem foco, fora do Alt+Tab, que deixa o clique passar (estilos `WS_EX_NOACTIVATE`,
+  `TOOLWINDOW`, `TOPMOST`, `TRANSPARENT`, `LAYERED` e `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)`, em `WindowsOverlay`). O som é o tom curto do Ilmenyx, gerado na memória e tocado pelo `winmm`.
+- **Limite:** um jogo em tela cheia **exclusiva** é dono da tela e nenhum aviso aparece por cima (nem o do Windows). Funciona sobre jogo em janela ou em tela cheia sem borda.
+- **"Garantir avisos do Ilmenyx (tela cheia sem borda)"** (por jogo, desligado por padrão, só no Windows): antes de abrir o jogo, põe o modo de tela dele em tela cheia sem borda.
+  Unity: valor `Screenmanager Fullscreen mode*` em `HKCU\Software\<empresa>\<produto>` (de `<Jogo>_Data\app.info`). Unreal: `FullscreenMode` e `LastConfirmedFullscreenMode` em
+  `%LOCALAPPDATA%\<Projeto>\Saved\Config\Windows*\GameUserSettings.ini` (gravação atômica, cópia `.ilmenyx-bak`). Só muda valores que já existem (abra o jogo uma vez antes), nunca apaga chaves ou
+  arquivos, guarda os valores antigos no perfil e desmarcar devolve tudo. Outros motores: o jogo mostra o aviso para escolher "Janela sem bordas" no menu de vídeo.
+- "Jogo em execução" usa os processos do Windows (pasta de instalação ou do executável). Opções só do Linux (GameMode, MangoHud, Wayland, Proton, prefixo, perfil de energia, GPU por variáveis,
+  emulação de controle e "Instalar jogo de Windows") ficam escondidas. A capa personalizada (Capa, em Gerenciar) vale para todos os jogos, também no Windows.
+
 ## Código
 
 `src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher` e `WindowsSingleInstance` (mutex e pipe nomeado
