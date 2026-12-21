@@ -39,8 +39,9 @@ public static class DesktopBackend
         if (backend != DisplayBackend.Auto && !OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException(L.T("Seleção explícita X11/Wayland está disponível somente no Linux."));
         builder = builder.UsePlatformDetect() // Also configures Skia and font services.
-            .WithInterFont().With(new Avalonia.Media.FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }) // brand typeface (MANUAL-ILMENYX), bundled (OFL-1.1)
-            .With(new X11PlatformOptions { WmClass = appId ?? AppId })
+            .WithInterFont().With(new Avalonia.Media.FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }); // brand typeface (MANUAL-ILMENYX), bundled (OFL-1.1)
+        if (OperatingSystem.IsWindows()) return builder; // no X11/Wayland to configure
+        builder = builder.With(new X11PlatformOptions { WmClass = appId ?? AppId })
             .With(new WaylandPlatformOptions { AppId = appId ?? AppId });
         return backend switch
         {

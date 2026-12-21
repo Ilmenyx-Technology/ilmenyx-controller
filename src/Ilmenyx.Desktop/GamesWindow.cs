@@ -45,7 +45,7 @@ public sealed partial class GamesWindow : Window
     {
         this.achievements = achievements; this.canRun = canRun; this.controllers = controllers;
         if (IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ThemeLight) Palette.Apply(true);
-        Icon = AppIcon.Window; Title = L.T("Jogos — Ilmenyx Controller"); Width = 1180; Height = 780; MinWidth = 900; MinHeight = 560; Background = Palette.Bg;
+        Icon = AppIcon.Window; Title = OperatingSystem.IsWindows() ? "Ilmenyx Controller" : L.T("Jogos — Ilmenyx Controller"); Width = 1180; Height = 780; MinWidth = 900; MinHeight = 560; Background = Palette.Bg;
         Page = pageFactory is null ? LauncherPage.Create(() => this, lifetime.Token, LauncherLayout.Showcase) : pageFactory(() => this, lifetime.Token);
         // Top bar: wordmark, one pill per page (the active one white), the clock and, on the Jogos page, the search field.
         var tabs = new WrapPanel { Name = "GamesNav", ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };

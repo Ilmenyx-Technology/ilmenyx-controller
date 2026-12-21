@@ -19,12 +19,7 @@ public sealed record CompatMeta(string Source, string GitSha, DateTimeOffset Bui
 
 public static class CompatPaths
 {
-    public static string Folder()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } c && Path.IsPathRooted(c) ? c : Path.Combine(home, ".cache");
-        return Path.Combine(cache, "ilmenyx", "compat");
-    }
+    public static string Folder() => Path.Combine(IlmenyxPaths.CacheFolder(), "compat");
 }
 
 /// <summary>Local index of ProtonDB reports: 256 gzip JSON-lines shards by app id, a title list and a metadata file.</summary>

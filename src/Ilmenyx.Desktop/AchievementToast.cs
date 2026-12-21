@@ -71,7 +71,7 @@ public sealed class AchievementToast : Window
         {
             toast = new AchievementToast(p.Title, p.Description, p.Game, p.IconPath, p.Battery);
             // The platform window already exists here (Avalonia creates it in the constructor); anything but an X11 window means native Wayland.
-            if (toast.TryGetPlatformHandle() is not { HandleDescriptor: "XID" } handle) { toast.Close(); return false; }
+            if (!OperatingSystem.IsLinux() || toast.TryGetPlatformHandle() is not { HandleDescriptor: "XID" } handle) { toast.Close(); return false; }
             X11.SetNotificationHints(handle.Handle);
             var screen = toast.Screens.Primary;
             if (screen is null) { toast.Close(); return false; }

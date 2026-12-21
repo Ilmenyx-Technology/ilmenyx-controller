@@ -38,7 +38,7 @@ public sealed class AchievementsPage : Grid
     public static AchievementsPage Create(CancellationToken lifetime)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var library = new LinuxGameLibrary(home);
+        var library = GamePages.Library(home);
         var online = new CompatOnline(CompatPaths.Folder());
         var roots = library.SteamRoots().ToList();
         IReadOnlyList<LibGame> original = [];

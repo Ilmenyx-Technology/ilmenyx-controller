@@ -8,7 +8,7 @@ public enum GameFilter { All, Steam, Windows, Linux, Recent, Controller }
 public static class GameFilters
 {
     /// <summary>Steam library entries; Windows programs run with Proton/Wine; everything else (menu entries, native programs added by hand) is Linux.</summary>
-    public static GameFilter Of(LibGame g) => g.IsSteam ? GameFilter.Steam : g.IsWindowsManual ? GameFilter.Windows : GameFilter.Linux;
+    public static GameFilter Of(LibGame g) => g.IsSteam ? GameFilter.Steam : g.IsWindowsManual || g.Kind?.StartsWith("Windows", StringComparison.Ordinal) == true ? GameFilter.Windows : GameFilter.Linux;
 
     /// <param name="usesController">ControllerCover.Qualifies for the game; only the Controle filter needs it.</param>
     /// <param name="lastPlayed">Last-played time of a game (null = never recorded); only the Recent filter needs it.</param>

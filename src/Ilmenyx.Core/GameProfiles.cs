@@ -413,10 +413,5 @@ public sealed class IlmenyxSettings
         }
     }
 
-    public static string DefaultPath()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string cfg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } c && Path.IsPathRooted(c) ? c : Path.Combine(home, ".config");
-        return Path.Combine(cfg, "ilmenyx", "settings.json");
-    }
+    public static string DefaultPath() => Path.Combine(IlmenyxPaths.ConfigFolder(), "settings.json");
 }

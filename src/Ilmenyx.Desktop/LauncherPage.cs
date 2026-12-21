@@ -17,6 +17,7 @@ using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
 using Ilmenyx.Core;
 using Ilmenyx.Platform.Linux;
+using Ilmenyx.Platform.Windows;
 
 namespace Ilmenyx.Desktop;
 
@@ -27,7 +28,7 @@ public sealed partial class LauncherPage : Grid
 {
     public delegate Task<FpsSession?> LaunchFunc(LibGame game, GameProfile profile, string gpuVendor, Action<string> status, Action<string> learnedExe, CancellationToken ct);
 
-    private readonly LinuxGameLibrary library;
+    private readonly IGameLibrary library;
     private readonly SteamInfo steam;
     private readonly string settingsPath;
     private readonly LaunchFunc launch;
@@ -308,6 +309,10 @@ public sealed partial class LauncherPage : Grid
     public static LauncherPage Create(Func<Window?> owner, CancellationToken lifetime, LauncherLayout layout = LauncherLayout.Classic)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        // Windows: the games-only build; no Proton, MangoHud, GameMode or GPU offload variables.
+        if (OperatingSystem.IsWindows())
+            return new LauncherPage(new WindowsGameLibrary(), new SteamInfo(home), IlmenyxSettings.DefaultPath(), new WindowsGameLauncher().RunAsync, owner, "", false, lifetime, layout)
+            { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
         var gpus = new LinuxGpuCollector().Collect(PciIds.Load());
         // PRIME variables depend on the driver, not only the vendor: NVIDIA on nouveau is offloaded with DRI_PRIME like Mesa GPUs.
         string vendor = gpus.Count > 0 ? (gpus[0].Card.Vendor == "NVIDIA" && gpus[0].Raw.Driver != "nvidia" ? "NVIDIA-Mesa" : gpus[0].Card.Vendor) : "";
@@ -318,7 +323,7 @@ public sealed partial class LauncherPage : Grid
                 LinuxGameExtras.ManualContext(g, p, v, multi, LinuxGameExtras.RunnerName(p.Runner, LinuxGameExtras.UmuProtonName(home), LinuxGameExtras.GeProtonName(home))), new LinuxShaderCache(home).IsOn), owner, vendor, multi, lifetime, layout) { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
     }
 
-    public LauncherPage(LinuxGameLibrary library, SteamInfo steam, string settingsPath, LaunchFunc launch, Func<Window?> owner, string gpuVendor, bool multiGpu, CancellationToken lifetime, LauncherLayout layout = LauncherLayout.Classic)
+    public LauncherPage(IGameLibrary library, SteamInfo steam, string settingsPath, LaunchFunc launch, Func<Window?> owner, string gpuVendor, bool multiGpu, CancellationToken lifetime, LauncherLayout layout = LauncherLayout.Classic)
     {
         showcase = layout == LauncherLayout.Showcase;
         this.library = library; this.steam = steam; this.settingsPath = settingsPath; this.launch = launch; this.owner = owner; this.gpuVendor = gpuVendor; this.multiGpu = multiGpu; this.lifetime = lifetime;
@@ -453,6 +458,7 @@ public sealed partial class LauncherPage : Grid
 
         foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
         {
+            if (OperatingSystem.IsWindows() && value == GameFilter.Linux) continue; // no Linux games on Windows
             var chip = new ToggleButton { Name = "LFilter_" + value, Content = label, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
             AutomationProperties.SetName(chip, value == GameFilter.Controller ? L.T("Jogáveis com controle") : label);
             if (value == GameFilter.Controller) ToolTip.SetTip(chip, L.T("Jogáveis com controle"));
@@ -1202,12 +1208,12 @@ public sealed partial class LauncherPage : Grid
         also.IsVisible = MergedOf(g).Count > 0; also.Text = also.IsVisible ? L.T("Também aparece como: ") + GameDedup.AlsoAppearsAs(MergedOf(g)) : "";
         chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; UpdateFlatpakMango(g); UpdateMeasure(); chkGuard.IsChecked = p.FullscreenGuard; chkGuard.IsVisible = multiGpu && gpuVendor == "NVIDIA";
         modeChips!.Select(p.WinMode); resChips!.Select(p.Res); hzChips!.Select(p.Hz); styleChips!.Select(p.Style); gfxPresetChips!.Select(p.GfxPreset ?? ""); gfxUpChips!.Select(p.GfxUpscaling ?? ""); extra.Text = p.Extra; exePath.Text = p.ExePath ?? g.ExePath ?? "";
-        protonBox.IsVisible = g.IsWindowsManual; protonId.Text = p.ProtonGameId ?? ""; protonIdStatus.Text = ""; runnerStatus.Text = "";
-        if (g.IsWindowsManual) LoadRunner(p);
+        protonBox.IsVisible = g.IsWindowsManual && !OperatingSystem.IsWindows(); protonId.Text = p.ProtonGameId ?? ""; protonIdStatus.Text = ""; runnerStatus.Text = "";
+        if (g.IsWindowsManual && !OperatingSystem.IsWindows()) LoadRunner(p);
         removeGame.IsVisible = renameGame.IsVisible = g.Store == "Manual"; gameShortcut.IsVisible = true;
         hideGame.IsVisible = g.Store != "Manual" || IsHidden(g); hideGame.Content = IsHidden(g) ? L.T("Mostrar na biblioteca") : L.T("Ocultar da biblioteca");
         emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController; ShowControllerAccepts(g); emuBox.IsVisible = !g.IsSteam && !p.KeyboardMouseOn; ShowKeyboardMouse(p); emuSteamHint.IsVisible = g.IsSteam; ShowEmuNote();
-        chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = g.IsSteam || g.IsWindowsManual;
+        chkWayland.IsChecked = p.ProtonWayland; chkLowLat.IsChecked = p.LowLatency; extrasBox.IsVisible = (g.IsSteam || g.IsWindowsManual) && !OperatingSystem.IsWindows();
         protonName = g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : LinuxGameExtras.RunnerLabel(p.Runner, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
