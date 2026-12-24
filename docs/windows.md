@@ -20,7 +20,10 @@ Depois de abrir o jogo, o Ilmenyx espera o processo aparecer (até cerca de 90 s
 esperar; nunca fecha o jogo.
 
 Um `.exe` marcado como "Executar como administrador" abre pela janela de permissão do próprio Windows, que só o usuário responde. O Ilmenyx acompanha esse jogo
-normalmente, mas não consegue fechá-lo: o Windows nega o encerramento e o app mostra o erro. **Fechar jogo** pede para a janela fechar e só força o encerramento após confirmação.
+normalmente. **Fechar jogo** pede para a janela fechar e só força o encerramento após confirmação; num jogo que roda como administrador o Windows não entrega esse pedido, então o app vai
+direto para a pergunta de forçar.
+
+Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou não" (`Screenmanager Is Fullscreen mode*`): a opção sem borda liga a tela cheia, que com Direct3D 11 normalmente já é sem borda.
 
 ## Onde ficam os dados
 

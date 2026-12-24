@@ -49,7 +49,7 @@ public sealed record BorderlessResult(bool Done, IReadOnlyList<string> Undo, str
 /// </summary>
 public static class BorderlessMode
 {
-    private const string UnityPrefix = "Screenmanager Fullscreen mode", UnrealSection = "[/Script/Engine.GameUserSettings]";
+    private const string UnityPrefix = "Screenmanager Fullscreen mode", OldUnityPrefix = "Screenmanager Is Fullscreen mode", UnrealSection = "[/Script/Engine.GameUserSettings]";
 
     public static BorderlessResult Apply(string? engine, string? exe, IPrefsRegistry registry, string? localAppData = null)
     {
@@ -76,7 +76,11 @@ public static class BorderlessMode
         try { lines = File.ReadAllLines(info).Select(l => l.Trim()).ToArray(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Fail(); }
         if (lines.Length < 2 || lines[0].Length == 0 || lines[1].Length == 0 || lines[0].Contains('\\') || lines[1].Contains('\\')) return Fail();
         string sub = @"Software\" + lines[0] + @"\" + lines[1];
-        var found = registry.Dwords(sub).Where(kv => kv.Key.StartsWith(UnityPrefix, StringComparison.Ordinal)).ToList();
+        var all = registry.Dwords(sub);
+        var found = all.Where(kv => kv.Key.StartsWith(UnityPrefix, StringComparison.Ordinal)).ToList();
+        // Before Unity 2018 only "fullscreen: yes/no" is stored (Cuphead); with Direct3D 11 "yes" is a borderless window unless the game was built otherwise.
+        bool oldUnity = found.Count == 0;
+        if (oldUnity) found = all.Where(kv => kv.Key.StartsWith(OldUnityPrefix, StringComparison.Ordinal)).ToList();
         if (found.Count == 0) return OpenOnce();
         var undo = new List<string>();
         foreach (var (name, old) in found)
@@ -85,7 +89,7 @@ public static class BorderlessMode
             if (!registry.SetDword(sub, name, 1)) return new(false, undo, L.T("Não consegui gravar a opção de vídeo do jogo."));
             undo.Add($"reg\t{sub}\t{name}\t{old}");
         }
-        return Ok(undo);
+        return oldUnity ? new(true, undo, L.T("Tela cheia ligada para este jogo. Ele só guarda ligada ou desligada, e normalmente ela já é sem borda.")) : Ok(undo);
     }
 
     // ---- Unreal ----

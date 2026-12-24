@@ -585,7 +585,7 @@ public sealed partial class LauncherPage : Grid
             if (loading || profile is null || current is null) return;
             bool on = chkBorderless.IsChecked == true; profile.BorderlessNotices = on;
             if (!on) { BorderlessMode.Restore(profile.BorderlessUndo, new WindowsPrefsRegistry()); profile.BorderlessUndo = []; status.Text = L.T("Modo de tela do jogo restaurado."); }
-            SaveProfile(current, profile);
+            SaveProfile(current, profile); RefreshHub();
         };
         ToolTip.SetTip(chkWayland, L.T("Faz o jogo de Windows abrir direto no Wayland, sem passar pelo XWayland (PROTON_ENABLE_WAYLAND=1). Pode melhorar a fluidez e o HDR, mas é experimental: alguns jogos abrem com janela errada, sem cursor ou sem controle. Só vale numa sessão Wayland com GE-Proton ou UMU-Proton 10 ou mais novo."));
         ToolTip.SetTip(chkLowLat, L.T("Libera o NVIDIA Reflex nos jogos que têm essa opção no menu (PROTON_ENABLE_NVAPI=1, pelo DXVK-NVAPI). Diminui o atraso entre o clique e a imagem; depois ligue o Reflex no menu do jogo. Só para placas NVIDIA com o driver proprietário."));
@@ -1912,10 +1912,12 @@ public sealed partial class LauncherPage : Grid
             Say(L.T($"Fechando {g.Name}…"));
             Task<IReadOnlyList<int>> Find(CancellationToken ct) => OperatingSystem.IsWindows() ? Task.Run(() => WindowsGameLauncher.FindPids(g, ExeOf(g)), ct) : GameProcesses.FindAsync("/proc", g, ExeOf(g), ct);
             GameCloser.SignalFunc signal = OperatingSystem.IsWindows() ? WindowsGameLauncher.CloseProcessAsync : GameCloser.SignalAsync;
-            bool gone = await GameCloser.CloseAsync(Find, signal, false, TimeSpan.FromSeconds(10), lifetime);
+            bool forceOnly = OperatingSystem.IsWindows() && await Task.Run(() => WindowsGameLauncher.IgnoresCloseRequest(g, ExeOf(g)), lifetime);
+            bool gone = !forceOnly && await GameCloser.CloseAsync(Find, signal, false, TimeSpan.FromSeconds(10), lifetime);
             if (!gone)
             {
-                if (!await ConfirmDialog.AskAsync(window, L.T("Forçar fechamento"), L.T($"{g.Name} não fechou em 10 s. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido."), L.T("Forçar fechamento"), L.T("Cancelar")))
+                if (!await ConfirmDialog.AskAsync(window, L.T("Forçar fechamento"), forceOnly ? L.T("Este jogo roda como administrador, e o Windows não deixa o Ilmenyx pedir para ele fechar. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido.")
+                    : L.T($"{g.Name} não fechou em 10 s. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido."), L.T("Forçar fechamento"), L.T("Cancelar")))
                 { Say(L.T($"{g.Name} continua aberto.")); return; }
                 gone = await GameCloser.CloseAsync(Find, signal, true, TimeSpan.FromSeconds(3), lifetime);
             }

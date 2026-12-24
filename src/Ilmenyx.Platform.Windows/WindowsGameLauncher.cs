@@ -69,7 +69,7 @@ public sealed class WindowsGameLauncher
     public static IReadOnlyList<int> FindPids(LibGame g, string? exe) =>
         FolderOf(g, exe) is { Length: > 0 } folder ? [.. Processes().Where(p => Under([p.Path], folder)).Select(p => p.Id)] : [];
 
-    /// <summary>Asks the program's window to close, or ends the process when forced. Forcing a game that runs as administrator throws (access denied).</summary>
+    /// <summary>Asks the program's window to close, or ends the process when forced. Windows drops the request (not the forced end) when the game runs as administrator: see <see cref="IgnoresCloseRequest"/>.</summary>
     public static Task CloseProcessAsync(int pid, bool force, CancellationToken ct)
     {
         try
@@ -111,6 +111,20 @@ public sealed class WindowsGameLauncher
         try { var s = new StringBuilder(32768); int n = s.Capacity; return QueryFullProcessImageName(h, 0, s, ref n) && n > 0 ? s.ToString() : null; }
         finally { CloseHandle(h); }
     }
+
+    /// <summary>True when the game runs as administrator and Ilmenyx does not: Windows never delivers the close request, only the forced end works.</summary>
+    public static bool IgnoresCloseRequest(LibGame g, string? exe) => !Environment.IsPrivilegedProcess && FindPids(g, exe).Any(IsElevated);
+
+    internal static bool IsElevated(int pid)
+    {
+        nint h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid), token = 0;
+        if (h == 0) return false;
+        try { return OpenProcessToken(h, 8 /* TOKEN_QUERY */, out token) && GetTokenInformation(token, 20 /* TokenElevation */, out int on, sizeof(int), out _) && on != 0; }
+        finally { if (token != 0) CloseHandle(token); CloseHandle(h); }
+    }
+
+    [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(nint token, int kind, out int value, int size, out int needed);
 
     [DllImport("kernel32.dll")] private static extern nint OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(nint process, uint flags, StringBuilder path, ref int size);

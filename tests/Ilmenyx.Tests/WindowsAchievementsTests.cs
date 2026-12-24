@@ -94,6 +94,20 @@ public sealed class BorderlessModeTests : IDisposable
     }
 
     [Fact]
+    public void OldUnityOnlyHasFullscreenOnOrOff()
+    {
+        string game = Path.Combine(root, "Old"); Directory.CreateDirectory(Path.Combine(game, "Cuphead_Data"));
+        File.WriteAllText(Path.Combine(game, "Cuphead_Data", "app.info"), "Studio MDHR\nCuphead\n");
+        const string name = "Screenmanager Is Fullscreen mode_h3981298716";
+        var prefs = new Dictionary<string, int> { [name] = 0, ["Screenmanager Resolution Width_h182942802"] = 1280 };
+        var reg = new FakeRegistry(new() { [@"Software\Studio MDHR\Cuphead"] = prefs });
+        var r = BorderlessMode.Apply("Unity", Path.Combine(game, "Cuphead.exe"), reg);
+        Assert.True(r.Done); Assert.Equal(1, prefs[name]); Assert.Equal(1280, prefs["Screenmanager Resolution Width_h182942802"]);
+        BorderlessMode.Restore(r.Undo, reg);
+        Assert.Equal(0, prefs[name]);
+    }
+
+    [Fact]
     public void UnityWithoutAStoredValueAsksToOpenTheGameOnce()
     {
         string game = Path.Combine(root, "G"); Directory.CreateDirectory(Path.Combine(game, "g_Data")); File.WriteAllText(Path.Combine(game, "g_Data", "app.info"), "A\nB\n");

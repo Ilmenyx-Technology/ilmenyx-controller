@@ -122,6 +122,7 @@ public sealed class WindowsGamesTests : IDisposable
         {
             var game = new LibGame("Manual", exe, "G", install, exe);
             Assert.Equal([p.Id], WindowsGameLauncher.FindPids(game, exe));
+            Assert.False(WindowsGameLauncher.IgnoresCloseRequest(game, exe)); // same rights as this process
             await WindowsGameLauncher.CloseProcessAsync(p.Id, true, CancellationToken.None);
             Assert.True(p.WaitForExit(5000));
             Assert.Empty(WindowsGameLauncher.FindPids(game, exe));
