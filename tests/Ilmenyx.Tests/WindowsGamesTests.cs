@@ -97,6 +97,46 @@ public sealed class WindowsGamesTests : IDisposable
     private sealed record ProcessStartInfo_(string File, string Args, string Dir);
 
     [Fact]
+    public async Task GameMarkedRunAsAdministratorIsRetriedThroughTheShell()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string exe = Environment.ProcessPath!; var shell = new List<bool>();
+        var game = new LibGame("Manual", exe, "Jogo", Path.GetDirectoryName(exe)!, exe);
+        WindowsGameLauncher Launcher(int error) => new() { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningPaths = () => [],
+            Start = psi => { shell.Add(psi.UseShellExecute); if (!psi.UseShellExecute) throw new System.ComponentModel.Win32Exception(error); } };
+        await Launcher(740).RunAsync(game, new GameProfile(), "", _ => { }, _ => { }, CancellationToken.None);
+        Assert.Equal([false, true], shell);
+        shell.Clear();
+        await Assert.ThrowsAsync<IOException>(() => Launcher(5).RunAsync(game, new GameProfile(), "", _ => { }, _ => { }, CancellationToken.None));
+        Assert.Equal([false], shell); // any other failure is reported, never retried
+    }
+
+    [Fact]
+    public async Task CloseFindsAndEndsOnlyTheProgramsOfTheGameFolder()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string install = Dir("CloseMe"), exe = Path.Combine(install, "g.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe);
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            var game = new LibGame("Manual", exe, "G", install, exe);
+            Assert.Equal([p.Id], WindowsGameLauncher.FindPids(game, exe));
+            await WindowsGameLauncher.CloseProcessAsync(p.Id, true, CancellationToken.None);
+            Assert.True(p.WaitForExit(5000));
+            Assert.Empty(WindowsGameLauncher.FindPids(game, exe));
+            await WindowsGameLauncher.CloseProcessAsync(p.Id, false, CancellationToken.None); // already gone: not an error
+        }
+        finally { if (!p.HasExited) p.Kill(); }
+    }
+
+    [Fact]
+    public void ProcessPathsSeesThisProcess()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Contains(Environment.ProcessPath!, WindowsGameLauncher.ProcessPaths(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SingleInstanceHandsOffTheMessage()
     {
         if (!OperatingSystem.IsWindows()) return;

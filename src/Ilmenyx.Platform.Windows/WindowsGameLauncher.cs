@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using Ilmenyx.Core;
 
 namespace Ilmenyx.Platform.Windows;
@@ -32,7 +34,10 @@ public sealed class WindowsGameLauncher
             {
                 // Riot games open through the client, which is not the game's own program: its arguments come from the library entry.
                 string args = string.Join(' ', new[] { g.Args, p.Extra }.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()));
-                Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" });
+                string dir = Path.GetDirectoryName(exe) ?? "";
+                try { Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir }); }
+                // The program is marked "run as administrator": only the shell can show Windows' own permission prompt, and the user answers it.
+                catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == ElevationRequired) { Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WorkingDirectory = dir }); }
             }
             else throw new InvalidOperationException(L.T("Não achei o executável deste jogo. Escolha o arquivo na seção Desempenho."));
         }
@@ -54,8 +59,26 @@ public sealed class WindowsGameLauncher
     /// <summary>True while a process runs from the game's folder (the install folder, else the executable's). Replaceable list of paths for fixtures.</summary>
     public static bool IsRunning(LibGame g, string? exe, Func<IReadOnlyList<string>>? paths = null)
     {
-        string folder = g.InstallDir is { Length: > 0 } d ? d : exe is null ? "" : Path.GetDirectoryName(exe) ?? "";
+        string folder = FolderOf(g, exe);
         return folder.Length > 0 && Under((paths ?? ProcessPaths)(), folder);
+    }
+
+    private static string FolderOf(LibGame g, string? exe) => g.InstallDir is { Length: > 0 } d ? d : exe is null ? "" : Path.GetDirectoryName(exe) ?? "";
+
+    /// <summary>The processes running from the game's folder right now.</summary>
+    public static IReadOnlyList<int> FindPids(LibGame g, string? exe) =>
+        FolderOf(g, exe) is { Length: > 0 } folder ? [.. Processes().Where(p => Under([p.Path], folder)).Select(p => p.Id)] : [];
+
+    /// <summary>Asks the program's window to close, or ends the process when forced. Forcing a game that runs as administrator throws (access denied).</summary>
+    public static Task CloseProcessAsync(int pid, bool force, CancellationToken ct)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            if (force) p.Kill(); else p.CloseMainWindow();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // it already left
+        return Task.CompletedTask;
     }
 
     private static ProcessStartInfo Shell(string address) => new(address) { UseShellExecute = true };
@@ -67,13 +90,29 @@ public sealed class WindowsGameLauncher
         return paths.Any(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase));
     }
 
-    public static IReadOnlyList<string> ProcessPaths()
+    public static IReadOnlyList<string> ProcessPaths() => [.. Processes().Select(p => p.Path)];
+
+    private static List<(int Id, string Path)> Processes()
     {
-        var list = new List<string>();
+        var list = new List<(int, string)>();
         foreach (var proc in Process.GetProcesses())
             using (proc)
-                try { if (proc.MainModule?.FileName is { Length: > 0 } f) list.Add(f); }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { } // other users' / protected processes
+                if (PathOf(proc.Id) is { } f) list.Add((proc.Id, f));
         return list;
     }
+
+    private const int ElevationRequired = 740; // ERROR_ELEVATION_REQUIRED
+
+    /// <summary>Limited query: unlike Process.MainModule it also answers for a game running as administrator. Null when Windows refuses.</summary>
+    private static string? PathOf(int pid)
+    {
+        nint h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == 0) return null;
+        try { var s = new StringBuilder(32768); int n = s.Capacity; return QueryFullProcessImageName(h, 0, s, ref n) && n > 0 ? s.ToString() : null; }
+        finally { CloseHandle(h); }
+    }
+
+    [DllImport("kernel32.dll")] private static extern nint OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(nint process, uint flags, StringBuilder path, ref int size);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint handle);
 }

@@ -19,6 +19,9 @@ Tudo é leitura: nada é instalado, alterado ou enviado.
 Depois de abrir o jogo, o Ilmenyx espera o processo aparecer (até cerca de 90 s) e acompanha até ele fechar. Cancelar só para de
 esperar; nunca fecha o jogo.
 
+Um `.exe` marcado como "Executar como administrador" abre pela janela de permissão do próprio Windows, que só o usuário responde. O Ilmenyx acompanha esse jogo
+normalmente, mas não consegue fechá-lo: o Windows nega o encerramento e o app mostra o erro. **Fechar jogo** pede para a janela fechar e só força o encerramento após confirmação.
+
 ## Onde ficam os dados
 
 Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.

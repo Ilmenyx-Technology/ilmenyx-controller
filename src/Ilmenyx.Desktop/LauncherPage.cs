@@ -330,7 +330,7 @@ public sealed partial class LauncherPage : Grid
         showcase = layout == LauncherLayout.Showcase;
         this.library = library; this.steam = steam; this.settingsPath = settingsPath; this.launch = launch; this.owner = owner; this.gpuVendor = gpuVendor; this.multiGpu = multiGpu; this.lifetime = lifetime;
         settings = IlmenyxSettings.Load(settingsPath);
-        steamRoot = steam.Root();
+        steamRoot = steam.Root() ?? library.SteamRoots().FirstOrDefault(); // SteamInfo only knows the Linux folders; the Windows library reads the registry
         ColumnDefinitions = showcase ? new("*") : new("300,20,*"); RowDefinitions = showcase ? new("*") : new("Auto,*");
         BuildLeft(); BuildRight();
         // Narrow window (minimum 900x560 leaves ~640 px here): a slimmer one-column library so the detail keeps room for its chips.
@@ -1910,13 +1910,14 @@ public sealed partial class LauncherPage : Grid
             closeGame.IsVisible = false;
             if (!confirmed && !await ConfirmDialog.AskAsync(window, L.T("Fechar jogo"), L.T($"Fechar {g.Name}? O progresso que não foi salvo no jogo pode ser perdido."), L.T("Fechar jogo"), L.T("Cancelar"))) return;
             Say(L.T($"Fechando {g.Name}…"));
-            Task<IReadOnlyList<int>> Find(CancellationToken ct) => GameProcesses.FindAsync("/proc", g, ExeOf(g), ct);
-            bool gone = await GameCloser.CloseAsync(Find, GameCloser.SignalAsync, false, TimeSpan.FromSeconds(10), lifetime);
+            Task<IReadOnlyList<int>> Find(CancellationToken ct) => OperatingSystem.IsWindows() ? Task.Run(() => WindowsGameLauncher.FindPids(g, ExeOf(g)), ct) : GameProcesses.FindAsync("/proc", g, ExeOf(g), ct);
+            GameCloser.SignalFunc signal = OperatingSystem.IsWindows() ? WindowsGameLauncher.CloseProcessAsync : GameCloser.SignalAsync;
+            bool gone = await GameCloser.CloseAsync(Find, signal, false, TimeSpan.FromSeconds(10), lifetime);
             if (!gone)
             {
                 if (!await ConfirmDialog.AskAsync(window, L.T("Forçar fechamento"), L.T($"{g.Name} não fechou em 10 s. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido."), L.T("Forçar fechamento"), L.T("Cancelar")))
                 { Say(L.T($"{g.Name} continua aberto.")); return; }
-                gone = await GameCloser.CloseAsync(Find, GameCloser.SignalAsync, true, TimeSpan.FromSeconds(3), lifetime);
+                gone = await GameCloser.CloseAsync(Find, signal, true, TimeSpan.FromSeconds(3), lifetime);
             }
             Say(gone ? L.T($"{g.Name} foi fechado.") : L.T($"{g.Name} continua aberto: o sistema não encerrou o processo."));
             ApplyRunning(g, !gone);
@@ -2142,7 +2143,8 @@ public sealed partial class LauncherPage : Grid
             if (session is { IsValid: true }) { if (Save(s => s.AddFpsSession(session)) is { } fresh) settings.FpsSessions = fresh.FpsSessions; else settings.AddFpsSession(session); if (current?.Key == key) { RefreshMeasured(); if (profile is { } pp) _ = DetectQualityAsync(current, pp); } }
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (e is not OperationCanceledException) { if (current?.Key == key) status.Text = L.T("Não consegui abrir o jogo: ") + e.Message; }
+        // Posted, like the launcher's own status lines: set directly, a pending "Iniciando…" would overwrite the error.
+        catch (Exception e) when (e is not OperationCanceledException) { Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (current?.Key == key) status.Text = L.T("Não consegui abrir o jogo: ") + e.Message; }); }
         finally
         {
             following.Remove(key); follow.Dispose(); launchProfiles.Remove(key);
