@@ -153,7 +153,8 @@ public sealed partial class LauncherPage
         // Steam games only get their settings through Steam's launch options: say so loudly while what Steam has differs from what the page shows.
         var steamApplyNow = UiKit.Primary("BtnHubSteamApply", L.T("Aplicar na Steam")); steamApplyNow.VerticalAlignment = VerticalAlignment.Center;
         steamApplyNow.Click += async (_, _) => { await ApplySteamAsync(steamApplyNow); RefreshHub(); };
-        var steamNoteText = new TextBlock { Text = L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam (inclusive a medição de FPS). A Steam precisa ser fechada nessa hora."), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var steamNoteText = new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam. A Steam precisa ser fechada nessa hora.")
+            : L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam (inclusive a medição de FPS). A Steam precisa ser fechada nessa hora."), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
         var steamNoteGrid = new Grid { ColumnDefinitions = new("*,Auto"), Children = { steamNoteText, steamApplyNow } };
         Grid.SetColumn(steamApplyNow, 1);
         hubSteamNote = new Border { Name = "LHubSteamNote", Background = Palette.AccentContainer, BorderBrush = Palette.Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12), Margin = new Thickness(0, 0, 0, 14), IsVisible = false, Child = steamNoteGrid };
@@ -214,15 +215,18 @@ public sealed partial class LauncherPage
         Add("proton", "lowlat", L.T("Baixa latência (experimental)"), L.T("NVIDIA Reflex pelo DXVK-NVAPI"), () => OnOff(P().LowLatency), [chkLowLat, extrasNote], () => P().LowLatency, p => p.LowLatency = false, () => extrasBox.IsVisible, advanced: true);
 
         // Gráficos
-        Add("gfx", "winmode", L.T("Modo de janela"), L.T("Como o jogo abre"), () => Mode(P().WinMode), [h.ModeW], () => P().WinMode != "default", p => p.WinMode = "default");
-        Add("gfx", "res", L.T("Resolução"), L.T("Enviada ao jogo na abertura"), () => Plain(P().Res), [h.ResW], () => P().Res != "default", p => p.Res = "default");
-        Add("gfx", "hz", L.T("Taxa de atualização"), L.T("Padrão do jogo, a menos que você escolha"), () => P().Hz > 0 ? P().Hz + " Hz" : L.T("Padrão"), [h.HzW], () => P().Hz > 0, p => p.Hz = 0);
+        // Windows: Epic (shortcut) and Riot (client) games do not receive graphics arguments; only "source" has one for the refresh rate.
+        bool graphicsSent() => !(OperatingSystem.IsWindows() && ShortcutOrClient());
+        bool hzSent() => !OperatingSystem.IsWindows() || graphicsSent() && GameLaunchOptions.WithAutoStyle(P(), autoStyle).Style == "source";
+        Add("gfx", "winmode", L.T("Modo de janela"), L.T("Como o jogo abre"), () => Mode(P().WinMode), [h.ModeW], () => P().WinMode != "default", p => p.WinMode = "default", graphicsSent);
+        Add("gfx", "res", L.T("Resolução"), L.T("Enviada ao jogo na abertura"), () => Plain(P().Res), [h.ResW], () => P().Res != "default", p => p.Res = "default", graphicsSent);
+        Add("gfx", "hz", L.T("Taxa de atualização"), L.T("Padrão do jogo, a menos que você escolha"), () => P().Hz > 0 ? P().Hz + " Hz" : L.T("Padrão"), [h.HzW], () => P().Hz > 0, p => p.Hz = 0, hzSent);
         Add("gfx", "quality", L.T("Qualidade no jogo"), L.T("O que você usa lá dentro; só organiza o histórico"), () => detectedQuality is { Level.Length: > 0 } d && P().GfxPreset == "" ? QualityLabel(d.Preset ?? d.Level) : P().GfxPreset is { Length: > 0 } m ? QualityLabel(m) : L.T("Automático"),
             [h.QualityNote, LiveNote(), qualityDetected, qualityActive, h.PresetW], () => P().GfxPreset is { Length: > 0 }, p => p.GfxPreset = "");
         Add("gfx", "upscale", L.T("Upscaling (DLSS / FSR)"), L.T("O que você usa dentro do jogo; não é aplicado"), () => P().GfxUpscaling switch { "Native" => L.T("Nativo"), "Quality" => L.T("Qualidade"), "Performance" => L.T("Desempenho"), _ => L.T("Não informado") }, [h.UpW], () => P().GfxUpscaling is { Length: > 0 }, p => p.GfxUpscaling = "", advanced: true);
         Add("gfx", "style", L.T("Formato dos argumentos"), L.T("Automático pelo motor do jogo"), () => !GameLaunchOptions.StyleIsExplicit(P()) && engine is not null ? engine.Name + L.T(" (automático)") : P().Style switch { "unity" => "Unity", "unreal" => "Unreal", _ => "Source" },
-            [h.StyleW, styleAuto], () => GameLaunchOptions.StyleIsExplicit(P()), p => { p.Style = "source"; p.StyleChosen = false; }, advanced: true);
-        Add("gfx", "extra", L.T("Argumentos extras"), L.T("Adicionados ao fim da linha"), () => string.IsNullOrWhiteSpace(P().Extra) ? L.T("Nenhum") : P().Extra, [extra, h.ExtraPresets], () => !string.IsNullOrWhiteSpace(P().Extra), p => { p.Extra = ""; extra.Text = ""; }, advanced: true);
+            [h.StyleW, styleAuto], () => GameLaunchOptions.StyleIsExplicit(P()), p => { p.Style = "source"; p.StyleChosen = false; }, graphicsSent, advanced: true);
+        Add("gfx", "extra", L.T("Argumentos extras"), L.T("Adicionados ao fim da linha"), () => string.IsNullOrWhiteSpace(P().Extra) ? L.T("Nenhum") : P().Extra, [extra, h.ExtraPresets], () => !string.IsNullOrWhiteSpace(P().Extra), p => { p.Extra = ""; extra.Text = ""; }, () => !(OperatingSystem.IsWindows() && current is { Store: "Epic", LaunchUri: not null }), advanced: true);
 
         // Controle
         Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (InfoOf(current!).Source == ControllerSource.Gog ? L.T("Aceita, pela GOG") : s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
@@ -417,6 +421,8 @@ public sealed partial class LauncherPage
 
     // ---------------------------------------------------------------- refresh / navigation
 
+    private bool ShortcutOrClient() => current is { Store: "Riot" } or { Store: "Epic", LaunchUri: not null };
+
     private bool IsShown(HubItem it) => it.Visible?.Invoke() ?? true;
 
     /// <summary>Repaints everything the hub shows from the profile (values, change dots, chips, engine note). Cheap; runs after every profile change.</summary>
@@ -432,7 +438,7 @@ public sealed partial class LauncherPage
             none.IsVisible = !hubItems.Any(i => i.Section == "proton" && IsShown(i));
         PaintHubNav();
         // engine banner of the graphics section
-        hubEngineNote.IsVisible = true;
+        hubEngineNote.IsVisible = !(OperatingSystem.IsWindows() && ShortcutOrClient());
         hubEngineText.Text = engine is null ? L.T("Não identificamos o motor deste jogo. Se a resolução ou o modo de janela não mudarem, escolha o formato dos argumentos em Avançado.")
             : engine.HasLaunchStyle ? L.T($"Detectamos {engine.Name}: os argumentos já usam o formato dele. Alguns jogos ignoram a linha de comando e só obedecem ao próprio menu.")
             : L.T($"Detectamos {engine.Name}. ") + NoLaunchStyleNote;
@@ -445,7 +451,7 @@ public sealed partial class LauncherPage
     private bool SteamOptionsPending()
     {
         if (current is not { IsSteam: true } || profile is null) return false;
-        string want = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        string want = SteamOptions(File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null);
         return GameLaunchOptions.SteamOptionsDiffer(want, hubSteamNow);
     }
 

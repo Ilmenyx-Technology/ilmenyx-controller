@@ -20,40 +20,90 @@ public sealed class WindowsGameLauncher
     /// <summary>Process paths of the running processes; replaceable for fixtures.</summary>
     public Func<IReadOnlyList<string>> RunningPaths { get; init; } = ProcessPaths;
     /// <summary>Starts what the game needs (program, arguments, working folder) or opens an address with the shell; replaceable for fixtures.</summary>
-    public Action<ProcessStartInfo> Start { get; init; } = psi => { using var p = Process.Start(psi); };
+    public Func<ProcessStartInfo, Process?> Start { get; init; } = Process.Start;
 
     public async Task<FpsSession?> RunAsync(LibGame g, GameProfile p, string gpuVendor, Action<string> status, Action<string> learnedExe, CancellationToken ct)
     {
         string? exe = p.ExePath ?? g.ExePath;
-        status(L.T($"Iniciando {g.Name}…"));
+        var helpers = new List<(Process Proc, bool Close)>(); var helperPaths = new List<string>();
         try
         {
-            if (g.IsSteam) Start(Shell($"steam://rungameid/{g.Id}"));
-            else if (g.LaunchUri is { } uri && AllowedSchemes.Any(s => uri.StartsWith(s, StringComparison.OrdinalIgnoreCase))) Start(Shell(uri));
-            else if (exe is not null && WindowsGameLibrary.IsProgram(exe))
+            bool any = false;
+            foreach (var h in p.Helpers.Where(h => WindowsGameLibrary.IsProgram(h.Path)))
             {
-                // Riot games open through the client, which is not the game's own program: its arguments come from the library entry.
-                string args = string.Join(' ', new[] { g.Args, p.Extra }.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()));
-                string dir = Path.GetDirectoryName(exe) ?? "";
-                try { Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir }); }
-                // The program is marked "run as administrator": only the shell can show Windows' own permission prompt, and the user answers it.
-                catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == ElevationRequired) { Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WorkingDirectory = dir }); }
+                status(L.T($"Abrindo {Path.GetFileName(h.Path)}…"));
+                try
+                {
+                    var proc = StartProgram(h.Path, h.Args);
+                    any = true;
+                    if (!string.Equals(h.Path, exe, StringComparison.OrdinalIgnoreCase)) helperPaths.Add(h.Path);
+                    if (proc is not null) helpers.Add((proc, h.CloseWithGame));
+                }
+                catch (System.ComponentModel.Win32Exception e) { status(L.T("Não consegui abrir ") + h.Path + ": " + e.Message); }
             }
-            else throw new InvalidOperationException(L.T("Não achei o executável deste jogo. Escolha o arquivo na seção Desempenho."));
-        }
-        catch (System.ComponentModel.Win32Exception e) { throw new IOException(L.T("Não foi possível iniciar ") + g.Name + ": " + e.Message, e); }
+            if (any) await Task.Delay(PollInterval, ct);
 
+            status(L.T($"Iniciando {g.Name}…"));
+            try
+            {
+                if (g.IsSteam) Start(Shell($"steam://rungameid/{g.Id}"))?.Dispose();
+                else if (g.LaunchUri is { } uri && AllowedSchemes.Any(s => uri.StartsWith(s, StringComparison.OrdinalIgnoreCase))) Start(Shell(uri))?.Dispose();
+                else if (exe is not null && WindowsGameLibrary.IsProgram(exe))
+                {
+                    // Riot games open through the client, which is not the game: it gets no window or resolution arguments.
+                    // The line stays a raw string: Windows paths would not survive SplitArguments' backslash escapes.
+                    string graphics = g.Store == "Riot" ? p.Extra : GameLaunchOptions.BuildArgs(p); // BuildArgs already ends with Extra
+                    StartProgram(exe, string.Join(' ', new[] { g.Args, graphics }.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim())))?.Dispose();
+                }
+                else throw new InvalidOperationException(L.T("Não achei o executável deste jogo. Escolha o arquivo na seção Desempenho."));
+            }
+            catch (System.ComponentModel.Win32Exception e) { throw new IOException(L.T("Não foi possível iniciar ") + g.Name + ": " + e.Message, e); }
+
+            // A helper that lives in the game's folder is not the game: it must not keep the session open.
+            await FollowAsync(g, exe, () => RunningPaths().Where(f => !helperPaths.Contains(f, StringComparer.OrdinalIgnoreCase)), status, ct);
+            return null;
+        }
+        finally { foreach (var (proc, close) in helpers) await CloseHelperAsync(proc, close); }
+    }
+
+    private async Task FollowAsync(LibGame g, string? exe, Func<IEnumerable<string>> paths, Action<string> status, CancellationToken ct)
+    {
         string folder = g.InstallDir is { Length: > 0 } d ? d : Path.GetDirectoryName(exe) ?? "";
-        if (folder.Length == 0) { status(L.T($"Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return null; }
-        bool Running() => Under(RunningPaths(), folder);
+        if (folder.Length == 0) { status(L.T($"Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
+        bool Running() => Under(paths(), folder);
         bool found = false;
         for (int i = 0; i < StartPolls && !(found = Running()); i++) await Task.Delay(PollInterval, ct);
-        if (!found) { status(L.T("Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return null; }
+        if (!found) { status(L.T("Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
         status(L.T($"{g.Name} em execução") + ".");
         int quiet = 0;
         while (quiet < 6) { await Task.Delay(PollInterval, ct); quiet = Running() ? 0 : quiet + 1; }
         status(L.T($"{g.Name} encerrado. Ajustes temporários desfeitos."));
-        return null;
+    }
+
+    private Process? StartProgram(string exe, string args)
+    {
+        var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" };
+        try { return Start(psi); }
+        // The program is marked "run as administrator": only the shell can show Windows' own permission prompt, and the user answers it.
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == ElevationRequired) { psi.UseShellExecute = true; return Start(psi); }
+    }
+
+    /// <summary>Only for programs Ilmenyx itself started: asks the window to close, then ends the process after 1.5 s.</summary>
+    private static async Task CloseHelperAsync(Process proc, bool close)
+    {
+        using (proc)
+        {
+            if (!close) return;
+            try
+            {
+                if (proc.HasExited) return;
+                proc.CloseMainWindow();
+                using var limit = new CancellationTokenSource(1500);
+                try { await proc.WaitForExitAsync(limit.Token); }
+                catch (OperationCanceledException) { proc.Kill(); }
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // already gone, or it runs as administrator
+        }
     }
 
     /// <summary>True while a process runs from the game's folder (the install folder, else the executable's). Replaceable list of paths for fixtures.</summary>

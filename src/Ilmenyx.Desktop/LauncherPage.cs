@@ -166,7 +166,7 @@ public sealed partial class LauncherPage : Grid
     private readonly StackPanel steamBox = new() { Name = "LSteamBox", IsVisible = false };
     private readonly TextBlock gfxNote = new() { Name = "LGfxNote", Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly StackPanel helpers = new() { Name = "LHelpers" };
-    private readonly TextBox helperPath = new() { Name = "LHelperPath", PlaceholderText = L.T("/caminho/completo/do/programa") };
+    private readonly TextBox helperPath = new() { Name = "LHelperPath", PlaceholderText = OperatingSystem.IsWindows() ? L.T("C:\\pasta\\programa.exe") : L.T("/caminho/completo/do/programa") };
     private readonly CheckBox helperClose = new() { Name = "LHelperClose", Content = L.T("Fechar junto com o jogo"), IsChecked = true };
     private readonly StackPanel addBox = new() { Name = "LAddBox", IsVisible = false, Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
     private readonly Border emptyBox = new() { Background = Palette.Card, BorderBrush = Palette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(IlmenyxTheme.CardRadius), Padding = new Thickness(24), MinHeight = 232, VerticalAlignment = VerticalAlignment.Top };
@@ -313,7 +313,7 @@ public sealed partial class LauncherPage : Grid
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         // Windows: the games-only build; no Proton, MangoHud, GameMode or GPU offload variables.
         if (OperatingSystem.IsWindows())
-            return new LauncherPage(new WindowsGameLibrary(), new SteamInfo(home), IlmenyxSettings.DefaultPath(), new WindowsGameLauncher().RunAsync, owner, "", false, lifetime, layout)
+            return new LauncherPage(new WindowsGameLibrary(), GamePages.Steam(home), IlmenyxSettings.DefaultPath(), new WindowsGameLauncher().RunAsync, owner, "", false, lifetime, layout)
             { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
         var gpus = new LinuxGpuCollector().Collect(PciIds.Load());
         // PRIME variables depend on the driver, not only the vendor: NVIDIA on nouveau is offloaded with DRI_PRIME like Mesa GPUs.
@@ -1373,14 +1373,27 @@ public sealed partial class LauncherPage : Grid
     {
         if (profile is null) return;
         UpdateStyleAuto();
-        var launch = GameLaunchOptions.WithAutoStyle(profile, autoStyle); string a = GameLaunchOptions.BuildArgs(launch);
-        string o = current?.IsSteam == true ? GameLaunchOptions.BuildSteamOptions(launch, gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow()) : a;
+        var launch = Sent(profile, autoStyle);
+        // Windows: a Riot game only gets the extra arguments and an Epic shortcut gets none.
+        string a = OperatingSystem.IsWindows() && current is { Store: "Riot" } ? launch.Extra.Trim() : OperatingSystem.IsWindows() && current is { Store: "Epic", LaunchUri: not null } ? "" : GameLaunchOptions.BuildArgs(launch);
+        string o = current?.IsSteam == true ? SteamOptions(File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null) : a;
         preview.Text = o.Length > 0 ? o : L.T("(nenhum argumento)");
         var choices = ExtraChoices();
         extrasNote.Text = choices.Count == 0 ? L.T("Desligadas. Opções novas do Proton, para testar jogo a jogo; cada uma explica o que faz antes de ligar.")
             : GameExtras.Summary(choices) + (current?.IsWindowsManual == true ? "" : current?.IsSteam == true ? L.T("\nNa Steam, entram depois de Aplicar nas opções da Steam.") : "");
         UpdateTags();
     }
+
+    /// <summary>The profile as it is really sent to the game: guessed engine style and, on Windows, the borderless notices option winning over "full".</summary>
+    private static GameProfile Sent(GameProfile p, string? style)
+    {
+        if (OperatingSystem.IsWindows() && p is { BorderlessNotices: true, WinMode: "full" }) { p = p.Clone(); p.WinMode = "default"; }
+        return GameLaunchOptions.WithAutoStyle(p, style);
+    }
+
+    /// <summary>The Steam launch options this page writes and compares with.</summary>
+    private string SteamOptions(string? mangoConfig) => OperatingSystem.IsWindows() ? GameLaunchOptions.BuildWindowsSteamOptions(Sent(profile!, autoStyle))
+        : GameLaunchOptions.BuildSteamOptions(Sent(profile!, autoStyle), gpuVendor, mangoConfig, ExtrasNow());
 
     /// <summary>What the experimental options depend on for the selected game: session, Proton build (Steam mapping or umu), NVIDIA proprietary rendering.</summary>
     private ExtrasContext? ExtrasNow() => current is { } g && profile is { } p && (g.IsSteam || g.IsWindowsManual)
@@ -1774,7 +1787,12 @@ public sealed partial class LauncherPage : Grid
             var grid = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 0, 0, 6) };
             var text = new TextBlock { Text = h.Display + (h.CloseWithGame ? L.T("  ·  fecha com o jogo") : ""), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(remove, 1); grid.Children.Add(text); grid.Children.Add(remove);
-            remove.Click += (_, _) => { profile.Helpers.Remove(h); SaveProfile(current, profile); RebuildHelpers(); UpdateTags(); };
+            remove.Click += (_, _) =>
+            {
+                // By value: the profile is reloaded after a session, so this row may hold an entry of the old object.
+                if (profile?.Helpers.FindIndex(x => x.Path == h.Path && x.Args == h.Args && x.CloseWithGame == h.CloseWithGame) is not (>= 0 and var i)) return;
+                profile.Helpers.RemoveAt(i); SaveProfile(current, profile); RebuildHelpers(); UpdateTags();
+            };
             helpers.Children.Add(grid);
         }
     }
@@ -1783,6 +1801,12 @@ public sealed partial class LauncherPage : Grid
     {
         if (profile is null) return;
         string line = (helperPath.Text ?? "").Trim();
+        if (OperatingSystem.IsWindows())
+        {
+            if (WindowsGameLibrary.ParseHelperLine(line) is not { } helper) { status.Text = L.T("Informe o caminho completo de um programa executável (e, opcionalmente, seus argumentos)."); return; }
+            helper.CloseWithGame = helperClose.IsChecked == true; profile.Helpers.Add(helper);
+            SaveProfile(current, profile); helperPath.Text = ""; RebuildHelpers(); UpdateTags(); return;
+        }
         try
         {
             var parts = GameLaunchOptions.SplitArguments(line);
@@ -1796,7 +1820,7 @@ public sealed partial class LauncherPage : Grid
     private async Task ApplySteamAsync(Button button)
     {
         if (current is not { IsSteam: true } g || profile is null || owner() is not { } window) return;
-        string options = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        string options = SteamOptions(profile.MangoHud && OperatingSystem.IsLinux() ? MangoHudLogReader.EnsureConfig(settings) : File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null);
         button.IsEnabled = false;
         try
         {
@@ -2128,7 +2152,14 @@ public sealed partial class LauncherPage : Grid
             launched.Add(key);
             if (OperatingSystem.IsWindows() && launchProfile.BorderlessNotices) await ApplyBorderlessAsync(g, follow.Token);
             emulation = await StartEmulationAsync(g, launchProfile, follow.Token);
-            var session = await launch(g, launchProfile, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            var sent = launchProfile;
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows has no engine detection inside the launcher: it receives the profile ready to send (Linux does it in BuildManual).
+                string? exe = launchProfile.ExePath ?? g.ExePath;
+                sent = Sent(launchProfile, await Task.Run(() => GameEngineDetector.StyleFor(exe), follow.Token));
+            }
+            var session = await launch(g, sent, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (current?.Key == key) status.Text = t;
                     if (t.Contains(L.T(" em execução"), StringComparison.Ordinal)) { opened.Add(key); playSince.TryAdd(key, DateTimeOffset.UtcNow); SetRunning(key, true); }

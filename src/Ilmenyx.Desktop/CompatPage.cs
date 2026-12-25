@@ -90,7 +90,7 @@ public sealed class CompatPage : StackPanel
 
     private string? SteamRoot()
     {
-        if (!steamRootRead) { steamRootRead = true; try { steamRoot = new Ilmenyx.Platform.Linux.SteamInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).Root(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { steamRoot = null; } }
+        if (!steamRootRead) { steamRootRead = true; try { steamRoot = GamePages.Steam(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).Root(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { steamRoot = null; } }
         return steamRoot;
     }
 

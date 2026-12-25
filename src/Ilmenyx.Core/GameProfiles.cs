@@ -205,6 +205,9 @@ public static class GameLaunchOptions
         return string.Join(" ", parts);
     }
 
+    /// <summary>Steam launch options on Windows: graphics and extra arguments only; variables, wrappers and Proton options are Linux-only.</summary>
+    public static string BuildWindowsSteamOptions(GameProfile p) => BuildArgs(p) is { Length: > 0 } args ? "%command% " + args : "";
+
     /// <summary>The profile's own launch pieces (variables unquoted, wrappers, arguments), for the extras' conflict check.</summary>
     public static IReadOnlyList<string> OwnPieces(GameProfile p, string gpuVendor)
     {

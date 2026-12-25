@@ -147,6 +147,17 @@ public sealed partial class WindowsGameLibrary(Func<IReadOnlyList<string>>? stea
         return all.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }, ct);
 
+    /// <summary>"program arguments" as typed on Windows (no backslash escapes): the program in quotes, or unquoted up to ".exe". Null when it is not a program.</summary>
+    public static HelperProgram? ParseHelperLine(string line)
+    {
+        var m = HelperLine().Match(line.Trim());
+        string path = m.Groups["p"].Value;
+        return m.Success && IsProgram(path) ? new HelperProgram { Path = path, Args = m.Groups["a"].Value.Trim() } : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:""(?<p>[^""]*)""|(?<p>.+?\.exe))(?:\s+(?<a>.*))?\z", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex HelperLine();
+
     public static bool IsProgram(string path)
     {
         try { return Path.IsPathFullyQualified(path) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path); }

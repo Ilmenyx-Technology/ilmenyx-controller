@@ -222,14 +222,16 @@ public sealed class LinuxGameLibrary(string? home = null, Func<IReadOnlyList<str
 }
 
 /// <summary>Steam installation facts and the per-game "launch options" in localconfig.vdf (with a backup of the original file).</summary>
-public sealed class SteamInfo(string home, string procRoot = "/proc")
+/// <remarks><paramref name="root"/>, <paramref name="isRunning"/> and <paramref name="shutdown"/> replace the Linux ways (the Windows app passes its own).</remarks>
+public sealed class SteamInfo(string home, string procRoot = "/proc", Func<string?>? root = null, Func<bool>? isRunning = null, Func<CancellationToken, Task>? shutdown = null)
 {
-    public string? Root() => new LinuxGameLibrary(home).SteamRoots().FirstOrDefault();
+    public string? Root() => root is null ? new LinuxGameLibrary(home).SteamRoots().FirstOrDefault() : root();
 
     public bool IsRunning
     {
         get
         {
+            if (isRunning is not null) return isRunning();
             if (HostProcesses.Active(procRoot)) return HostProcesses.Parse(HostProcesses.StatDump()).Any(p => p.Comm == "steam");
             try { foreach (var d in Directory.EnumerateDirectories(procRoot).Where(d => char.IsAsciiDigit(Path.GetFileName(d)[0])).Take(4096)) if (SysfsText.Read(Path.Combine(d, "comm"), 32) == "steam") return true; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -295,7 +297,7 @@ public sealed class SteamInfo(string home, string procRoot = "/proc")
 
     public async Task<bool> ShutdownAsync(CancellationToken ct = default)
     {
-        try { await BoundedProcess.RunAsync("steam", ["-shutdown"], TimeSpan.FromSeconds(10), 4096, ct); } catch (Exception e) when (e is IOException or FileNotFoundException or TimeoutException or System.ComponentModel.Win32Exception) { }
+        try { if (shutdown is not null) await shutdown(ct); else await BoundedProcess.RunAsync("steam", ["-shutdown"], TimeSpan.FromSeconds(10), 4096, ct); } catch (Exception e) when (e is IOException or FileNotFoundException or TimeoutException or System.ComponentModel.Win32Exception) { }
         for (int i = 0; i < 50 && IsRunning; i++) await Task.Delay(500, ct);
         return !IsRunning;
     }

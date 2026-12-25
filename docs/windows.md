@@ -25,6 +25,22 @@ direto para a pergunta de forçar.
 
 Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou não" (`Screenmanager Is Fullscreen mode*`): a opção sem borda liga a tela cheia, que com Direct3D 11 normalmente já é sem borda.
 
+## O que os ajustes de cada jogo fazem no Windows
+
+| Ajuste | Jogo manual e GOG (`.exe`) | Steam | Epic | Riot |
+|---|---|---|---|---|
+| Modo de janela, resolução, formato dos argumentos | Argumentos na abertura, no formato do motor (Unity/Unreal detectado; senão Source) | Só depois de **Aplicar na Steam** | Escondidos | Escondidos |
+| Taxa de atualização | Só no formato Source (Unity e Unreal não têm argumento) | Idem, pelas opções da Steam | Escondida | Escondida |
+| Argumentos extras | Fim da linha | Pelas opções da Steam | Escondidos (o atalho da loja não aceita) | Enviados ao cliente da Riot |
+| Programas abertos com o jogo | Sim | Sim | Sim | Sim |
+
+- Com "Garantir avisos do Ilmenyx" ligado, o modo **Tela cheia** não é enviado: vale a tela cheia sem borda.
+- **Opções da Steam:** o Ilmenyx grava no `localconfig.vdf` só os argumentos de janela, resolução, Hz e extras (nada de variáveis, MangoHud, GameMode ou Proton).
+  A Steam precisa estar fechada; com ela aberta, o app pergunta antes de fechá-la (`steam.exe -shutdown`) e guarda uma cópia do arquivo (`.ilmenyx.bak`).
+- **Programas abertos com o jogo:** só `.exe`, abertos antes do jogo, na própria pasta. O caminho pode vir com ou sem aspas, seguido dos argumentos.
+  Os marcados como "Fechar junto com o jogo" recebem o pedido de fechar e, após 1,5 s, são encerrados (um programa que roda como administrador pode continuar aberto).
+  O Ilmenyx só fecha o que ele mesmo abriu.
+
 ## Onde ficam os dados
 
 Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.

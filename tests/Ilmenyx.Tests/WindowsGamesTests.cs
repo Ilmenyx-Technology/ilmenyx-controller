@@ -87,7 +87,7 @@ public sealed class WindowsGamesTests : IDisposable
         var game = new LibGame("Manual", exe, "G", install, exe);
         int polls = 0; ProcessStartInfo_? started = null;
         var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 5,
-            RunningPaths = () => ++polls is >= 2 and <= 3 ? [exe] : [], Start = psi => started = new(psi.FileName, psi.Arguments, psi.WorkingDirectory) };
+            RunningPaths = () => ++polls is >= 2 and <= 3 ? [exe] : [], Start = psi => { started = new(psi.FileName, psi.Arguments, psi.WorkingDirectory); return null; } };
         var log = new List<string>();
         Assert.Null(await launcher.RunAsync(game, new GameProfile { Extra = "-w" }, "", log.Add, _ => { }, CancellationToken.None));
         Assert.Equal(new ProcessStartInfo_(exe, "-w", install), started);
@@ -103,12 +103,95 @@ public sealed class WindowsGamesTests : IDisposable
         string exe = Environment.ProcessPath!; var shell = new List<bool>();
         var game = new LibGame("Manual", exe, "Jogo", Path.GetDirectoryName(exe)!, exe);
         WindowsGameLauncher Launcher(int error) => new() { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningPaths = () => [],
-            Start = psi => { shell.Add(psi.UseShellExecute); if (!psi.UseShellExecute) throw new System.ComponentModel.Win32Exception(error); } };
+            Start = psi => { shell.Add(psi.UseShellExecute); if (!psi.UseShellExecute) throw new System.ComponentModel.Win32Exception(error); return null; } };
         await Launcher(740).RunAsync(game, new GameProfile(), "", _ => { }, _ => { }, CancellationToken.None);
         Assert.Equal([false, true], shell);
         shell.Clear();
         await Assert.ThrowsAsync<IOException>(() => Launcher(5).RunAsync(game, new GameProfile(), "", _ => { }, _ => { }, CancellationToken.None));
         Assert.Equal([false], shell); // any other failure is reported, never retried
+    }
+
+    [Fact]
+    public async Task ProgramsGetTheGraphicsArgumentsOfTheProfileButTheRiotClientDoesNot()
+    {
+        string exe = Path.Combine(Dir("Args"), "g.exe"); File.WriteAllText(exe, "x");
+        var args = new List<string>();
+        var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningPaths = () => [], Start = psi => { args.Add(psi.Arguments); return null; } };
+        var profile = new GameProfile { Style = "unity", WinMode = "full", Res = "1920x1080", Extra = @"-log C:\a\b.txt" };
+        foreach (var store in new[] { "GOG", "Riot" })
+            await launcher.RunAsync(new LibGame(store, "1", "G", Path.GetDirectoryName(exe)!, exe, null, "--x"), profile, "", _ => { }, _ => { }, CancellationToken.None);
+        Assert.Equal([@"--x -screen-fullscreen 1 -screen-width 1920 -screen-height 1080 -log C:\a\b.txt", @"--x -log C:\a\b.txt"], args);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HelpersStartBeforeTheGameAndOnlyTheMarkedOnesClose(bool cancel)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string dir = Dir("Helpers" + cancel), exe = Path.Combine(dir, "g.exe"), close = Path.Combine(dir, "close.exe"), keep = Path.Combine(dir, "keep.exe");
+        File.WriteAllText(exe, "x");
+        foreach (var f in new[] { close, keep }) File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), f);
+        var order = new List<string>(); var ids = new Dictionary<string, int>(); using var cts = new CancellationTokenSource();
+        var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1,
+            RunningPaths = () => { if (cancel) cts.Cancel(); return []; },
+            Start = psi =>
+            {
+                order.Add(Path.GetFileName(psi.FileName));
+                if (psi.FileName == exe) return null;
+                psi.CreateNoWindow = true;
+                var p = System.Diagnostics.Process.Start(psi)!; ids[psi.FileName] = p.Id; return p;
+            } };
+        var profile = new GameProfile { Helpers = [new() { Path = close, Args = "-n 30 127.0.0.1" }, new() { Path = keep, Args = "-n 30 127.0.0.1", CloseWithGame = false }] };
+        try
+        {
+            var run = launcher.RunAsync(new LibGame("Manual", exe, "G", dir, exe), profile, "", _ => { }, _ => { }, cts.Token);
+            if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run); else await run;
+            Assert.Equal(["close.exe", "keep.exe", "g.exe"], order);
+            var left = WindowsGameLauncher.FindPids(new LibGame("Manual", exe, "G", dir, exe), exe);
+            Assert.Equal([ids[keep]], left);
+        }
+        finally
+        {
+            foreach (var id in WindowsGameLauncher.FindPids(new LibGame("Manual", exe, "G", dir, exe), exe)) { using var p = System.Diagnostics.Process.GetProcessById(id); p.Kill(); p.WaitForExit(5000); }
+        }
+    }
+
+    [Fact]
+    public void HelperLineKeepsWindowsPathsAndRawArguments()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string exe = Path.Combine(Dir("My Tools"), "tool.exe"), bat = Path.Combine(root, "a.bat"); File.WriteAllText(exe, "x"); File.WriteAllText(bat, "x");
+        foreach (var (line, args) in new[] { (exe, ""), ($"\"{exe}\" -a \"b c\"", "-a \"b c\""), ($"{exe}  --dir C:\\x\\", "--dir C:\\x\\") })
+        {
+            var h = WindowsGameLibrary.ParseHelperLine(line);
+            Assert.Equal((exe, args), (h!.Path, h.Args));
+        }
+        Assert.Null(WindowsGameLibrary.ParseHelperLine(bat));
+        Assert.Null(WindowsGameLibrary.ParseHelperLine($"\"{exe}"));
+        Assert.Null(WindowsGameLibrary.ParseHelperLine(""));
+    }
+
+    [Fact]
+    public void SteamOptionsAreWrittenWithTheInjectedSteamAndRefusedWhileItRuns()
+    {
+        string steam = Dir("SteamCfg"), config = Path.Combine(Dir("SteamCfg", "userdata", "1", "config"), "localconfig.vdf");
+        File.WriteAllText(config, "\"UserLocalConfigStore\"\n{\n}\n");
+        bool running = true;
+        var info = new Ilmenyx.Platform.Linux.SteamInfo(root, root: () => steam, isRunning: () => running);
+        Assert.NotNull(info.SetLaunchOptions("400", "%command% -w 1"));
+        Assert.Null(info.GetLaunchOptions("400"));
+        running = false;
+        Assert.Null(info.SetLaunchOptions("400", "%command% -w 1"));
+        Assert.Equal("%command% -w 1", info.GetLaunchOptions("400"));
+    }
+
+    [Fact]
+    public void WindowsSteamOptionsHaveNoLinuxPieces()
+    {
+        var p = new GameProfile { GpuHigh = true, MangoHud = true, GameMode = true, ProtonWayland = true, LowLatency = true, WinMode = "window", Extra = "-novid" };
+        Assert.Equal("%command% -windowed -novid", GameLaunchOptions.BuildWindowsSteamOptions(p));
+        Assert.Equal("", GameLaunchOptions.BuildWindowsSteamOptions(new GameProfile { GameMode = true }));
     }
 
     [Fact]

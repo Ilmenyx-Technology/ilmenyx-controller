@@ -12,10 +12,20 @@ public static class GamePages
     /// <summary>The platform's library: the one place that picks Windows or Linux discovery.</summary>
     public static IGameLibrary Library(string home) => OperatingSystem.IsWindows() ? new WindowsGameLibrary() : new LinuxGameLibrary(home);
 
+    /// <summary>Steam facts and launch options: on Windows the root comes from the registry and Steam is the steam.exe process.</summary>
+    public static SteamInfo Steam(string home)
+    {
+        if (!OperatingSystem.IsWindows()) return new SteamInfo(home);
+        static string? Root() => OperatingSystem.IsWindows() ? new WindowsGameLibrary().SteamRoots().FirstOrDefault() : null;
+        return new SteamInfo(home, root: Root,
+            isRunning: () => { var found = System.Diagnostics.Process.GetProcessesByName("steam"); foreach (var p in found) p.Dispose(); return found.Length > 0; },
+            shutdown: _ => { if (Root() is { } r) { using var p = System.Diagnostics.Process.Start(Path.Combine(r, "steam.exe"), "-shutdown"); } return Task.CompletedTask; });
+    }
+
     public static CompatServices CompatServicesNow()
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var steam = new SteamInfo(home);
+        var steam = Steam(home);
         return new CompatServices(new CompatDatabase(CompatPaths.Folder()), new CompatOnline(CompatPaths.Folder()), () => LinuxCompatHardware.Detect(),
             ct => Task.Run<IReadOnlyList<LibGame>>(() => (OperatingSystem.IsWindows() ? new WindowsGameLibrary().Steam() : new LinuxGameLibrary(home).Steam()).ToList(), ct), steam.GetLaunchOptions, steam.SetLaunchOptions,
             (url, ct) => OperatingSystem.IsLinux() ? DriverTools.OpenUrlAsync(url, ct) : OperatingSystem.IsWindows() && url.StartsWith("https://", StringComparison.Ordinal) ? Task.Run(() => { using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }, ct) : Task.CompletedTask)
