@@ -27,7 +27,7 @@ public sealed class ControllerBackground : IDisposable
     public event Action? HotkeyAccepted;
     /// <summary>How an alert reaches the user and the accepted-hotkey sound; settable so UI fixtures never notify or play anything.</summary>
     public Func<string, int, CancellationToken, Task> Notifier { get; set; } = NotifyLowBatteryAsync;
-    public Func<CancellationToken, Task> PlaySound { get; set; } = ct => { string dir = Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } d && Path.IsPathRooted(d) ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share"); return ConfirmSound.PlayAsync(Path.Combine(dir, "ilmenyx"), ct); };
+    public Func<CancellationToken, Task> PlaySound { get; set; } = ct => { if (OperatingSystem.IsWindows()) return ToastSound.PlayAsync(ct); string dir = Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } d && Path.IsPathRooted(d) ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share"); return ConfirmSound.PlayAsync(Path.Combine(dir, "ilmenyx"), ct); };
 
     public ControllerBackground(ControllersServices svc, Func<LauncherPage?> launcher, Func<Window?> window, Action bringFront, CancellationToken life)
     {
@@ -77,9 +77,9 @@ public sealed class ControllerBackground : IDisposable
     private static async Task NotifyLowBatteryAsync(string name, int percent, CancellationToken ct)
     {
         string title = L.T("Bateria do controle fraca");
-        bool inGame = RunningGames.Any;
-        if (inGame && await Dispatcher.UIThread.InvokeAsync(() => AchievementToast.TryShowBattery(title, $"{name} · {percent}%", percent, () => _ = DesktopNotification.PlaySoundAsync(ct)))) return;
-        if (inGame) _ = DesktopNotification.PlaySoundAsync(ct);
+        bool inGame = RunningGames.Any || OperatingSystem.IsWindows(); // Windows: always Ilmenyx's own toast, never the system one
+        if (inGame && await Dispatcher.UIThread.InvokeAsync(() => AchievementToast.TryShowBattery(title, $"{name} · {percent}%", percent, () => _ = ToastSound.PlayAsync(ct)))) return;
+        if (inGame) _ = ToastSound.PlayAsync(ct);
         await DesktopNotification.SendAsync(title, L.T($"{name} está com {percent}%. Conecte o cabo para carregar."), ct, urgent: inGame);
     }
 

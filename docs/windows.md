@@ -1,7 +1,7 @@
 # Ilmenyx Controller no Windows
 
 No Windows o aplicativo se chama só **Ilmenyx Controller** e tem **uma única função: a seção de Jogos** (biblioteca, Conquistas,
-Compatibilidade, "Jogo não abre?", "Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
+Compatibilidade, "Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
 demais ferramentas, é exclusiva do Linux. No Windows o programa abre direto a janela de jogos, sem precisar de `--games`.
 
 ## O que a biblioteca encontra
@@ -47,7 +47,7 @@ Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice 
 
 ## O que não existe no Windows
 
-Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos, a emulação de
+A aba "Jogo não abre?" (só conhece Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos, a emulação de
 controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
 
 ## Conquistas e avisos
@@ -66,7 +66,36 @@ controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou 
 - "Jogo em execução" usa os processos do Windows (pasta de instalação ou do executável). Opções só do Linux (GameMode, MangoHud, Wayland, Proton, prefixo, perfil de energia, GPU por variáveis,
   emulação de controle e "Instalar jogo de Windows") ficam escondidas. A capa personalizada (Capa, em Gerenciar) vale para todos os jogos, também no Windows.
 
+## Controles
+
+Página Controles, navegação da janela pelo controle, ícone na capa, aviso de bateria fraca e atalho no controle funcionam como no Linux, sem driver e sem administrador. Estado: conferido só com
+controles simulados; os reais estão em `Sem_teste.md` (WIN-PAD-01 a 03).
+
+| Controle | Como é lido | Vibração | Bateria | Luz, touchpad e movimento |
+|---|---|---|---|---|
+| Xbox e compatíveis | XInput (`xinput1_4.dll`), consultado a cada 5 ms | Sim | Nível aproximado (~); nada no cabo | Não |
+| DualShock 4, DualSense | HID, USB e Bluetooth | Sim | Em passos de 10% | Sim; o controle não informa a cor atual, só recebe |
+| Switch Pro | HID, USB (com a troca inicial 80 02 / 80 04) e Bluetooth | Não | Nível aproximado (~), só no relatório completo | Não |
+| Outros | HID, pela descrição do próprio controle | Não | Não | Não |
+
+- A leitura é compartilhada e vale em segundo plano. O par HID de um controle XInput (`IG_` no caminho) não aparece duas vezes.
+- Ler um PlayStation por Bluetooth o passa para o relatório completo (é assim que touchpad, movimento e bateria chegam). Ele fica nesse modo até desligar; um jogo antigo de DirectInput pode estranhar.
+- **Limites:** nos controles genéricos a ordem dos botões é a mais comum (Sony/Logitech) e pode vir trocada; o centro dos analógicos do Switch Pro e a escala do movimento são os padrões, sem a calibração
+  gravada no controle. O Windows pode impedir o atalho de trazer a janela para a frente de um jogo.
+- Não há controle virtual no Windows: a aba Emular, os ajustes de controle por jogo e o Desligar por Bluetooth não aparecem.
+- O número de série (no PlayStation, o endereço Bluetooth) vira um código resumido antes de chegar à interface e aos ajustes.
+
+**Simulador** (`tools/Ilmenyx.PadSim`, fora do `.slnx`): abre a janela de jogos real com controles falsos que geram os bytes que um controle de verdade envia. Usa pasta temporária, sem rede, e não abre jogos.
+
+```
+dotnet build tools/Ilmenyx.PadSim -c Release
+dotnet run --project tools/Ilmenyx.PadSim -c Release --no-build -- --pads ps4,xbox,switch,generic
+dotnet run --project tools/Ilmenyx.PadSim -c Release --no-build -- --check
+```
+
+O primeiro comando aperta tudo em sequência na página Controles até a janela ser fechada; `--check` confere cada controle sozinho, em menos de um minuto, e sai com 0 ou 1.
+
 ## Código
 
-`src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher` e `WindowsSingleInstance` (mutex e pipe nomeado
-`ilmenyx-controller`). O que é comum às plataformas fica no Core (`IGameLibrary`, `SteamLibraryFiles`, `IlmenyxPaths`).
+`src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher`, `WindowsSingleInstance` (mutex e pipe nomeado
+`ilmenyx-controller`) e os controles: `PadParsers` (bytes para estado, sem E/S), `WindowsGamepads` (lista, leitores, vibração) e `WindowsPadSource` (XInput e HID). O que é comum às plataformas fica no Core (`IGameLibrary`, `SteamLibraryFiles`, `IlmenyxPaths`).

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
-// "Controles": test, vibration and stick calibration of connected gamepads (read-only evdev; rumble only on click). Method: docs/controles.md.
+// "Controles": test, vibration and stick calibration of connected gamepads (read-only evdev on Linux, XInput and raw HID on Windows; rumble only on click). Method: docs/controles.md.
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Ilmenyx.Core;
 using Ilmenyx.Platform.Linux;
+using Ilmenyx.Platform.Windows;
 using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Ilmenyx.Desktop;
@@ -44,6 +45,7 @@ public sealed record ControllersServices(
 
     public static ControllersServices Real()
     {
+        if (OperatingSystem.IsWindows()) return Windows(WindowsGamepads.Default); // no virtual pad, so no marked games either; Bluetooth pads cannot be switched off from here
         if (!OperatingSystem.IsLinux()) return new(() => [], (_, _, _) => Task.CompletedTask, (_, _, _, _, _) => Task.FromResult(false), _ => null, _ => null, (_, _, _, _) => false);
         var fs = new GamepadFs();
         return new(() => LinuxGamepads.EnumerateNamed(fs), LinuxGamepads.RunAsync, LinuxGamepads.RumbleAsync, g => LinuxGamepads.ReadBattery(fs, g), g => LinuxGamepads.ReadLight(fs, g), (g, r, gr, b) => LinuxGamepads.SetLight(fs, g, r, gr, b))
@@ -52,6 +54,12 @@ public sealed record ControllersServices(
             ReadTouchpad = LinuxGamepads.RunTouchpadAsync, ReadMotion = LinuxGamepads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile, LoadNames = () => IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ControllerNames, SaveName = SaveNameFile, Disconnect = BluetoothPads.DisconnectAsync,
         };
     }
+
+    /// <summary>The services over the Windows pads (the simulator passes pads fed by raw reports).</summary>
+    public static ControllersServices Windows(WindowsGamepads pads) => new(pads.EnumerateNamed, pads.RunAsync, pads.RumbleAsync, pads.ReadBattery, pads.ReadLight, pads.SetLight)
+    {
+        ReadTouchpad = pads.RunTouchpadAsync, ReadMotion = pads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile, LoadNames = () => IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ControllerNames, SaveName = SaveNameFile,
+    };
 
     private static (bool, HotkeyMode) Prefs() { var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()); return (s.ControllerBatteryAlerts, HotkeyModes.Parse(s.ControllerHotkey)); }
     private static void SavePrefsFile(bool alerts, HotkeyMode mode)
@@ -150,7 +158,7 @@ public sealed class ControllersPage : StackPanel
             var b = new Button { Name = "CtrlPill_" + mode.ToString().ToLowerInvariant(), Content = label, FontSize = 13, FontWeight = FontWeight.Medium, Padding = new Thickness(15, 7), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderThickness = new Thickness(0), FocusAdorner = RoundFocus() };
             AutomationProperties.SetName(b, label); var m = mode; b.Click += (_, _) => SetMode(m);
             pills[mode] = b; pillPanel.Children.Add(b);
-            if (mode == PageMode.Motion) b.IsVisible = false; // only for pads that have a motion-sensors node
+            if (mode == PageMode.Motion || mode == PageMode.Emulate && OperatingSystem.IsWindows()) b.IsVisible = false; // Movimento: only for pads that have motion sensors; Emular needs uinput (Linux)
         }
         pillPanel.KeyDown += (_, e) => ArrowFocus(pillPanel, e, Key.Left, Key.Right);
         KeyboardNavigation.SetTabNavigation(pillPanel, KeyboardNavigationMode.Once);
@@ -206,7 +214,7 @@ public sealed class ControllersPage : StackPanel
     private static void ArrowFocus(Panel panel, KeyEventArgs e, Key back, Key forward)
     {
         if (e.Key != back && e.Key != forward || TopLevel.GetTopLevel(panel)?.FocusManager?.GetFocusedElement() is not Control f) return;
-        var items = panel.Children.OfType<Button>().ToList(); int i = items.FindIndex(b => ReferenceEquals(b, f) || f.GetVisualAncestors().Contains(b));
+        var items = panel.Children.OfType<Button>().Where(b => b.IsVisible).ToList(); int i = items.FindIndex(b => ReferenceEquals(b, f) || f.GetVisualAncestors().Contains(b));
         if (i < 0) return;
         items[Math.Clamp(i + (e.Key == forward ? 1 : -1), 0, items.Count - 1)].Focus(NavigationMethod.Directional); e.Handled = true;
     }
@@ -345,7 +353,7 @@ public sealed class ControllersPage : StackPanel
             UiKit.Label(L.T("TESTE DE VIBRAÇÃO")),
             new TextBlock { Text = L.T("Escolha o motor e clique em Vibrar, no painel ao lado. Cada toque dura menos de meio segundo e só acontece quando você clica."), TextWrapping = TextWrapping.Wrap, FontSize = 13 },
             motorsGroup.Panel,
-            new TextBlock { Text = L.T("Se o controle não vibrar, ele pode não ter motores ou o seu usuário pode não ter permissão de escrita nele. O Ilmenyx não usa sudo."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("Se o controle não vibrar, ele pode não ter motores ou não aceitar vibração por aqui (é o caso do Pro Controller do Switch e de controles genéricos).") : L.T("Se o controle não vibrar, ele pode não ter motores ou o seu usuário pode não ter permissão de escrita nele. O Ilmenyx não usa sudo."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
         } }));
     }
 
@@ -370,7 +378,7 @@ public sealed class ControllersPage : StackPanel
         {
             new TextBlock { Text = L.T("Solte os analógicos e todos os botões para medir a deriva. Gire cada analógico em círculo, devagar, para medir a circularidade."), TextWrapping = TextWrapping.Wrap, FontSize = 13 },
             sticksGrid, rateCalib,
-            new StackPanel { Spacing = 4, Children = { deadzoneText, deadzone, curveGroup.Panel, new TextBlock { Name = "CtrlCalibNote", Text = L.T("Prévia: o ponto cheio é o que o jogo recebe com esta zona morta e esta curva; o ponto vazado é a posição real do analógico. Nada é alterado aqui: para valer num jogo, ajuste em Configurações do jogo, seção Controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } } },
+            new StackPanel { Spacing = 4, Children = { deadzoneText, deadzone, curveGroup.Panel, new TextBlock { Name = "CtrlCalibNote", Text = OperatingSystem.IsWindows() ? L.T("Prévia: o ponto cheio é a posição com esta zona morta e esta curva; o ponto vazado é a posição real do analógico. Nada é alterado aqui nem nos jogos.") : L.T("Prévia: o ponto cheio é o que o jogo recebe com esta zona morta e esta curva; o ponto vazado é a posição real do analógico. Nada é alterado aqui: para valer num jogo, ajuste em Configurações do jogo, seção Controle."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } } },
             new WrapPanel { Children = { reset } },
         } }));
     }
@@ -564,7 +572,7 @@ public sealed class ControllersPage : StackPanel
             else Select(keep);
         }
         RefreshNames(found);
-        foreach (var (id, c) in cards) { var b = batteries.GetValueOrDefault(id); c.Battery.Text = b?.Percent is { } p ? L.T($"Bateria {p}%") : ""; c.Battery.IsVisible = c.Battery.Text.Length > 0; }
+        foreach (var (id, c) in cards) { var b = batteries.GetValueOrDefault(id); c.Battery.Text = b?.PercentText is { } p ? L.T($"Bateria {p}%") : ""; c.Battery.IsVisible = c.Battery.Text.Length > 0; }
         if (selected is not null && !reading) StartReader(selected);
     }
 
@@ -633,7 +641,8 @@ public sealed class ControllersPage : StackPanel
             {
                 if (!ReferenceEquals(readerCts, cts)) return;
                 reading = false; readError = why;
-                errorText.Text = L.T($"Não foi possível ler {g.Name}: {why}. O Ilmenyx não usa sudo: confira se o seu usuário pode ler {g.EventPath} (regras udev do controle, como as do pacote steam-devices, ou o grupo input).");
+                errorText.Text = OperatingSystem.IsWindows() ? L.T($"Não foi possível ler {g.Name}: {why}. Outro programa pode estar usando o controle só para ele (DS4Windows, HidHide): feche-o ou reconecte o controle.")
+                    : L.T($"Não foi possível ler {g.Name}: {why}. O Ilmenyx não usa sudo: confira se o seu usuário pode ler {g.EventPath} (regras udev do controle, como as do pacote steam-devices, ou o grupo input).");
                 errorBox.IsVisible = true;
             });
         });
@@ -682,16 +691,17 @@ public sealed class ControllersPage : StackPanel
         if (b?.Percent is { } p)
         {
             var ring = new Grid { Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Left, Children = { new RingGauge(p / 100.0, p <= 15 ? Palette.Error : Palette.Success, 64),
-                new Viewbox { Width = 40, Height = 22, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Name = "CtrlBatteryPercent", Text = p + "%", FontSize = 14, FontWeight = FontWeight.Bold } } } };
-            AutomationProperties.SetName(ring, L.T($"Bateria {p}%")); batteryBox.Children.Add(ring);
+                new Viewbox { Width = 40, Height = 22, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Name = "CtrlBatteryPercent", Text = b.PercentText + "%", FontSize = 14, FontWeight = FontWeight.Bold } } } };
+            AutomationProperties.SetName(ring, L.T($"Bateria {b.PercentText}%")); batteryBox.Children.Add(ring);
             if (b.Status is { } st) batteryBox.Children.Add(new TextBlock { Text = StatusText(st), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
         }
         else batteryBox.Children.Add(new TextBlock { Name = "CtrlBatteryNone", Text = b is null ? L.T("Não informado pelo controle") : L.T("O controle não informa a porcentagem."), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
         lightBox.Children.Clear();
         if (light is null) { drawing.SetLight(null); lightBox.Children.Add(new TextBlock { Name = "CtrlLightNone", Text = L.T("Não informado pelo controle"), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap }); return; }
         var color = Color.FromRgb((byte)Math.Clamp(light.Red, 0, 255), (byte)Math.Clamp(light.Green, 0, 255), (byte)Math.Clamp(light.Blue, 0, 255));
-        drawing.SetLight(color);
-        lightBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
+        drawing.SetLight(light.Known ? color : null);
+        if (!light.Known) lightBox.Children.Add(new TextBlock { Name = "CtrlLightUnknown", Text = L.T("O controle não informa a cor atual."), FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap });
+        else lightBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
         {
             new Border { Name = "CtrlLightSwatch", Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(color), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) },
             new TextBlock { Name = "CtrlLightText", Text = $"RGB {light.Red}, {light.Green}, {light.Blue}", FontFamily = IlmenyxTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },

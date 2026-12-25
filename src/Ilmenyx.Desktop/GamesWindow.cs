@@ -20,11 +20,11 @@ public sealed partial class GamesWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     public LauncherPage Page { get; }
     public const string DefaultTab = "launcher";
-    private static readonly (string Key, Func<string> Label)[] Tabs =
-    [
+    private static readonly (string Key, Func<string> Label)[] Tabs = new (string Key, Func<string> Label)[]
+    {
         ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("compat", () => L.T("Compatibilidade")),
         ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")), ("controllers", () => L.T("Controles")),
-    ];
+    }.Where(t => !(OperatingSystem.IsWindows() && t.Key == "gamecheck")).ToArray(); // "Jogo não abre?" only knows Proton and Linux: opening it on Windows threw, and LB/RB go through every tab
     private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun; private readonly Func<CancellationToken, ControllersPage>? controllers;
     private readonly Dictionary<string, Button> nav = new();
     private readonly Dictionary<string, Control> pages = new();

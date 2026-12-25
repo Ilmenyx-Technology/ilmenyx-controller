@@ -230,7 +230,7 @@ public sealed partial class LauncherPage : Grid
     private readonly Dictionary<string, ComboBox> remapCombos = [];
     private readonly Dictionary<string, List<Border>> badges = [];
     /// <summary>Whether any pad is connected (the badge LED). One poll for all covers, only while the page is on screen. Settable for fixtures.</summary>
-    public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
+    public Func<bool> PadsConnected { get; init; } = () => OperatingSystem.IsWindows() ? WindowsGamepads.Default.Enumerate().Count > 0 : OperatingSystem.IsLinux() && LinuxGamepads.Enumerate(new GamepadFs()).Count > 0;
     private bool? padsOn;
     public bool? PadLedOn => padsOn;
     // Controller support per game (Steam store by AppID, then GOG by exact title): persistent cache first (30 days known / 7 unknown), then one slow queue.
