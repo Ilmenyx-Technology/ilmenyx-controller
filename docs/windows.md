@@ -35,7 +35,7 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
 | Programas abertos com o jogo | Sim | Sim | Sim | Sim |
 
 - Com "Garantir avisos do Ilmenyx" ligado, o modo **Tela cheia** não é enviado: vale a tela cheia sem borda.
-- **Opções da Steam:** o Ilmenyx grava no `localconfig.vdf` só os argumentos de janela, resolução, Hz e extras (nada de variáveis, MangoHud, GameMode ou Proton).
+- **Opções da Steam:** o Ilmenyx grava no `localconfig.vdf` só os argumentos de janela, resolução, Hz e extras (nada de variáveis, MangoHud, GameMode ou Proton). Alguns jogos recebem os argumentos e os ignoram (o Celeste, por exemplo): nesses, a janela só muda no menu do próprio jogo.
   A Steam precisa estar fechada; com ela aberta, o app pergunta antes de fechá-la (`steam.exe -shutdown`) e guarda uma cópia do arquivo (`.ilmenyx.bak`).
 - **Programas abertos com o jogo:** só `.exe`, abertos antes do jogo, na própria pasta. O caminho pode vir com ou sem aspas, seguido dos argumentos.
   Os marcados como "Fechar junto com o jogo" recebem o pedido de fechar e, após 1,5 s, são encerrados (um programa que roda como administrador pode continuar aberto).
