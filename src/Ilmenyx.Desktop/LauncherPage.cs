@@ -125,7 +125,7 @@ public sealed partial class LauncherPage : Grid
     public Func<string?>? UmuProton { get; init; }
     public Func<string?>? GeProton { get; init; }
     private readonly TextBlock exeText = new() { Name = "LExeText", Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox exePath = new() { Name = "LExePath", PlaceholderText = L.T("/caminho/completo/do/executavel") };
+    private readonly TextBox exePath = new() { Name = "LExePath", PlaceholderText = OperatingSystem.IsWindows() ? L.T("C:\\pasta\\programa.exe") : L.T("/caminho/completo/do/executavel") };
     private readonly TextBox extra = new() { Name = "LExtra", PlaceholderText = L.T("ex.: -novid -high +fps_max 0") };
     private readonly TextBox protonId = new() { Name = "LProtonId", PlaceholderText = L.T("ID Steam do jogo (opcional), ex.: 307780"), MaxLength = 10 };
     private readonly StackPanel achFixBox = new() { Name = "LAchFixBox", IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
@@ -177,7 +177,7 @@ public sealed partial class LauncherPage : Grid
     private readonly string? steamRoot;
     private readonly NativeArtFinder nativeArt = new();
     private readonly FlatpakApps flatpaks = new();
-    private readonly bool hostMango = BoundedProcess.Find("mangohud") is not null;
+    private readonly bool hostMango = !OperatingSystem.IsWindows() && BoundedProcess.Find("mangohud") is not null;
     private readonly TextBlock mangoFlatpakStatus = new() { Name = "MangoFlatpakStatus", FontSize = 12, Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap };
     private readonly Button mangoFlatpakInstall = new() { Name = "MangoFlatpakInstall", Content = L.T("Instalar MangoHud para Flatpak"), FontSize = 12, Padding = new Thickness(14, 7) };
     private readonly ProgressBar mangoFlatpakProgress = new() { IsIndeterminate = true, IsVisible = false, Height = 4, MinWidth = 120 };
@@ -382,14 +382,14 @@ public sealed partial class LauncherPage : Grid
             if (current is { } g && showHidden.IsChecked != true && IsHidden(g)) Select(null); else Filter();
             UpdateCount();
         };
-        var addPath = new TextBox { Name = "LAddPath", PlaceholderText = L.T("/caminho/completo/do/jogo") };
+        var addPath = new TextBox { Name = "LAddPath", PlaceholderText = OperatingSystem.IsWindows() ? L.T("C:\\pasta\\programa.exe") : L.T("/caminho/completo/do/jogo") };
         AutomationProperties.SetName(addPath, L.T("Caminho completo do executável do jogo"));
         var addStatus = new TextBlock { Name = "LAddStatus", Foreground = Palette.Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap };
         var confirm = UiKit.Primary("BtnAddExeConfirm", L.T("Adicionar"), 14, 6);
         confirm.Click += async (_, _) =>
         {
             string path = DocumentPortal.RealPath(addPath.Text?.Trim() ?? "");
-            if (!LinuxGameLibrary.IsRunnableFile(path) && !LinuxGameLibrary.IsWindowsExe(path)) { addStatus.Text = L.T("Escolha um jogo: um executável do Linux ou um .exe de Windows (que roda com Proton). Use Procurar… para abrir o explorador de arquivos."); return; }
+            if (!IsGameFile(path)) { addStatus.Text = OperatingSystem.IsWindows() ? L.T("Escolha um arquivo .exe. Use Procurar… para abrir o explorador de arquivos.") : L.T("Escolha um jogo: um executável do Linux ou um .exe de Windows (que roda com Proton). Use Procurar… para abrir o explorador de arquivos."); return; }
             if (!settings.CustomGames.Any(c => c.Exe == path))
             {
                 void add(IlmenyxSettings s) { if (!s.CustomGames.Any(c => c.Exe == path)) s.CustomGames.Add(new() { Name = LinuxGameLibrary.IsWindowsExe(path) ? GameNameFromFolder(DocumentPortal.HostPath(path)) : Path.GetFileNameWithoutExtension(path), Exe = path }); }
@@ -405,7 +405,7 @@ public sealed partial class LauncherPage : Grid
         // Page header: title, library summary (live text) and the library actions.
         // A menu/desktop entry that opens only this page, in its own light window (no monitor, no tray), for whoever just wants to play.
         var gamesShortcut = new Button { Name = "BtnGamesShortcut", Content = L.T("Atalho dos Jogos"), Padding = new Thickness(14, 8), FontSize = 12 };
-        ToolTip.SetTip(gamesShortcut, L.T("Cria um atalho que abre só os Jogos, numa janela leve, sem o resto do Ilmenyx."));
+        ToolTip.SetTip(gamesShortcut, OperatingSystem.IsWindows() ? L.T("Cria um atalho que abre o Ilmenyx Controller.") : L.T("Cria um atalho que abre só os Jogos, numa janela leve, sem o resto do Ilmenyx."));
         gamesShortcut.Flyout = ShortcutMenu(desktop => CreateShortcut(desktop, null));
         var searchBox = new Grid { Children = { search, SearchIcon() } };
         search.Padding = new Thickness(34, 7, 10, 7); if (showcase) search.CornerRadius = new CornerRadius(IlmenyxTheme.Pill);
@@ -444,7 +444,7 @@ public sealed partial class LauncherPage : Grid
         menu.Items.Add(Item("MenuAddExe", L.T("+ Adicionar executável"), () => addBox.IsVisible = !addBox.IsVisible));
         if (!OperatingSystem.IsWindows()) menu.Items.Add(Item("MenuFastExec", L.T("Instalar jogo de Windows"), () => _ = installWindowsGame()));
         var shortcut = new MenuItem { Name = "MenuGamesShortcut", Header = L.T("Atalho dos Jogos") };
-        foreach (var (label, desktop) in new[] { (L.T("No menu de aplicativos"), false), (L.T("Na área de trabalho"), true) }) shortcut.Items.Add(Item("MenuGamesShortcut_" + (desktop ? "Desktop" : "Menu"), label, () => CreateShortcut(desktop, null)));
+        foreach (var (label, desktop) in new[] { (MenuPlace, false), (L.T("Na área de trabalho"), true) }) shortcut.Items.Add(Item("MenuGamesShortcut_" + (desktop ? "Desktop" : "Menu"), label, () => CreateShortcut(desktop, null)));
         menu.Items.Add(shortcut); menu.Items.Add(new Separator());
         var hidden = new MenuItem { Name = "MenuShowHidden", Header = L.T("Mostrar ocultos"), ToggleType = MenuItemToggleType.CheckBox };
         hidden.PropertyChanged += (_, e) => { if (e.Property == MenuItem.IsCheckedProperty) showHidden.IsChecked = hidden.IsChecked; };
@@ -601,7 +601,7 @@ public sealed partial class LauncherPage : Grid
         }
         ToolTip.SetTip(chkGpu, multiGpu ? L.T("Define as variáveis de PRIME offload para a GPU dedicada.") : L.T("Esta máquina tem uma única GPU: não há o que selecionar."));
         chkGpu.IsEnabled = multiGpu;
-        bool hasGm = BoundedProcess.Find("gamemoderun") is not null, hasMango = hostMango;
+        bool hasGm = !OperatingSystem.IsWindows() && BoundedProcess.Find("gamemoderun") is not null, hasMango = hostMango;
         chkGameMode.IsEnabled = hasGm; chkMango.IsEnabled = hasMango;
         if (OperatingSystem.IsWindows()) foreach (var c in new Control[] { chkGpu, chkGameMode, chkMango }) c.IsVisible = false; // Linux-only options
         mangoFlatpakBox.Children.Add(mangoFlatpakStatus);
@@ -617,7 +617,7 @@ public sealed partial class LauncherPage : Grid
         var recommended = new Button { Name = "BtnRecommended", Content = L.T("Perfil para mais FPS"), FontSize = 12, Padding = new Thickness(14, 7) }; recommended.Click += (_, _) => Recommended();
         exeText.Margin = new Thickness(0, 6, 0, 0);
         var exeActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { browseExe, setExe, recommended } };
-        var perfNote = new TextBlock { Text = L.T("O perfil de energia vale só durante o jogo e volta ao anterior. Prioridade de processo elevada exige privilégios no Linux; o GameMode cuida disso quando instalado. O executável é descoberto sozinho; se errar, informe o caminho certo."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        var perfNote = new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("O perfil de energia vale só durante o jogo e volta ao anterior. O executável é descoberto sozinho; se errar, informe o caminho certo.") : L.T("O perfil de energia vale só durante o jogo e volta ao anterior. Prioridade de processo elevada exige privilégios no Linux; o GameMode cuida disso quando instalado. O executável é descoberto sozinho; se errar, informe o caminho certo."), Foreground = Palette.Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
         Border perf = null!, quality = null!, controller = null!, gfx = null!, help = null!;
         if (!showcase) perf = UiKit.Card(new StackPanel
         {
@@ -1229,7 +1229,7 @@ public sealed partial class LauncherPage : Grid
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
         RebuildHelpers(); RebuildAchFix();
         steamBox.IsVisible = g.IsSteam; steamNow.Text = g.IsSteam ? L.T("Opções atuais na Steam: ") + (steam.GetLaunchOptions(g.Id) is { Length: > 0 } cur ? cur : L.T("(nenhuma)")) : "";
-        gfxNote.Text = g.IsSteam ? L.T("Os argumentos e variáveis só passam a valer na Steam depois de Aplicar nas opções da Steam (a Steam é fechada nessa hora). Depois, o Jogar abre pela Steam normalmente.")
+        gfxNote.Text = g.IsSteam ? OperatingSystem.IsWindows() ? L.T("Os argumentos só passam a valer na Steam depois de Aplicar nas opções da Steam (a Steam é fechada nessa hora). Depois, o Jogar abre pela Steam normalmente.") : L.T("Os argumentos e variáveis só passam a valer na Steam depois de Aplicar nas opções da Steam (a Steam é fechada nessa hora). Depois, o Jogar abre pela Steam normalmente.")
             : g.LaunchUri is not null ? L.T("Esta loja abre o jogo por um atalho que não aceita argumentos: use as opções de inicialização da própria loja. Desempenho e programas auxiliares funcionam normalmente.")
             : L.T("Os argumentos são enviados direto ao executável quando você clica em Jogar.");
         status.Text = following.ContainsKey(g.Key) ? L.T($"Abrindo {g.Name}…") : running.Contains(g.Key) ? L.T($"{g.Name} em execução.") : ""; loading = false; UpdatePreview(); ShowExe(g, p);
@@ -1477,7 +1477,8 @@ public sealed partial class LauncherPage : Grid
         var files = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = L.T("Escolha o executável do jogo"), AllowMultiple = false, SuggestedStartLocation = start,
-            FileTypeFilter = [new(L.T("Jogos (Linux e Windows)")) { Patterns = ["*.exe", "*.EXE", "*.x86_64", "*.x86", "*.sh", "*.AppImage", "*"] }, new(L.T("Todos os arquivos")) { Patterns = ["*"] }],
+            FileTypeFilter = OperatingSystem.IsWindows() ? [new(L.T("Programas (.exe)")) { Patterns = ["*.exe"] }]
+                : [new(L.T("Jogos (Linux e Windows)")) { Patterns = ["*.exe", "*.EXE", "*.x86_64", "*.x86", "*.sh", "*.AppImage", "*"] }, new(L.T("Todos os arquivos")) { Patterns = ["*"] }],
         });
         return files.Count > 0 && files[0].TryGetLocalPath() is { } local ? DocumentPortal.RealPath(local) : null;
     }
@@ -1755,7 +1756,7 @@ public sealed partial class LauncherPage : Grid
     {
         if (current is null || profile is null) return;
         string path = (exePath.Text ?? "").Trim();
-        if (!LinuxGameLibrary.IsRunnableFile(path) && !LinuxGameLibrary.IsWindowsExe(path)) { status.Text = L.T("Caminho inválido: escolha um executável do Linux ou um .exe de Windows (Procurar… abre o explorador de arquivos)."); return; }
+        if (!IsGameFile(path)) { status.Text = OperatingSystem.IsWindows() ? L.T("Caminho inválido: escolha um arquivo .exe (Procurar… abre o explorador de arquivos).") : L.T("Caminho inválido: escolha um executável do Linux ou um .exe de Windows (Procurar… abre o explorador de arquivos)."); return; }
         profile.ExePath = path; SaveProfile(current, profile); ShowExe(current, profile); status.Text = L.T("Executável definido.");
     }
 
@@ -1848,10 +1849,15 @@ public sealed partial class LauncherPage : Grid
         if (!following.ContainsKey(game.Key)) await PlayAsync(); // already running: PlayAsync says so
     }
 
+    private static string MenuPlace => OperatingSystem.IsWindows() ? L.T("No Menu Iniciar") : L.T("No menu de aplicativos");
+
+    /// <summary>What can be added or set as a game's program. On Windows every file looks executable, so only .exe counts.</summary>
+    private static bool IsGameFile(string path) => OperatingSystem.IsWindows() ? WindowsGameLibrary.IsProgram(path) : LinuxGameLibrary.IsRunnableFile(path) || LinuxGameLibrary.IsWindowsExe(path);
+
     private static MenuFlyout ShortcutMenu(Func<bool, string?> create)
     {
         var menu = new MenuFlyout();
-        foreach (var (label, desktop) in new[] { (L.T("No menu de aplicativos"), false), (L.T("Na área de trabalho"), true) })
+        foreach (var (label, desktop) in new[] { (MenuPlace, false), (L.T("Na área de trabalho"), true) })
         {
             var item = new MenuItem { Header = label };
             item.Click += (_, _) => create(desktop);
@@ -1863,6 +1869,7 @@ public sealed partial class LauncherPage : Grid
     /// <summary>Writes a shortcut that opens <paramref name="game"/> (null = the games-only window) and says where. Returns the file.</summary>
     public string? CreateShortcut(bool desktop, LibGame? game)
     {
+        if (OperatingSystem.IsWindows()) return CreateWindowsShortcut(desktop, game);
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string? folder = ShortcutFolder is { } pick ? pick(desktop) : desktop ? AppShortcuts.DesktopFolder(home) : AppShortcuts.MenuFolder(home);
         var target = game is null ? count : status;
@@ -1879,6 +1886,43 @@ public sealed partial class LauncherPage : Grid
             return path;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { target.Text = L.T("Não consegui criar o atalho: ") + e.Message; return null; }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private string? CreateWindowsShortcut(bool desktop, LibGame? game)
+    {
+        var target = game is null ? count : status;
+        string folder = ShortcutFolder?.Invoke(desktop) ?? (desktop ? WindowsShortcuts.DesktopFolder() : WindowsShortcuts.MenuFolder());
+        if (folder.Length == 0) { target.Text = L.T("Não achei a pasta para o atalho."); return null; }
+        try
+        {
+            var self = AppShortcuts.SelfCommand(DesktopBackend.AppId); // [program], or [dotnet.exe, Ilmenyx.Desktop.dll]
+            string args = string.Join(' ', self.Skip(1).Concat(game is null ? [AppShortcuts.GamesArg] : [AppShortcuts.PlayArg, game.Key]).Select(WindowsShortcuts.Quote));
+            string name = game?.Name ?? "Ilmenyx Controller";
+            string? exe = game is null ? null : settings.GameProfiles.GetValueOrDefault(SettingsKey(game))?.ExePath ?? game.ExePath ?? LinuxGameLibrary.FindMainExe(game.InstallDir, game.Name);
+            string icon = exe is not null && WindowsGameLibrary.IsProgram(exe) ? exe : IlmenyxIcon();
+            string path = WindowsShortcuts.Write(folder, WindowsShortcuts.FileName(folder, name, args), new(self[0], args, Path.GetDirectoryName(self[^1]) ?? "", icon,
+                game is null ? L.T("Biblioteca de jogos do Ilmenyx Controller") : L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"),
+                self.Count > 1 ? WindowsShortcuts.Minimized : WindowsShortcuts.Normal)); // under dotnet.exe there is a console window: keep it out of the way
+            target.Text = desktop ? L.T("Atalho criado na área de trabalho.") : L.T("Atalho criado no Menu Iniciar.");
+            ToolTip.SetTip(target, path);
+            return path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { target.Text = L.T("Não consegui criar o atalho: ") + e.Message; return null; }
+    }
+
+    /// <summary>The Ilmenyx icon as an .ico beside the settings: the program itself has none to point to (dotnet.exe, or the bare apphost).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private string IlmenyxIcon()
+    {
+        string path = Path.Combine(Path.GetDirectoryName(settingsPath)!, "ilmenyx.ico");
+        if (!File.Exists(path))
+        {
+            using var png = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Ilmenyx.Desktop/Assets/ilmenyx-icon-256.png"));
+            using var bytes = new MemoryStream(); png.CopyTo(bytes);
+            WindowsShortcuts.WriteIcon(path, bytes.ToArray());
+        }
+        return path;
     }
 
     /// <summary>The game's own menu icon, else its cover (Steam cache or the art Ilmenyx downloaded), else the Ilmenyx icon.</summary>

@@ -708,7 +708,7 @@ public sealed class ControllersPage : StackPanel
             new Border { Name = "CtrlLightSwatch", Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(color), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) },
             new TextBlock { Name = "CtrlLightText", Text = $"RGB {light.Red}, {light.Green}, {light.Blue}", FontFamily = IlmenyxTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
         } });
-        if (!light.CanWrite) { lightBox.Children.Add(new TextBlock { Name = "CtrlLightReadOnly", Text = L.T("Somente leitura: seu usuário não pode gravar na luz deste controle."), FontSize = 11.5, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap }); return; }
+        if (!light.CanWrite) { lightBox.Children.Add(new TextBlock { Name = "CtrlLightReadOnly", Text = OperatingSystem.IsWindows() ? L.T("Somente leitura: não dá para gravar na luz deste controle por esta conexão.") : L.T("Somente leitura: seu usuário não pode gravar na luz deste controle."), FontSize = 11.5, Foreground = Palette.Faint, TextWrapping = TextWrapping.Wrap }); return; }
         var chips = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var (label, r, g, bl) in new[] { (L.T("Azul"), 0, 0, 255), (L.T("Vermelho"), 255, 0, 0), (L.T("Verde"), 0, 255, 0), (L.T("Branco"), 255, 255, 255) })
         {
@@ -718,7 +718,7 @@ public sealed class ControllersPage : StackPanel
             {
                 if (selected is not { } sel) return;
                 bool ok = await Task.Run(() => Safe(() => services.SetLight(sel, rr, gg, bb)));
-                rumbleStatus.Text = ok ? "" : L.T("Não foi possível mudar a luz (sem permissão de escrita).");
+                rumbleStatus.Text = ok ? "" : OperatingSystem.IsWindows() ? L.T("Não foi possível mudar a luz.") : L.T("Não foi possível mudar a luz (sem permissão de escrita).");
                 if (ok) ShowFacts(b, await Task.Run(() => Safe(() => services.Light(sel))));
             };
             chips.Children.Add(chip);
@@ -735,7 +735,7 @@ public sealed class ControllersPage : StackPanel
         try
         {
             bool ok = await services.Rumble(g, motors.Strong, motors.Weak, 400, run.Token);
-            rumbleStatus.Text = ok ? L.T("Pronto.") : L.T("Este controle não aceitou a vibração (ou falta permissão de escrita nele).");
+            rumbleStatus.Text = ok ? L.T("Pronto.") : OperatingSystem.IsWindows() ? L.T("Este controle não aceitou a vibração.") : L.T("Este controle não aceitou a vibração (ou falta permissão de escrita nele).");
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { rumbleStatus.Text = ""; }
         finally { rumbling = false; rumbleButton.IsEnabled = true; }

@@ -289,7 +289,7 @@ public sealed partial class LauncherPage
     private StackPanel BuildHubSection(string key, HubParts h)
     {
         var panel = new StackPanel { Name = "LHubSection_" + key, Spacing = 10 };
-        if (key == "perf") { h.Measured.Margin = new Thickness(0, 0, 0, 4); panel.Children.Add(LiveNote()); panel.Children.Add(h.Measured); }
+        if (key == "perf") { h.Measured.Margin = new Thickness(0, 0, 0, 4); h.Measured.IsVisible = !OperatingSystem.IsWindows(); panel.Children.Add(LiveNote()); panel.Children.Add(h.Measured); } // FPS is not measured on Windows
         if (key == "gfx") panel.Children.Add(hubEngineNote);
         if (key == "manage") panel.Children.Add(new WrapPanel { Name = "LManageActions", ItemSpacing = 8, LineSpacing = 6, Margin = new Thickness(0, 0, 0, 6), Children = { gameShortcut, renameGame, removeGame, hideGame } });
         if (key == "proton") panel.Children.Add(new TextBlock { Name = "LHubNoProton", Text = L.T("Este jogo roda direto no Linux: não usa Proton nem Wine."), Foreground = Palette.Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsVisible = false });
@@ -368,7 +368,8 @@ public sealed partial class LauncherPage
         (ovFps, ovFpsNote, ovTime, ovTimeNote, ovCtl, ovCtlNote) = (Big("LOvFps"), Note("LOvFpsNote"), Big("LOvTime"), Note("LOvTimeNote"), Big("LOvControl"), Note("LOvControlNote"));
         ovCtl.FontSize = 20;
         Border OvCard(string label, TextBlock big, TextBlock note) => UiKit.Card(new StackPanel { Children = { UiKit.Label(label), big, note } }, new Thickness(0));
-        var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote), OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
+        var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new(OperatingSystem.IsWindows() ? "*,*" : "*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
+        if (!OperatingSystem.IsWindows()) cards.Children.Insert(0, OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote)); // no FPS measurement on Windows
         for (int i = 1; i < cards.Children.Count; i++) Grid.SetColumn(cards.Children[i], i);
         ovDiff = new StackPanel { Name = "LOvDiff", Spacing = 8 };
         hubOverview = new StackPanel { Name = "LHubSection_overview", Spacing = 12, Children = { cards, new TextBlock { Text = L.T("O QUE ESTÁ DIFERENTE DO PADRÃO"), FontSize = 12, Foreground = Palette.Muted, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.6, Margin = new Thickness(0, 10, 0, 0) }, ovDiff } };

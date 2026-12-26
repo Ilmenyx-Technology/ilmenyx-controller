@@ -16,6 +16,7 @@ public static class BugReport
 {
     public const string Address = "ilmenyx.technology@gmail.com";
     public const int MaxUriLength = 6000;
+    public const string WindowsFormat = "Windows";
 
     /// <param name="env">Environment variable reader.</param>
     /// <param name="readText">Reads a small text file; null when missing or unreadable.</param>
@@ -63,7 +64,7 @@ public static class BugReport
     public static string InfoText(BugInfo i)
     {
         var lines = new List<string> { L.T($"Versão do Ilmenyx Controller: {i.AppVersion}"), L.T($"Formato do pacote: {i.PackageFormat}") };
-        if (i.Distro is not null) lines.Add(L.T($"Distribuição: {i.Distro}"));
+        if (i.Distro is not null) lines.Add(i.PackageFormat == WindowsFormat ? L.T($"Sistema: {i.Distro}") : L.T($"Distribuição: {i.Distro}"));
         if (i.Desktop is not null || i.Session is not null) lines.Add(L.T($"Desktop: {i.Desktop ?? "?"} · Sessão: {i.Session ?? "?"}"));
         return string.Join('\n', lines);
     }

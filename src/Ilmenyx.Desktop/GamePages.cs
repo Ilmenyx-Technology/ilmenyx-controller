@@ -52,6 +52,7 @@ public static class GamePages
         if (OperatingSystem.IsLinux()) try { gpu = new LinuxGpuCollector().Collect(PciIds.Load()).FirstOrDefault().Raw; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         long? free = null;
         try { free = new DriveInfo(home).AvailableFreeSpace; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        if (OperatingSystem.IsWindows()) return WindowsHardware.Read(free, L.T("sua pasta pessoal")); // the /proc figures passed in do not exist there
         return new LocalPc(cpuModel, gpu?.Name ?? "", gpu?.VramBytes ?? 0, gpu?.Integrated ?? false, memoryTotal, free, L.T("sua pasta pessoal"), gpu?.Apis.Contains("Vulkan") == true, gpu is { VendorId.Length: > 0, DeviceId.Length: > 0 } ? $"{gpu.VendorId}:{gpu.DeviceId}" : null);
     }
 }

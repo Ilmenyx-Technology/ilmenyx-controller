@@ -5,8 +5,8 @@ using System.Globalization;
 
 namespace Ilmenyx.Core;
 
-/// <summary>What was read from this PC (read-only). Zero/null = could not be read; nothing is guessed from it.</summary>
-public sealed record LocalPc(string CpuName, string GpuName, ulong GpuVramBytes, bool GpuIntegrated, long RamBytes, long? FreeBytes, string FreeLabel, bool VulkanLoader, string? GpuPciId = null);
+/// <summary>What was read from this PC (read-only). Zero/null = could not be read; nothing is guessed from it. <c>WindowsName</c> is set on Windows only ("Windows 10 (22H2)").</summary>
+public sealed record LocalPc(string CpuName, string GpuName, ulong GpuVramBytes, bool GpuIntegrated, long RamBytes, long? FreeBytes, string FreeLabel, bool VulkanLoader, string? GpuPciId = null, string? WindowsName = null);
 
 /// <summary><c>NearMin</c>/<c>NearRec</c>: both sides are known and the PC is a little under the stated level (inside the margin of the data): neither a pass nor a fail.</summary>
 public enum ReqStatus { Unknown, Below, MeetsMin, MeetsRec, NearMin, NearRec }
@@ -31,7 +31,7 @@ public static class CanRunCompare
     {
         var items = new List<CanRunItem>
         {
-            Os(min, rec),
+            Os(min, rec, pc),
             Cpu(min, rec, pc), Gpu(min, rec, pc), Vram(min, rec, pc), Ram(min, rec, pc), Storage(min, rec, pc), Api(min, rec, pc),
         }.Where(i => i.Minimum.Length > 0 || i.Recommended.Length > 0).ToList();
         // A recommended list that says nothing about an item (e.g. only the minimum gives the disk space) does not ask for more than the minimum.
@@ -71,9 +71,10 @@ public static class CanRunCompare
 
     private static string Gb(double v) => v.ToString("0.##", CultureInfo.InvariantCulture) + " GB";
 
-    private static CanRunItem Os(GameRequirement min, GameRequirement rec) =>
-        new("os", L.T("Sistema"), min.Os ?? "", rec.Os ?? "", "Linux", ReqStatus.Unknown,
-            (min.Os ?? rec.Os) is { } os && os.Contains("Linux", StringComparison.OrdinalIgnoreCase) && !os.Contains("Windows", StringComparison.OrdinalIgnoreCase)
+    private static CanRunItem Os(GameRequirement min, GameRequirement rec, LocalPc pc) =>
+        new("os", L.T("Sistema"), min.Os ?? "", rec.Os ?? "", pc.WindowsName ?? "Linux", ReqStatus.Unknown,
+            pc.WindowsName is not null ? L.T("Confira se a versão pedida é a mesma ou anterior à deste PC.")
+            : (min.Os ?? rec.Os) is { } os && os.Contains("Linux", StringComparison.OrdinalIgnoreCase) && !os.Contains("Windows", StringComparison.OrdinalIgnoreCase)
                 ? L.T("Versão para Linux publicada pelo desenvolvedor.") : L.T("Pede Windows: no Linux o jogo roda pelo Proton (Steam Play), sem garantia."), false);
 
     // --- indexed parts (CPU, GPU): relative gaming performance, RTX 4070 / Ryzen 7 7700X = 100 -----------------------------------------------
@@ -213,6 +214,9 @@ public static class CanRunCompare
             g.DirectX is { } d ? $"DirectX {d}" : null, g.Vulkan is { } v ? (v == "?" ? "Vulkan" : $"Vulkan {v}") : null, g.OpenGl is { } o ? $"OpenGL {o}" : null,
         }.Where(x => x is not null));
         int dx = Math.Max(min.DirectX ?? 0, rec.DirectX ?? 0);
+        if (pc.WindowsName is not null)
+            return new("api", L.T("API gráfica"), Text(min), Text(rec), pc.VulkanLoader ? L.T("Vulkan instalado") : "—", ReqStatus.Unknown,
+                L.T("O que conta é o que a placa de vídeo e o driver oferecem; o Ilmenyx não lê essa versão aqui."), false);
         string note = dx >= 12 ? L.T("DirectX 12 roda no Linux pelo VKD3D-Proton, que exige uma GPU e um driver com Vulkan 1.3.")
             : dx > 0 ? L.T("DirectX 9 a 11 rodam no Linux pelo DXVK, que exige Vulkan (1.3 nas versões atuais) no driver.")
             : L.T("Esta exigência é de uma API gráfica nativa do Linux.");

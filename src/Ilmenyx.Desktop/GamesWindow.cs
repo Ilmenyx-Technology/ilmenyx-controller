@@ -24,7 +24,7 @@ public sealed partial class GamesWindow : Window
     {
         ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("compat", () => L.T("Compatibilidade")),
         ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")), ("controllers", () => L.T("Controles")),
-    }.Where(t => !(OperatingSystem.IsWindows() && t.Key == "gamecheck")).ToArray(); // "Jogo não abre?" only knows Proton and Linux: opening it on Windows threw, and LB/RB go through every tab
+    }.Where(t => !(OperatingSystem.IsWindows() && t.Key is "gamecheck" or "compat")).ToArray(); // both are only about Proton and Linux ("Jogo não abre?" threw there), and LB/RB go through every tab
     private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun; private readonly Func<CancellationToken, ControllersPage>? controllers;
     private readonly Dictionary<string, Button> nav = new();
     private readonly Dictionary<string, Control> pages = new();

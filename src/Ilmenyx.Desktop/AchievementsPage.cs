@@ -118,7 +118,8 @@ public sealed class AchievementsPage : Grid
             : L.T($"{views.Count} jogos · {got} de {total} conquistas");
         if (views.Count == 0 && plain.Count == 0)
             detail.Children.Add(UiKit.Card(new TextBlock { Name = "AchEmpty", TextWrapping = TextWrapping.Wrap, Foreground = Palette.Muted, FontSize = 13,
-                Text = L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos de Windows adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.") }));
+                Text = OperatingSystem.IsWindows() ? L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.")
+                    : L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos de Windows adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.") }));
     }
 
     /// <summary>Whole-number percentage for the rings: never rounds up to 100 while something is missing.</summary>

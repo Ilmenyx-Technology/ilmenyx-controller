@@ -24,12 +24,21 @@ public static class BugButton
     public static IReadOnlyList<string> Notices() =>
     [
         L.T("Algumas funções ainda estão em teste em certos hardwares (como placas AMD/NVIDIA e controles). Se algo não funcionar como esperado, conte para nós."),
-        L.T("As notas e os FPS medidos aqui são do Ilmenyx e não são comparáveis aos de outros programas ou do Windows."),
+        .. OperatingSystem.IsWindows() ? Array.Empty<string>() : [L.T("As notas e os FPS medidos aqui são do Ilmenyx e não são comparáveis aos de outros programas ou do Windows.")], // no scores or FPS on Windows
     ];
 
     /// <summary>The info collected for this machine (version, package format, distro, desktop, session); fixtures pass their own readers.</summary>
     public static BugInfo Info(Func<string, string?>? env = null, Func<string, string?>? readText = null) =>
+        OperatingSystem.IsWindows() && env is null && readText is null ? new(ReleaseCheck.Current.ToString(), BugReport.WindowsFormat, Ilmenyx.Platform.Windows.WindowsHardware.SystemName(), null, null) :
         BugReport.Collect(ReleaseCheck.Current.ToString(), env ?? Environment.GetEnvironmentVariable, readText ?? ReadSmall);
+
+    /// <summary>Windows: the registered mail program takes the mailto (same guard as the Linux path: only the report address).</summary>
+    private static Task<bool> OpenMailWindows(string mailto, CancellationToken ct) => Task.Run(() =>
+    {
+        if (!mailto.StartsWith("mailto:" + BugReport.Address + "?", StringComparison.Ordinal) || mailto.Length > BugReport.MaxUriLength) throw new ArgumentException(L.T("Endereço de relato inválido."));
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(mailto) { UseShellExecute = true });
+        return true;
+    }, ct);
 
     private static string? ReadSmall(string path)
     {
@@ -52,7 +61,7 @@ public static class BugButton
     /// <param name="info">Info of the machine (default: <see cref="Info"/>).</param>
     public static Button Create(Func<string, CancellationToken, Task<bool>>? openMail = null, Func<BugInfo>? info = null, bool corner = false)
     {
-        openMail ??= (uri, ct) => DriverTools.OpenReportMailAsync(uri, ct);
+        openMail ??= (uri, ct) => OperatingSystem.IsWindows() ? OpenMailWindows(uri, ct) : DriverTools.OpenReportMailAsync(uri, ct);
         var button = new Button
         {
             Name = "BugButton", Width = 32, Height = 32, Padding = new Thickness(0), CornerRadius = new CornerRadius(16), Background = Brushes.Transparent, BorderThickness = new Thickness(0),

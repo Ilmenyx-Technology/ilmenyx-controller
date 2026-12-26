@@ -82,7 +82,8 @@ public sealed class CanRunPage : StackPanel
         Children.Add(UiKit.Card(new StackPanel { Spacing = 4, Children = { UiKit.Label(L.T("ANTES DE CONFIAR NO RESULTADO")), new TextBlock
         {
             Name = "CanRunNotice", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Palette.Muted,
-            Text = L.T("É uma comparação de requisitos publicados pelo desenvolvedor, não uma medição: o Ilmenyx não roda o jogo nem estima FPS. A compatibilidade com Linux e Proton não é garantida; vale conferir o ProtonDB (protondb.com) na página Compatibilidade ou no navegador.")
+            Text = OperatingSystem.IsWindows() ? L.T("É uma comparação de requisitos publicados pelo desenvolvedor, não uma medição: o Ilmenyx não roda o jogo nem estima FPS.")
+                : L.T("É uma comparação de requisitos publicados pelo desenvolvedor, não uma medição: o Ilmenyx não roda o jogo nem estima FPS. A compatibilidade com Linux e Proton não é garantida; vale conferir o ProtonDB (protondb.com) na página Compatibilidade ou no navegador.")
         } } }));
         DetachedFromVisualTree += (_, _) => running?.Cancel();
         AttachedToVisualTree += async (_, _) => await LoadShortcutsAsync();
@@ -203,7 +204,7 @@ public sealed class CanRunPage : StackPanel
 
     private async void Show(GameRequirements d, bool fromCache, string note = "")
     {
-        shown = d; linuxList = d.PcMinimum.Length == 0 && d.PcRecommended.Length == 0 && d.HasLinux;
+        shown = d; linuxList = !OperatingSystem.IsWindows() && d.PcMinimum.Length == 0 && d.PcRecommended.Length == 0 && d.HasLinux;
         status.Text = (fromCache ? L.T($"{d.Name}: requisitos da cópia salva em {d.FetchedAt.ToLocalTime():dd/MM/yyyy}, sem usar a rede.") : L.T($"{d.Name}: requisitos lidos da Steam agora.")) + note;
         Busy(false);
         try { pc = await Task.Run(services.Hardware, lifetime); } catch (OperationCanceledException) { return; }
@@ -229,7 +230,7 @@ public sealed class CanRunPage : StackPanel
         if (report.NotCompared > 0 && report.Verdict != CanRunVerdict.NoData)
             head.Children.Add(new TextBlock { Text = L.T($"{report.NotCompared} item(ns) não deu para comparar (veja abaixo)."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-        if (d.HasLinux && (d.PcMinimum.Length > 0 || d.PcRecommended.Length > 0))
+        if (!OperatingSystem.IsWindows() && d.HasLinux && (d.PcMinimum.Length > 0 || d.PcRecommended.Length > 0))
         {
             var chips = new UiKit.ChipGroup<bool>("CanRunSourcePanel", [(L.T("Requisitos do Windows (Proton)"), false), (L.T("Requisitos do Linux (nativo)"), true)], linuxList, v => { linuxList = v; Render(); });
             AutomationProperties.SetName(chips.Panel, L.T("Lista de requisitos usada na comparação"));
