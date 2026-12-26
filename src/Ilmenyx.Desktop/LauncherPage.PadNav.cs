@@ -86,7 +86,7 @@ public sealed partial class LauncherPage
         var key = a switch { PadNav.Up => Key.Up, PadNav.Down => Key.Down, PadNav.Left => Key.Left, _ => Key.Right };
         var dir = a switch { PadNav.Up => NavigationDirection.Up, PadNav.Down => NavigationDirection.Down, PadNav.Left => NavigationDirection.Left, _ => NavigationDirection.Right };
         if (focused is Slider && a is PadNav.Left or PadNav.Right) { focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }); return; }
-        TopLevel.GetTopLevel(focused)?.FocusManager?.TryMoveFocus(dir);
+        (TopLevel.GetTopLevel(focused)?.FocusManager?.FindNextElement(dir) as InputElement)?.Focus(NavigationMethod.Directional); // TryMoveFocus leaves the focus without its ring
     }
 
     internal async Task PadHelpAsync()

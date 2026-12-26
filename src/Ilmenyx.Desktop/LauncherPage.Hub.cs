@@ -198,7 +198,7 @@ public sealed partial class LauncherPage
         Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false, linuxOnly);
         Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false, linuxOnly);
         Add("gfx", "borderless", L.T("Avisos do Ilmenyx sobre o jogo"), L.T("Tela cheia sem borda, para as conquistas aparecerem"), () => OnOff(P().BorderlessNotices), [chkBorderless, borderlessNote], () => P().BorderlessNotices, p => { p.BorderlessNotices = false; BorderlessMode.Restore(p.BorderlessUndo, new WindowsPrefsRegistry()); p.BorderlessUndo = []; }, () => OperatingSystem.IsWindows());
-        Add("perf", "measure", L.T("Medir FPS"), L.T("Grava o FPS sem mostrar nada na tela"), () => OnOff(P().MeasureFps), [chkMeasure, measureNote], () => !P().MeasureFps, p => p.MeasureFps = true, () => chkMeasure.IsVisible);
+        Add("perf", "measure", L.T("Medir FPS"), L.T("Grava o FPS sem mostrar nada na tela"), () => OperatingSystem.IsWindows() ? MeasureValue(P()) : OnOff(P().MeasureFps), [chkMeasure, measureNote, fpsAccessBox], () => !P().MeasureFps, p => p.MeasureFps = true, () => chkMeasure.IsVisible);
         Add("perf", "guard", L.T("Proteção contra travamento"), L.T("Vsync em tela cheia (notebook com NVIDIA)"), () => OnOff(P().FullscreenGuard), [chkGuard], () => !P().FullscreenGuard, p => p.FullscreenGuard = true, () => chkGuard.IsVisible);
         Add("perf", "exe", L.T("Executável do jogo"), L.T("Descoberto sozinho; informe só se errar"), () => Path.GetFileName(P().ExePath ?? current?.ExePath ?? "") is { Length: > 0 } n ? n : L.T("Automático"),
             [LiveNote(L.T("Feche o jogo para trocar o executável."), new Thickness(0, 0, 0, 6)), exeText, exePath, new Border { Height = 8 }, h.ExeActions], () => P().ExePath is { Length: > 0 },
@@ -292,7 +292,7 @@ public sealed partial class LauncherPage
     private StackPanel BuildHubSection(string key, HubParts h)
     {
         var panel = new StackPanel { Name = "LHubSection_" + key, Spacing = 10 };
-        if (key == "perf") { h.Measured.Margin = new Thickness(0, 0, 0, 4); h.Measured.IsVisible = !OperatingSystem.IsWindows(); panel.Children.Add(LiveNote()); panel.Children.Add(h.Measured); } // FPS is not measured on Windows
+        if (key == "perf") { h.Measured.Margin = new Thickness(0, 0, 0, 4); panel.Children.Add(LiveNote()); panel.Children.Add(h.Measured); }
         if (key == "gfx") panel.Children.Add(hubEngineNote);
         if (key == "manage") panel.Children.Add(new WrapPanel { Name = "LManageActions", ItemSpacing = 8, LineSpacing = 6, Margin = new Thickness(0, 0, 0, 6), Children = { gameShortcut, renameGame, removeGame, hideGame } });
         if (key == "proton") panel.Children.Add(new TextBlock { Name = "LHubNoProton", Text = L.T("Este jogo roda direto no Linux: não usa Proton nem Wine."), Foreground = Palette.Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsVisible = false });
@@ -371,9 +371,8 @@ public sealed partial class LauncherPage
         (ovFps, ovFpsNote, ovTime, ovTimeNote, ovCtl, ovCtlNote) = (Big("LOvFps"), Note("LOvFpsNote"), Big("LOvTime"), Note("LOvTimeNote"), Big("LOvControl"), Note("LOvControlNote"));
         ovCtl.FontSize = 20;
         Border OvCard(string label, TextBlock big, TextBlock note) => UiKit.Card(new StackPanel { Children = { UiKit.Label(label), big, note } }, new Thickness(0));
-        var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new(OperatingSystem.IsWindows() ? "*,*" : "*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
+        var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote), OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
         ((StackPanel)ovTime.Parent!).Children.Add(ovSessions);
-        if (!OperatingSystem.IsWindows()) cards.Children.Insert(0, OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote)); // no FPS measurement on Windows
         for (int i = 1; i < cards.Children.Count; i++) Grid.SetColumn(cards.Children[i], i);
         ovDiff = new StackPanel { Name = "LOvDiff", Spacing = 8 };
         hubOverview = new StackPanel { Name = "LHubSection_overview", Spacing = 12, Children = { cards, new TextBlock { Text = L.T("O QUE ESTÁ DIFERENTE DO PADRÃO"), FontSize = 12, Foreground = Palette.Muted, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.6, Margin = new Thickness(0, 10, 0, 0) }, ovDiff } };
@@ -387,7 +386,7 @@ public sealed partial class LauncherPage
             var g = fpsGroups[Math.Max(0, Math.Min(fpsGroups.Count - 1, fpsGroupBox.SelectedIndex))];
             ovFps.Text = L.T($"{g.TypicalFps:0} FPS"); ovFpsNote!.Text = L.T($"Faixa {g.P10Fps:0} a {g.P90Fps:0} · 1% low {g.Low1Fps:0}");
         }
-        else { ovFps.Text = L.T("Sem medição"); ovFpsNote!.Text = L.T("A média aparece depois de jogar abrindo o jogo pelo Ilmenyx com Medir FPS ou MangoHud ligado."); }
+        else { ovFps.Text = L.T("Sem medição"); ovFpsNote!.Text = OperatingSystem.IsWindows() ? NoFpsYet() : L.T("A média aparece depois de jogar abrindo o jogo pelo Ilmenyx com Medir FPS ou MangoHud ligado."); }
         ovFps.FontSize = fpsGroups.Count > 0 ? 28 : 18;
         if (profile.PlayedSeconds >= 60)
         {

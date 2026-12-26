@@ -7,8 +7,9 @@ public static class StopTracking
 {
     /// <param name="launch">The profile the launch started with.</param>
     /// <param name="following">False when only the achievement watch is left (the launch follow-up already ended).</param>
-    /// <param name="measured">This launch is being measured (MangoHud ticked, or Medir FPS with MangoHud available).</param>
-    public static string Explain(string game, GameProfile launch, bool following, bool windowsManual, bool measured)
+    /// <param name="measured">This launch is being measured (MangoHud ticked, or Medir FPS with MangoHud available or allowed by Windows).</param>
+    /// <param name="mangoHud">False on Windows, where nothing is loaded into the game.</param>
+    public static string Explain(string game, GameProfile launch, bool following, bool windowsManual, bool measured, bool mangoHud = true)
     {
         var lines = new List<string>();
         if (following)
@@ -17,8 +18,8 @@ public static class StopTracking
             if (windowsManual) lines.Add(L.T("Os avisos de conquista deste jogo param."));
             if (launch.HighPerfPlan) lines.Add(L.T("O perfil de energia volta ao anterior agora, com o jogo ainda aberto."));
             if (launch.Helpers.Any(h => h.CloseWithGame)) lines.Add(L.T("Os programas auxiliares marcados para fechar com o jogo são fechados agora."));
-            if (launch.MangoHud) lines.Add(L.T("O MangoHud continua aparecendo no jogo até ele fechar."));
-            else if (measured) lines.Add(L.T("O MangoHud continua carregado no jogo, escondido, até ele fechar."));
+            if (mangoHud && launch.MangoHud) lines.Add(L.T("O MangoHud continua aparecendo no jogo até ele fechar."));
+            else if (mangoHud && measured) lines.Add(L.T("O MangoHud continua carregado no jogo, escondido, até ele fechar."));
         }
         else lines.Add(L.T("Os avisos de conquista deste jogo param."));
         lines.Add(L.T("O jogo não é fechado. Para o Ilmenyx voltar a acompanhar, feche o jogo e abra-o de novo pelo Jogar."));

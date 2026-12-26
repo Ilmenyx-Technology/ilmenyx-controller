@@ -22,13 +22,16 @@ public static partial class WindowsHardware
     /// <summary>Pure part: picks the adapter (dedicated first) and builds the record the comparison reads.</summary>
     public static LocalPc Compose(string cpu, IReadOnlyList<WinGpu> gpus, long ram, long? freeBytes, string freeLabel, bool vulkan, string system)
     {
-        // 0x1414 is Microsoft (Basic Render/Basic Display): not a graphics card.
-        var gpu = gpus.Where(g => !g.Software && g.VendorId != 0x1414).OrderBy(g => IsIntegrated(g.VendorId, g.Name) ? 1 : 0).ThenByDescending(g => g.DedicatedBytes).FirstOrDefault();
+        var gpu = MainGpu(gpus);
         bool integrated = gpu is not null && IsIntegrated(gpu.VendorId, gpu.Name);
         // The dedicated figure of an integrated GPU is only the firmware carve-out: left out.
         return new LocalPc(cpu.Trim(), gpu?.Name ?? "", integrated ? 0 : gpu?.DedicatedBytes ?? 0, integrated, ram, freeBytes, freeLabel, vulkan,
             gpu is null ? null : $"{gpu.VendorId:x4}:{gpu.DeviceId:x4}", system);
     }
+
+    /// <summary>The dedicated card first. 0x1414 is Microsoft (Basic Render/Basic Display): not a graphics card.</summary>
+    public static WinGpu? MainGpu(IReadOnlyList<WinGpu> gpus) =>
+        gpus.Where(g => !g.Software && g.VendorId != 0x1414).OrderBy(g => IsIntegrated(g.VendorId, g.Name) ? 1 : 0).ThenByDescending(g => g.DedicatedBytes).FirstOrDefault();
 
     // shortcut: by name (DXGI does not say); a new integrated naming scheme needs a line here, or D3D12's UMA flag.
     public static bool IsIntegrated(uint vendor, string name) => vendor switch

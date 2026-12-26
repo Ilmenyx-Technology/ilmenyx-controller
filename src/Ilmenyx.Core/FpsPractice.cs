@@ -20,6 +20,12 @@ public static class MangoHudPlay
     public static PlayStats? Summarize(string text)
     {
         var (rows, gpu) = MangoHudSession.ParseRows(text);
+        return Summarize(rows, gpu);
+    }
+
+    /// <summary>The same for rows from any source: FPS, longest frame in ms and end of the row in seconds.</summary>
+    public static PlayStats? Summarize(IReadOnlyList<(double Fps, double Ms, double T)> rows, string? gpu)
+    {
         if (rows.Count == 0) return null;
         double end = rows[^1].T - SkipEnd, prev = 0;
         var win = new SortedDictionary<int, (double Frames, double Dt)>(); int stalls = 0; bool inStall = false;

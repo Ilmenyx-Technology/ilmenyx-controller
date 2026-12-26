@@ -314,8 +314,8 @@ public sealed partial class LauncherPage : Grid
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         // Windows: the games-only build; no Proton, MangoHud, GameMode or GPU offload variables.
         if (OperatingSystem.IsWindows())
-            return new LauncherPage(new WindowsGameLibrary(), GamePages.Steam(home), IlmenyxSettings.DefaultPath(), new WindowsGameLauncher().RunAsync, owner, "", false, lifetime, layout)
-            { Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
+            return new LauncherPage(new WindowsGameLibrary(), GamePages.Steam(home), IlmenyxSettings.DefaultPath(), new WindowsGameLauncher { MeasureFrames = WindowsFps.Start }.RunAsync, owner, "", false, lifetime, layout)
+            { FpsAccess = new(), Margin = layout == LauncherLayout.Showcase ? new Thickness(0) : new Thickness(0, 4, 8, 12) };
         var gpus = new LinuxGpuCollector().Collect(PciIds.Load());
         // PRIME variables depend on the driver, not only the vendor: NVIDIA on nouveau is offloaded with DRI_PRIME like Mesa GPUs.
         string vendor = gpus.Count > 0 ? (gpus[0].Card.Vendor == "NVIDIA" && gpus[0].Raw.Driver != "nvidia" ? "NVIDIA-Mesa" : gpus[0].Card.Vendor) : "";
@@ -615,7 +615,8 @@ public sealed partial class LauncherPage : Grid
         mangoFlatpakBox.Children.Add(mangoFlatpakStatus);
         mangoFlatpakBox.Children.Add(new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { mangoFlatpakInstall, mangoFlatpakProgress } });
         mangoFlatpakInstall.Click += async (_, _) => await InstallFlatpakMangoAsync();
-        ToolTip.SetTip(chkMeasure, L.T("O MangoHud entra escondido só para gravar o FPS e alimentar o DESEMPENHO MEDIDO. Desligue em jogos com anti-cheat ou incompatíveis com MangoHud."));
+        BuildFpsAccess();
+        if (!OperatingSystem.IsWindows()) ToolTip.SetTip(chkMeasure, L.T("O MangoHud entra escondido só para gravar o FPS e alimentar o DESEMPENHO MEDIDO. Desligue em jogos com anti-cheat ou incompatíveis com MangoHud."));
         if (!hasGm) ToolTip.SetTip(chkGameMode, L.T("gamemoderun não está instalado.")); if (!hasMango) ToolTip.SetTip(chkMango, L.T("mangohud não está instalado."));
         var setExe = new Button { Name = "BtnSetExe", Content = L.T("Definir executável"), FontSize = 12, Padding = new Thickness(14, 7) }; setExe.Click += (_, _) => SetExe();
         var browseExe = new Button { Name = "BtnSetExeBrowse", Content = L.T("Procurar…"), FontSize = 12, Padding = new Thickness(14, 7) };
@@ -1271,7 +1272,7 @@ public sealed partial class LauncherPage : Grid
         fpsEmpty.IsVisible = !any; fpsBig.IsVisible = fpsRange.IsVisible = fpsInfo.IsVisible = any; fpsGroupBox.IsVisible = fpsGroups.Count > 1;
         if (!any)
         {
-            fpsEmpty.Text = (current is { } cg && (cg.IsSteam || cg.LaunchUri is not null)
+            fpsEmpty.Text = (OperatingSystem.IsWindows() ? NoFpsYet() + " " : current is { } cg && (cg.IsSteam || cg.LaunchUri is not null)
                 ? L.T("Na Steam e nas outras lojas o FPS só é medido com o MangoHud nas opções de inicialização (na Steam: marque MangoHud e use Aplicar nas opções da Steam). ")
                 : L.T("A média aparece depois de você jogar abrindo o jogo pelo Ilmenyx, com Medir FPS ou MangoHud ligado, por pelo menos 1 minuto. ")) + L.T("Só conta o jogo em si: os 20 s iniciais, os 3 s finais e as travadas de carregamento ficam de fora, para o menu e o carregamento não inflarem o número. Nenhum valor é inventado.");
             UpdateHeroStats();
@@ -1369,10 +1370,11 @@ public sealed partial class LauncherPage : Grid
         SaveProfile(current, profile); UpdatePreview(); UpdateMeasure();
     }
 
-    /// <summary>"Medir FPS" only applies where the launcher itself starts the game (not Steam or store shortcuts) and needs MangoHud (host, packaged, or the Flatpak extension).</summary>
+    /// <summary>"Medir FPS" only applies where the launcher itself starts the game (not Steam or store shortcuts) and needs MangoHud (host, packaged, or the Flatpak extension). On Windows it covers every game and needs Windows' permission.</summary>
     private void UpdateMeasure()
     {
-        bool applies = current is { } g && !g.IsSteam && g.LaunchUri is null && !OperatingSystem.IsWindows(); // FPS is measured through MangoHud
+        if (OperatingSystem.IsWindows()) { UpdateMeasureWindows(); return; }
+        bool applies = current is { } g && !g.IsSteam && g.LaunchUri is null;
         chkMeasure.IsVisible = measureNote.IsVisible = applies;
         if (!applies) return;
         bool available = chkMango.IsEnabled, overlay = chkMango.IsChecked == true;
@@ -2088,8 +2090,8 @@ public sealed partial class LauncherPage : Grid
         try
         {
             var launch = launchProfiles.GetValueOrDefault(key) ?? profile ?? new GameProfile();
-            bool measured = launch.MangoHud || (launch.MeasureFps && !g.IsSteam && g.LaunchUri is null && chkMango.IsEnabled);
-            string text = StopTracking.Explain(g.Name, launch, followed, g.IsWindowsManual, measured);
+            bool windows = OperatingSystem.IsWindows(), measured = windows ? launch.MeasureFps && fpsAccess?.State == FpsPermission.Ready : launch.MangoHud || (launch.MeasureFps && !g.IsSteam && g.LaunchUri is null && chkMango.IsEnabled);
+            string text = StopTracking.Explain(g.Name, launch, followed, g.IsWindowsManual, measured, mangoHud: !windows);
             if (!await ConfirmDialog.AskAsync(window, L.T("Parar o acompanhamento?"), text, L.T("Parar acompanhamento"), L.T("Continuar acompanhando"))) return;
             if (following.TryGetValue(key, out var f)) f.Cancel(); // RunAsync undoes the power profile and closes the helpers marked to close with the game
             EndWatch(key); UpdateButtons();
@@ -2266,7 +2268,7 @@ public sealed partial class LauncherPage : Grid
                     UpdateProfile(key, gp => gp.ExePath = exe);
                     if (current?.Key == key) exeText.Text = L.T("Executável: ") + exe;
                 }), follow.Token);
-            // Measured on this PC (MangoHud log of this launch): kept locally for the measured-FPS card, at most FpsSession.MaxEntries sessions.
+            // Measured on this PC (MangoHud log of this launch, or the frames Windows reported): kept locally for the measured-FPS card, at most FpsSession.MaxEntries sessions.
             if (session is { IsValid: true }) { if (Save(s => s.AddFpsSession(session)) is { } fresh) settings.FpsSessions = fresh.FpsSessions; else settings.AddFpsSession(session); if (current?.Key == key) { RefreshMeasured(); if (profile is { } pp) _ = DetectQualityAsync(current, pp); } }
         }
         catch (OperationCanceledException) { }

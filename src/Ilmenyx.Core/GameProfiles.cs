@@ -27,7 +27,8 @@ public sealed class GameProfile
     public bool GameMode { get; set; }
     public bool MangoHud { get; set; }
     /// <summary>Measure the FPS of each session without showing anything: when MangoHud is not ticked, the launcher injects it with a hidden overlay
-    /// (config of its own, log only). On by default; off for games with anti-cheat or that do not accept MangoHud. Steam and store games are not injected.</summary>
+    /// (config of its own, log only). On by default; off for games with anti-cheat or that do not accept MangoHud. Steam and store games are not injected.
+    /// Windows: read from outside the game, for every game, once the user allows it (WindowsFpsPermission).</summary>
     public bool MeasureFps { get; set; } = true;
     public string? ExePath { get; set; }
     public string WinMode { get; set; } = "default";   // default | full | borderless | window
@@ -252,7 +253,7 @@ public sealed record BenchRunEntry(DateTimeOffset At, string Kind, string Summar
 }
 
 /// <summary>
-/// Summary of one game session measured by MangoHud on this PC (Launcher with MangoHud on). Only the game name from the library, the
+/// Summary of one game session measured on this PC (Launcher: MangoHud on Linux, the frames Windows reports on Windows). Only the game name from the library, the
 /// date, FPS figures, duration, the GPU name MangoHud logged and the profile resolution are kept; nothing leaves the PC.
 /// </summary>
 /// <see cref="Preset"/> (Baixo/Médio/Alto/Ultra) and <see cref="Upscaling"/> (Native/Quality/Performance) are what the user said they use in

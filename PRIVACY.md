@@ -90,6 +90,8 @@ direitos e eventual aplicação de LGPD/ANPD: PENDENTE DE REVISÃO humana confor
   30 dias (7 quando não há resposta). Se um serviço recusar ou estiver fora do ar, só ele deixa de ser consultado até a próxima vez que abrir o app. A PCGamingWiki não é consultada.
 - **Diário de jogo:** nome, início e duração de cada sessão dos jogos abertos pelo Ilmenyx ficam em `play-diary.jsonl`, na pasta de ajustes deste PC; nada é enviado.
   "Apagar diário", na aba Diário, apaga o arquivo.
+- **Medição de FPS no Windows:** enquanto um jogo aberto pelo Ilmenyx roda, o app lê do Windows quando cada quadro aparece e guarda só o resumo da sessão (FPS, 1% low, duração, placa) nos ajustes deste PC;
+  nada é enviado. Os eventos de outros programas são descartados na hora. Exige pôr a sua conta no grupo "Usuários de log de desempenho", só com o seu clique e a confirmação do Windows; dá para desfazer no mesmo lugar.
 - **Estimativa de FPS:** não usa a internet; tudo é calculado no seu PC. (A consulta opcional à HowManyFPS, com chave do usuário,
   foi removida em 2026-11-08; uma chave salva por versões antigas é apagada do `settings.json` na próxima gravação.)
 - **Teste de rede (página Rede):** baixa e envia cerca de 100 MB de/para `speed.cloudflare.com` e mede a latência até `1.1.1.1` e

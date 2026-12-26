@@ -8,7 +8,7 @@ using Ilmenyx.Core;
 namespace Ilmenyx.Platform.Windows;
 
 /// <summary>
-/// Starts a game on Windows and follows it until it closes, in high performance meanwhile if the profile asks. No GameMode, MangoHud or Proton here: those are Linux-only.
+/// Starts a game on Windows and follows it until it closes, in high performance meanwhile if the profile asks, counting its frames when Windows allows. No GameMode, MangoHud or Proton here: those are Linux-only.
 /// The game is found by its executable path under the install folder; cancelling stops the waiting and never kills the game.
 /// </summary>
 public sealed class WindowsGameLauncher
@@ -17,8 +17,10 @@ public sealed class WindowsGameLauncher
     /// <summary>Polls of 1.5 s while waiting for the process to appear (about 90 s).</summary>
     public int StartPolls { get; init; } = 60;
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(1500);
-    /// <summary>Process paths of the running processes; replaceable for fixtures.</summary>
-    public Func<IReadOnlyList<string>> RunningPaths { get; init; } = ProcessPaths;
+    /// <summary>The running processes; replaceable for fixtures.</summary>
+    public Func<IReadOnlyList<(int Id, string Path)>> RunningProcesses { get; init; } = Processes;
+    /// <summary>Starts counting the game's frames (<see cref="WindowsFps.Start"/>), or null when Windows does not allow it. Off unless the app sets it.</summary>
+    public Func<FrameCounter, IDisposable?> MeasureFrames { get; init; } = _ => null;
     /// <summary>Starts what the game needs (program, arguments, working folder) or opens an address with the shell; replaceable for fixtures.</summary>
     public Func<ProcessStartInfo, Process?> Start { get; init; } = Process.Start;
     public WindowsPowerPlan PowerPlan { get; init; } = WindowsPowerPlan.Shared;
@@ -63,8 +65,7 @@ public sealed class WindowsGameLauncher
             catch (System.ComponentModel.Win32Exception e) { throw new IOException(L.T("Não foi possível iniciar ") + g.Name + ": " + e.Message, e); }
 
             // A helper that lives in the game's folder is not the game: it must not keep the session open.
-            await FollowAsync(g, exe, () => RunningPaths().Where(f => !helperPaths.Contains(f, StringComparer.OrdinalIgnoreCase)), status, power is null ? "" : L.T(" · perfil Alto desempenho"), ct);
-            return null;
+            return await FollowAsync(g, exe, p, () => [.. RunningProcesses().Where(f => !helperPaths.Contains(f.Path, StringComparer.OrdinalIgnoreCase))], status, power is null ? "" : L.T(" · perfil Alto desempenho"), ct);
         }
         finally
         {
@@ -73,18 +74,31 @@ public sealed class WindowsGameLauncher
         }
     }
 
-    private async Task FollowAsync(LibGame g, string? exe, Func<IEnumerable<string>> paths, Action<string> status, string powerNote, CancellationToken ct)
+    private async Task<FpsSession?> FollowAsync(LibGame g, string? exe, GameProfile p, Func<IReadOnlyList<(int Id, string Path)>> processes, Action<string> status, string powerNote, CancellationToken ct)
     {
-        string folder = g.InstallDir is { Length: > 0 } d ? d : Path.GetDirectoryName(exe) ?? "";
-        if (folder.Length == 0) { status(L.T($"Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
-        bool Running() => Under(paths(), folder);
-        bool found = false;
-        for (int i = 0; i < StartPolls && !(found = Running()); i++) await Task.Delay(PollInterval, ct);
-        if (!found) { status(L.T("Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
-        status(L.T($"{g.Name} em execução") + powerNote + ".");
-        int quiet = 0;
-        while (quiet < 6) { await Task.Delay(PollInterval, ct); quiet = Running() ? 0 : quiet + 1; }
-        status(L.T($"{g.Name} encerrado. Ajustes temporários desfeitos."));
+        string folder = FolderOf(g, exe);
+        if (folder.Length == 0) { status(L.T($"Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return null; }
+        Task<List<int>> Running() => Task.Run(() => processes().Where(f => Under([f.Path], folder)).Select(f => f.Id).ToList(), ct);
+        var pids = new List<int>();
+        for (int i = 0; i < StartPolls && (pids = await Running()).Count == 0; i++) await Task.Delay(PollInterval, ct);
+        if (pids.Count == 0) { status(L.T("Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return null; }
+        var frames = new FrameCounter(Stopwatch.Frequency); frames.Track(pids);
+        var measuring = p.MeasureFps ? await Task.Run(() => MeasureFrames(frames), CancellationToken.None) : null;
+        try
+        {
+            status(L.T($"{g.Name} em execução") + powerNote + (measuring is null ? "" : L.T(" · medindo o FPS")) + ".");
+            int quiet = 0;
+            while (quiet < 6) { await Task.Delay(PollInterval, ct); pids = await Running(); frames.Track(pids); quiet = pids.Count > 0 ? 0 : quiet + 1; }
+        }
+        finally { if (measuring is not null) await Task.Run(measuring.Dispose); } // ends the Windows session also when the following is cancelled
+        if (measuring is null) { status(L.T($"{g.Name} encerrado. Ajustes temporários desfeitos.")); return null; }
+        var session = await Task.Run(() => MangoHudPlay.ToSession(frames.Result(WindowsHardware.MainGpu(WindowsHardware.Gpus())?.Name), g.Name, DateTimeOffset.UtcNow, p.Res, p.GfxPreset, p.GfxUpscaling), ct);
+        status(session is { } s
+            ? L.T($"{g.Name} encerrado. Ajustes temporários desfeitos. Medido: {s.AvgFps:0} FPS típico (1% low {s.Low1Fps:0}) — salvo no desempenho medido do jogo.")
+              + (s.CappedAt is { } cap ? L.T($" Limitado a {cap:0} FPS (vsync ou limite do jogo): o PC pode render mais. Para medir o máximo, desligue o vsync no jogo.") : "")
+            : frames.TooManyLost ? L.T($"{g.Name} encerrado. Ajustes temporários desfeitos. Sessão não registrada: o Windows perdeu parte dos registros de quadros, e o número sairia errado.")
+            : L.T($"{g.Name} encerrado. Ajustes temporários desfeitos. Sessão não registrada: menos de {MangoHudPlay.MinValidSeconds:0} s de jogo (os {MangoHudPlay.SkipStart:0} s iniciais e os {MangoHudPlay.SkipEnd:0} s finais não contam)."));
+        return session;
     }
 
     private Process? StartProgram(string exe, string args)
@@ -149,7 +163,7 @@ public sealed class WindowsGameLauncher
 
     public static IReadOnlyList<string> ProcessPaths() => [.. Processes().Select(p => p.Path)];
 
-    private static List<(int Id, string Path)> Processes()
+    private static IReadOnlyList<(int Id, string Path)> Processes()
     {
         var list = new List<(int, string)>();
         foreach (var proc in Process.GetProcesses())

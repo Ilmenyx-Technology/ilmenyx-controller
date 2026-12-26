@@ -34,6 +34,7 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
 | Argumentos extras | Fim da linha | Pelas opções da Steam | Escondidos (o atalho da loja não aceita) | Enviados ao cliente da Riot |
 | Programas abertos com o jogo | Sim | Sim | Sim | Sim |
 | Perfil de energia Alto desempenho | Sim | Sim | Sim | Sim |
+| Medir FPS | Sim | Sim | Sim | Sim |
 | Controle como teclado e mouse | Sim | Escondido (use o Steam Input) | Sim | Escondido (antitrapaça) |
 
 - Com "Garantir avisos do Ilmenyx" ligado, o modo **Tela cheia** não é enviado: vale a tela cheia sem borda.
@@ -52,13 +53,29 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
 - **Componente que falta** (`MissingRuntimes`): antes de abrir um jogo com executável conhecido, o Ilmenyx lê quais DLLs do Visual C++ (2010 a 2022) e do DirectX de junho de 2010 ele importa.
   Se alguma não estiver no PC, avisa e oferece a página oficial da Microsoft ou abrir assim mesmo. Nada é baixado nem instalado pelo app. DLLs carregadas de outra forma pelo jogo não são percebidas.
 
+## Medição de FPS
+
+O cartão Desempenho medido e as regras do número são os do Linux ([fps-medido.md](fps-medido.md)); muda só de onde vêm os quadros.
+
+- **Como mede** (`WindowsFps`, `FrameCounter`): uma sessão ETW em tempo real, com nome fixo ("Ilmenyx Controller FPS"), escuta os eventos de apresentação do Windows só enquanto há jogo aberto pelo Ilmenyx.
+  Nada é injetado, nenhum arquivo do jogo é tocado e nada é gravado em disco além do resumo da sessão. Se uma queda deixar a sessão aberta, a próxima medição encerra só a que tem esse nome.
+- **Fontes:** DXGI (Direct3D 10 a 12), Direct3D 9 e, para OpenGL e Vulkan, o núcleo gráfico (`DxgKrnl`, evento 184). O mesmo quadro pode aparecer em mais de uma; por processo vale uma só, a primeira dessa ordem
+  com pelo menos 10% dos quadros da mais movimentada. Apresentações de teste, encobertas ou com erro não contam. Entre os processos do jogo, vale o que mostrou mais quadros.
+- **Perdas:** se o Windows descartar mais de 1% dos registros, a sessão não é guardada e o app diz por quê.
+- **Permissão** (`WindowsFpsPermission`): o Windows só deixa ler esses eventos a administradores e ao grupo "Usuários de log de desempenho" (`S-1-5-32-559`). O botão **Permitir medição de FPS…**, em Desempenho > Medir FPS,
+  explica e, com confirmação, roda um comando fixo pela janela de administrador do Windows (`Add-LocalGroupMember`, com o SID da própria conta). Vale depois de sair da conta e entrar de novo. **Desfazer a permissão…** faz o contrário.
+  Sem a permissão, os jogos abrem igual, só não são medidos.
+- **O que a permissão abre:** qualquer programa da conta passa a poder registrar a atividade de desempenho do sistema. A confirmação diz isso.
+- **Limites:** a GPU mostrada é a placa principal do PC; resolução e qualidade vêm do perfil do Ilmenyx, não do jogo; quadros criados por geração de quadros podem ser contados. Fechar o Ilmenyx com o jogo aberto descarta a medição.
+- **Antitrapaça:** a leitura é passiva e fora do jogo, mas não há declaração oficial da Riot, BattlEye ou Easy Anti-Cheat sobre esse tipo de medição. Quem preferir desliga Medir FPS no jogo.
+
 ## Onde ficam os dados
 
 Ajustes em `%APPDATA%\Ilmenyx\settings.json`; diário de jogo em `%APPDATA%\Ilmenyx\play-diary.jsonl`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.
 
 ## O que não existe no Windows
 
-As abas "Jogo não abre?" e "Compatibilidade" (só conhecem Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos e a emulação de
+As abas "Jogo não abre?" e "Compatibilidade" (só conhecem Proton e Linux), Proton, Wine e umu, MangoHud (a medição de FPS usa o próprio Windows, acima; não há contador na tela), GameMode, Flatpak, o instalador temporário de jogos e a emulação de
 controle (Emular como). Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
 
 ## Conquistas e avisos
@@ -108,7 +125,7 @@ O primeiro comando aperta tudo em sequência na página Controles até a janela 
 
 ## Código
 
-`src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher`, `WindowsSingleInstance` (mutex e pipe nomeado
+`src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher`, `WindowsFps`, `FrameCounter`, `WindowsFpsPermission`, `WindowsSingleInstance` (mutex e pipe nomeado
 `ilmenyx-controller`) e os controles: `PadParsers` (bytes para estado, sem E/S), `WindowsGamepads` (lista, leitores, vibração) e `WindowsPadSource` (XInput e HID). O que é comum às plataformas fica no Core (`IGameLibrary`, `SteamLibraryFiles`, `IlmenyxPaths`).
 
 ## Atalhos e "Meu PC roda isso?"

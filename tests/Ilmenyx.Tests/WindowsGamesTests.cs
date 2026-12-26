@@ -87,7 +87,7 @@ public sealed class WindowsGamesTests : IDisposable
         var game = new LibGame("Manual", exe, "G", install, exe);
         int polls = 0; ProcessStartInfo_? started = null;
         var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 5,
-            RunningPaths = () => ++polls is >= 2 and <= 3 ? [exe] : [], Start = psi => { started = new(psi.FileName, psi.Arguments, psi.WorkingDirectory); return null; } };
+            RunningProcesses = () => ++polls is >= 2 and <= 3 ? [(1, exe)] : [], Start = psi => { started = new(psi.FileName, psi.Arguments, psi.WorkingDirectory); return null; } };
         var log = new List<string>();
         Assert.Null(await launcher.RunAsync(game, new GameProfile { Extra = "-w" }, "", log.Add, _ => { }, CancellationToken.None));
         Assert.Equal(new ProcessStartInfo_(exe, "-w", install), started);
@@ -102,7 +102,7 @@ public sealed class WindowsGamesTests : IDisposable
         if (!OperatingSystem.IsWindows()) return;
         string exe = Environment.ProcessPath!; var shell = new List<bool>();
         var game = new LibGame("Manual", exe, "Jogo", Path.GetDirectoryName(exe)!, exe);
-        WindowsGameLauncher Launcher(int error) => new() { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningPaths = () => [],
+        WindowsGameLauncher Launcher(int error) => new() { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningProcesses = () => [],
             Start = psi => { shell.Add(psi.UseShellExecute); if (!psi.UseShellExecute) throw new System.ComponentModel.Win32Exception(error); return null; } };
         await Launcher(740).RunAsync(game, new GameProfile(), "", _ => { }, _ => { }, CancellationToken.None);
         Assert.Equal([false, true], shell);
@@ -116,7 +116,7 @@ public sealed class WindowsGamesTests : IDisposable
     {
         string exe = Path.Combine(Dir("Args"), "g.exe"); File.WriteAllText(exe, "x");
         var args = new List<string>();
-        var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningPaths = () => [], Start = psi => { args.Add(psi.Arguments); return null; } };
+        var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1, RunningProcesses = () => [], Start = psi => { args.Add(psi.Arguments); return null; } };
         var profile = new GameProfile { Style = "unity", WinMode = "full", Res = "1920x1080", Extra = @"-log C:\a\b.txt" };
         foreach (var store in new[] { "GOG", "Riot" })
             await launcher.RunAsync(new LibGame(store, "1", "G", Path.GetDirectoryName(exe)!, exe, null, "--x"), profile, "", _ => { }, _ => { }, CancellationToken.None);
@@ -134,7 +134,7 @@ public sealed class WindowsGamesTests : IDisposable
         foreach (var f in new[] { close, keep }) File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), f);
         var order = new List<string>(); var ids = new Dictionary<string, int>(); using var cts = new CancellationTokenSource();
         var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 1,
-            RunningPaths = () => { if (cancel) cts.Cancel(); return []; },
+            RunningProcesses = () => { if (cancel) cts.Cancel(); return []; },
             Start = psi =>
             {
                 order.Add(Path.GetFileName(psi.FileName));

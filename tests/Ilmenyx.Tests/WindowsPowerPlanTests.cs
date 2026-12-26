@@ -144,7 +144,7 @@ public sealed class WindowsPowerPlanTests : IDisposable
         string exe = Path.Combine(root, "g.exe"); File.WriteAllText(exe, "x");
         var f = new Fake(true); using var cts = new CancellationTokenSource(); int polls = 0; Guid? atStart = null;
         var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 3, PowerPlan = Plan(f),
-            RunningPaths = () => { if (end == "cancel") cts.Cancel(); return end != "undetected" && ++polls <= 2 ? [exe] : []; },
+            RunningProcesses = () => { if (end == "cancel") cts.Cancel(); return end != "undetected" && ++polls <= 2 ? [(1, exe)] : []; },
             Start = _ => { atStart = f.Scheme; return end == "error" ? throw new System.ComponentModel.Win32Exception(5) : null; } };
         var log = new List<string>();
         Task Run() => launcher.RunAsync(new LibGame("Manual", exe, "G", root, exe), new GameProfile { HighPerfPlan = true }, "", log.Add, _ => { }, cts.Token);
@@ -162,7 +162,7 @@ public sealed class WindowsPowerPlanTests : IDisposable
         string exe = Path.Combine(root, "g.exe"); File.WriteAllText(exe, "x");
         int started = 0, polls = 0; var log = new List<string>();
         var launcher = new WindowsGameLauncher { PollInterval = TimeSpan.FromMilliseconds(1), StartPolls = 3, PowerPlan = Plan(new Fake(true) { Refuse = true }),
-            RunningPaths = () => ++polls <= 2 ? [exe] : [], Start = _ => { started++; return null; } };
+            RunningProcesses = () => ++polls <= 2 ? [(1, exe)] : [], Start = _ => { started++; return null; } };
         await launcher.RunAsync(new LibGame("Manual", exe, "G", root, exe), new GameProfile { HighPerfPlan = true }, "", log.Add, _ => { }, CancellationToken.None);
         Assert.Equal(1, started);
         Assert.Contains(L.T("Não consegui ativar o perfil Alto desempenho."), log);
