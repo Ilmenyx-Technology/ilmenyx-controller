@@ -62,7 +62,7 @@ public sealed class GamesPadNavigation : IDisposable
         {
             IReadOnlyList<GamepadInfo> pads;
             try { pads = await Task.Run(svc.Enumerate); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
-            Dispatcher.UIThread.Post(() => window.SetPadFamily(pads.Count > 0 ? pads[0].Family : null));
+            Dispatcher.UIThread.Post(() => { if (pads.All(p => p.Family != window.PadFamily)) window.SetPadFamily(pads.Count > 0 ? pads[0].Family : null); });
             lock (gate)
             {
                 foreach (var (id, r) in readers.ToArray()) if (r.Task.IsCompleted || pads.All(p => p.Id != id)) { r.Cts.Cancel(); readers.Remove(id); }
@@ -76,7 +76,7 @@ public sealed class GamesPadNavigation : IDisposable
                             await svc.Read(g, s =>
                             {
                                 List<PadNav> actions; lock (gate) actions = nav.Feed(s, Environment.TickCount64).ToList();
-                                foreach (var a in actions) Dispatcher.UIThread.Post(() => Apply(a));
+                                foreach (var a in actions) Dispatcher.UIThread.Post(() => { window.SetPadFamily(g.Family); Apply(a); }); // the hints follow the pad in use
                             }, c.Token);
                         }
                         catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }

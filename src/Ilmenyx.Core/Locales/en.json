@@ -1372,6 +1372,7 @@
   "Este computador": "This computer",
   "Este computador: ": "This computer: ",
   "Este controle não aceitou a vibração (ou falta permissão de escrita nele).": "This controller did not accept the vibration (or you lack write permission on it).",
+  "Este controle não envia dados de movimento.": "This controller does not send motion data.",
   "Este disco não informa dados de saúde sem SMART (comum em pendrives e alguns HDs externos). Use \"Consultar SMART\" com permissão ou importe o JSON do smartctl.": "This disk reports no health data without SMART (common on USB sticks and some external HDDs). Use \"Query SMART\" with permission or import the smartctl JSON.",
   "Este disco ou partição é do sistema em uso: o Ilmenyx não mexe nele.": "This disk or partition holds the running system: Ilmenyx does not touch it.",
   "Este item não é instalado pelo Ilmenyx: abra a página oficial.": "This item isn't installed by Ilmenyx: open the official page.",

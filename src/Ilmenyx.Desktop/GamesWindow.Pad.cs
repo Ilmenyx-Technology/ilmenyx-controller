@@ -33,6 +33,7 @@ public sealed partial class GamesWindow
 
     /// <summary>The family of the pad connected now (null: none); shows or hides the hint bar. Called on the UI thread.</summary>
     public void SetPadFamily(GamepadFamily? family) { if (padFamily == family) return; padFamily = family; RefreshPadHints(); }
+    public GamepadFamily? PadFamily => padFamily;
 
     private void RefreshPadHints()
     {

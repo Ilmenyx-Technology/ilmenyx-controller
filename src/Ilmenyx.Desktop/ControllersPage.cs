@@ -122,6 +122,7 @@ public sealed class ControllersPage : StackPanel
     private readonly MotionFilter motion = new(); private readonly object motionLock = new(); private bool motionDirty;
     private readonly ControllerDrawing motionDrawing = new(GamepadFamily.Generic);
     private readonly Border motionTilt = new() { Name = "CtrlMotionTilt" };
+    private readonly TextBlock motionNone = new() { Name = "CtrlMotionNone", Text = L.T("Este controle não envia dados de movimento."), Foreground = Palette.Warn, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Dictionary<string, (TextBlock Value, ProgressBar Bar)> motionRows = [];
     private UiKit.ChipGroup<string>? curveGroup;
     private (ushort Strong, ushort Weak) motors = (0xA000, 0xA000);
@@ -253,7 +254,7 @@ public sealed class ControllersPage : StackPanel
         }
         var zero = new Button { Name = "BtnMotionZero", Content = L.T("Zerar posição"), Padding = new Thickness(14, 6), FontSize = 12, CornerRadius = new CornerRadius(IlmenyxTheme.Pill), HorizontalAlignment = HorizontalAlignment.Left };
         zero.Click += (_, _) => { lock (motionLock) motion.Zero(); ShowMotion(); };
-        rows.Children.Add(zero);
+        rows.Children.Add(zero); rows.Children.Add(motionNone);
         rows.Children.Add(new TextBlock { Text = L.T("Incline e gire o controle: o desenho acompanha. \"Zerar posição\" faz a posição atual virar o ponto de partida. Só leitura dos sensores de movimento; o giro mostra a velocidade (°/s), não um ângulo."), Foreground = Palette.Faint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
         var grid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 24, MinHeight = 260 };
         grid.Children.Add(new Border { Child = motionTilt, Margin = new Thickness(8), ClipToBounds = false }); grid.Children.Add(rows); Grid.SetColumn(rows, 1);
@@ -263,8 +264,9 @@ public sealed class ControllersPage : StackPanel
 
     private void ShowMotion()
     {
-        double pitch, roll, yaw;
-        lock (motionLock) { pitch = motion.PitchDeg; roll = motion.RollDeg; yaw = motion.YawRate; }
+        double pitch, roll, yaw; bool silent;
+        lock (motionLock) { pitch = motion.PitchDeg; roll = motion.RollDeg; yaw = motion.YawRate; silent = motion.Silent; }
+        motionNone.IsVisible = silent;
         string D(double v) => v.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
         motionRows["pitch"].Value.Text = D(pitch) + "°"; motionRows["pitch"].Bar.Value = Math.Clamp(pitch, -90, 90);
         motionRows["roll"].Value.Text = D(roll) + "°"; motionRows["roll"].Bar.Value = Math.Clamp(roll, -90, 90);

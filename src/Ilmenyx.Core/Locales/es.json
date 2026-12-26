@@ -1372,6 +1372,7 @@
   "Este computador": "Esta computadora",
   "Este computador: ": "Esta computadora:",
   "Este controle não aceitou a vibração (ou falta permissão de escrita nele).": "Este mando no aceptó la vibración (o falta permiso de escritura en él).",
+  "Este controle não envia dados de movimento.": "Este mando no envía datos de movimiento.",
   "Este disco não informa dados de saúde sem SMART (comum em pendrives e alguns HDs externos). Use \"Consultar SMART\" com permissão ou importe o JSON do smartctl.": "Este disco no informa datos de salud sin SMART (común en memorias USB y algunos discos externos). Usa \"Consultar SMART\" con permiso o importa el JSON de smartctl.",
   "Este disco ou partição é do sistema em uso: o Ilmenyx não mexe nele.": "Este disco o partición es del sistema en uso: Ilmenyx no lo toca.",
   "Este item não é instalado pelo Ilmenyx: abra a página oficial.": "Este elemento no lo instala Ilmenyx: abre la página oficial.",
