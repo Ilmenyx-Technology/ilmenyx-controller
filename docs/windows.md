@@ -68,8 +68,8 @@ controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou 
 
 ## Controles
 
-Página Controles, navegação da janela pelo controle, ícone na capa, aviso de bateria fraca e atalho no controle funcionam como no Linux, sem driver e sem administrador. Estado: conferido só com
-controles simulados; os reais estão em `Sem_teste.md` (WIN-PAD-01 a 03).
+Página Controles, navegação da janela pelo controle, ícone na capa, aviso de bateria fraca e atalho no controle funcionam como no Linux, sem driver e sem administrador. Estado: Xbox 360 por cabo e
+DualShock 4 por Bluetooth aprovados com controles reais (25/12/2026); os demais só em simulação. Detalhes em `Sem_teste.md` (WIN-PAD-01 a 03).
 
 | Controle | Como é lido | Vibração | Bateria | Luz, touchpad e movimento |
 |---|---|---|---|---|
