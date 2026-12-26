@@ -447,6 +447,11 @@ public sealed partial class LauncherPage : Grid
         var hidden = new MenuItem { Name = "MenuShowHidden", Header = L.T("Mostrar ocultos"), ToggleType = MenuItemToggleType.CheckBox };
         hidden.PropertyChanged += (_, e) => { if (e.Property == MenuItem.IsCheckedProperty) showHidden.IsChecked = hidden.IsChecked; };
         menu.Items.Add(hidden);
+        if (OperatingSystem.IsWindows()) // this window is the whole app there: no other place shows the credits
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("MenuAbout", L.T("Licenças e créditos"), () => { if (TopLevel.GetTopLevel(this) is Window owner) _ = new AboutDialog().ShowDialog(owner); }));
+        }
         var manage = new Button
         {
             Name = "BtnLibraryMenu", Flyout = menu, FontSize = 12, Padding = new Thickness(14, 7), VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(IlmenyxTheme.Pill),
@@ -1867,7 +1872,7 @@ public sealed partial class LauncherPage : Grid
             string args = string.Join(' ', self.Skip(1).Concat(game is null ? [AppShortcuts.GamesArg] : [AppShortcuts.PlayArg, game.Key]).Select(WindowsShortcuts.Quote));
             string name = game?.Name ?? "Ilmenyx Controller";
             string? exe = game is null ? null : settings.GameProfiles.GetValueOrDefault(SettingsKey(game))?.ExePath ?? game.ExePath ?? LinuxGameLibrary.FindMainExe(game.InstallDir, game.Name);
-            string icon = exe is not null && WindowsGameLibrary.IsProgram(exe) ? exe : IlmenyxIcon();
+            string icon = exe is not null && WindowsGameLibrary.IsProgram(exe) ? exe : self.Count == 1 ? self[0] : IlmenyxIcon(); // the packaged .exe carries the icon
             string path = WindowsShortcuts.Write(folder, WindowsShortcuts.FileName(folder, name, args), new(self[0], args, Path.GetDirectoryName(self[^1]) ?? "", icon,
                 game is null ? L.T("Biblioteca de jogos do Ilmenyx Controller") : L.T($"Abre {game.Name} pelo Ilmenyx Controller, com o perfil do jogo"),
                 self.Count > 1 ? WindowsShortcuts.Minimized : WindowsShortcuts.Normal)); // under dotnet.exe there is a console window: keep it out of the way
@@ -1878,7 +1883,7 @@ public sealed partial class LauncherPage : Grid
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { target.Text = L.T("Não consegui criar o atalho: ") + e.Message; return null; }
     }
 
-    /// <summary>The Ilmenyx icon as an .ico beside the settings: the program itself has none to point to (dotnet.exe, or the bare apphost).</summary>
+    /// <summary>The Ilmenyx icon as an .ico beside the settings: under dotnet.exe (development) the program has none to point to.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private string IlmenyxIcon()
     {

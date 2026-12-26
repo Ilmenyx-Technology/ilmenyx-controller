@@ -73,6 +73,15 @@ public sealed class BackgroundFeatureTests
     public void NewerThanComparesMajorMinorPatch(string current, bool expected) =>
         Assert.Equal(expected, ReleaseCheck.NewerThan(Releases, Version.Parse(current)) is not null);
 
+    /// <summary>A Windows-only release must never be offered to Linux users, alone or beside older Linux ones.</summary>
+    [Fact]
+    public void WindowsReleasesAreIgnored()
+    {
+        const string windows = """{"tag_name":"windows-v99.0.0","draft":false,"html_url":"https://github.com/Ilmenyx-Technology/ilmenyx-controller/releases/tag/windows-v99.0.0"}""";
+        Assert.Null(ReleaseCheck.Newest("[" + windows + "]"));
+        Assert.Equal("v0.31.1", ReleaseCheck.Newest("[" + windows + "," + Releases.TrimStart()[1..])!.Tag);
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("{\"message\":\"Not Found\"}")]

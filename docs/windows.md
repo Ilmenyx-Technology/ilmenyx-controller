@@ -4,6 +4,23 @@ No Windows o aplicativo se chama só **Ilmenyx Controller** e tem **uma única f
 "Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
 demais ferramentas, é exclusiva do Linux. No Windows o programa abre direto a janela de jogos, sem precisar de `--games`.
 
+## Baixar e instalar
+
+Windows 10 ou 11 de 64 bits. Não precisa instalar o .NET nem usar o administrador.
+
+1. Na página de [releases](https://github.com/Ilmenyx-Technology/ilmenyx-controller/releases), baixe `Ilmenyx-Controller-<versão>-windows-x64.zip` da versão com "Windows" no
+   nome (tag `windows-v...`).
+2. Confira o arquivo no PowerShell e compare com o conteúdo do `.sha256`: `(Get-FileHash .\Ilmenyx-Controller-<versão>-windows-x64.zip -Algorithm SHA256).Hash.ToLower()`
+3. Extraia a pasta `Ilmenyx Controller` inteira para onde quiser e abra `Ilmenyx Controller.exe`. As `.dll` precisam ficar ao lado dele.
+
+O programa não tem assinatura digital, então o SmartScreen pode mostrar "O Windows protegeu o computador". Se o SHA-256 não for igual ao publicado, não abra.
+Não é preciso desligar nenhuma proteção do Windows.
+
+- **Atualizar:** não há atualização automática. Feche o Ilmenyx e troque a pasta pela nova; os dados continuam. Se a pasta mudar de lugar, crie os atalhos de novo.
+- **Desinstalar:** se permitiu a medição de FPS, use antes **Desfazer a permissão…**. Depois feche o Ilmenyx e apague a pasta e os atalhos.
+  Para apagar também os dados, apague `%APPDATA%\Ilmenyx` e `%LOCALAPPDATA%\Ilmenyx`.
+- **Licenças e créditos:** em Gerenciar, na biblioteca, e nos arquivos da pasta do programa.
+
 ## O que a biblioteca encontra
 
 Tudo é leitura: nada é instalado, alterado ou enviado.
@@ -125,6 +142,23 @@ dotnet run --project tools/Ilmenyx.PadSim -c Release --no-build -- --check
 ```
 
 O primeiro comando aperta tudo em sequência na página Controles até a janela ser fechada; `--check` confere cada controle sozinho, em menos de um minuto, e sai com 0 ou 1.
+
+## Gerar o pacote
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows-x64.ps1
+```
+
+Precisa do SDK do .NET 10 (no PATH ou em `%LOCALAPPDATA%\Microsoft\dotnet`). Baixa do NuGet só o runtime `win-x64` e o compilador ReadyToRun oficiais, compila numa pasta própria dentro de
+`.artifacts` e deixa lá o `.zip` e o `.sha256`; recusa sobrescrever. A versão vem de `src/Directory.Build.props`.
+
+- **Um `.exe` só**, com o .NET dentro, sem trimming, e as três bibliotecas nativas (Skia, HarfBuzz, ANGLE) ao lado: nada é extraído para `%TEMP%`.
+- **ReadyToRun** ligado: em 26/12/2026, num i5-1135G7, a janela apareceu em cerca de 0,7 s contra 1,5 s sem ele, por 57 MB a mais no `.exe`.
+- O `.exe` final é o `Ilmenyx.Desktop.exe` renomeado; o assembly por dentro mantém o nome. Janela sem console, ícone, manifesto e descrição só valem com `-r win-x64`.
+- O script confere se faltam avisos de licença e recusa o pacote se achar o caminho do projeto ou do usuário dentro de algum arquivo.
+- `packaging/windows/ilmenyx.ico` é gerado dos ícones aprovados por `scripts/gen-windows-icon.ps1`.
+- **Testar sem tocar nos seus dados:** feche o Ilmenyx e abra o `.exe` com a variável `USERPROFILE` apontando para uma pasta de teste que já tenha `AppData\Roaming` e `AppData\Local`.
+- **Release:** a tag é `windows-v<versão>`. O aviso de versão nova do Linux a ignora (`ReleaseCheck`). Publique sem marcar como "Latest", que deve continuar sendo a do Linux.
 
 ## Código
 

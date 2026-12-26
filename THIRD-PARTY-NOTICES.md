@@ -10,6 +10,7 @@ Avalonia.BuildServices excluído via ExcludeAssets=all / PrivateAssets=all; proj
 | Avalonia.Angle.Windows.Natives | 2.1.27548.20260419 | LICENSE (arquivo do pacote) |
 | Avalonia.BuildServices | 11.3.2 | MIT |
 | Avalonia.Desktop | 12.1.4 | MIT |
+| Avalonia.Fonts.Inter | 12.1.4 | MIT (a fonte Inter em si: SIL OFL 1.1) |
 | Avalonia.FreeDesktop | 12.1.4 | MIT |
 | Avalonia.FreeDesktop.AtSpi | 12.1.4 | MIT |
 | Avalonia.HarfBuzz | 12.1.4 | MIT |
@@ -26,6 +27,8 @@ Avalonia.BuildServices excluído via ExcludeAssets=all / PrivateAssets=all; proj
 | HarfBuzzSharp.NativeAssets.WebAssembly | 8.3.1.3 | MIT |
 | HarfBuzzSharp.NativeAssets.Win32 | 8.3.1.3 | MIT |
 | MicroCom.Runtime | 0.11.6 | MIT |
+| Microsoft.DotNet.PlatformAbstractions (via Silk.NET) | 3.1.6 | MIT |
+| Microsoft.Extensions.DependencyModel (via Silk.NET) | 9.0.9 | MIT |
 | Microsoft.CodeCoverage | 17.14.1 | MIT |
 | Microsoft.NET.Test.Sdk | 17.14.1 | MIT |
 | Microsoft.TestPlatform.ObjectModel | 17.14.1 | MIT |
@@ -125,6 +128,21 @@ não executada. Metodologia e diferenças versionadas em docs/gamesim-completo.m
 | Runtime .NET (embutido) | 10.0 | MIT + avisos de terceiros | `licenses/dotnet-runtime/LICENSE.TXT` e `THIRD-PARTY-NOTICES.TXT` do pacote de runtime |
 
 Inventário, hashes e avisos coletados não equivalem a liberação jurídica de redistribuição.
+
+## Pacote do Windows (0.37.0+, só Jogos)
+
+`scripts/package-windows-x64.ps1` põe os avisos em `licenses-terceiros/` (no Windows, `licenses/` se misturaria com `LICENSES/`), com a lista exata
+de pacotes e versões em `dependencias.tsv`. Não leva MangoHud, OpenRGB, umu-launcher, ICU nem Wine: usa o ICU do próprio Windows.
+
+| Componente | Versão | Licença | Aviso em `licenses-terceiros/` |
+|---|---|---|---|
+| Runtime .NET (dentro do `.exe`) | 10.0.x | MIT + avisos de terceiros | `Microsoft.NETCore.App.Runtime.win-x64/` |
+| Skia (`libSkiaSharp.dll`) e SkiaSharp | 3.119.4 | MIT; Skia BSD-3-Clause e avisos internos | `SkiaSharp/`, `SkiaSharp.NativeAssets.Win32/` |
+| HarfBuzz (`libHarfBuzzSharp.dll`) e HarfBuzzSharp | 8.3.1.3 | MIT; HarfBuzz sob a licença "Old MIT" | `HarfBuzzSharp/`, `HarfBuzzSharp.NativeAssets.Win32/` |
+| ANGLE (`av_libglesv2.dll`) | 2.1.27548.20260419 | BSD-3-Clause | `Avalonia.Angle.Windows.Natives/` |
+| Avalonia e código de terceiros que ele incorpora | 12.1.4 | MIT, MS-PL, BSD-3-Clause e Apache-2.0 | `MIT-bibliotecas.txt`, `Avalonia-NOTICE.md` |
+| MicroCom, NWayland, Silk.NET, Tmds.DBus | ver `dependencias.tsv` | MIT | `MIT-bibliotecas.txt` (o NWayland não publica linha de copyright) |
+| Fonte Inter e Material Design Icons | como acima | SIL OFL 1.1 e Apache-2.0 | `Inter-font-OFL-1.1.txt`, `MaterialDesignIcons-Apache-2.0.txt` |
 
 ## Dados de compatibilidade de jogos (não acompanham o pacote; baixados pelo usuário)
 
