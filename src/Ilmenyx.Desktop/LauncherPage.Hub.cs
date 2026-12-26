@@ -37,6 +37,8 @@ public sealed partial class LauncherPage
         public bool Advanced;
         public Border Row = null!; public Button Toggle = null!, RestoreButton = null!; public TextBlock ValueText = null!, Chevron = null!; public Border Dot = null!; public StackPanel Body = null!;
         public bool Open;
+        /// <summary>Where Down goes from the open row, when the nearest control below it is not the first one.</summary>
+        public Control? First;
     }
 
     private static readonly (string Key, Func<string> Label)[] AllHubSections =
@@ -242,9 +244,9 @@ public sealed partial class LauncherPage
             [LiveNote(), h.HelpNote, helpers, helperPath, h.HelpAdd], () => P().Helpers.Count > 0, p => { p.Helpers = []; });
 
         // Gerenciar
-        Add("manage", "cover", L.T("Capa"), L.T("Imagem da biblioteca e desta página"), () => P().CoverPath is { Length: > 0 } ? L.T("Personalizada") : L.T("Padrão"),
-            [(Control)CoverBody(h.CoverCard)], () => P().CoverPath is { Length: > 0 }, null);
-        hubItems[^1].Restore = () => { ResetCover(); RefreshHub(); };
+        Add("manage", "cover", L.T("Capa"), L.T("Imagem da biblioteca e desta página"), CoverSummary,
+            [(Control)CoverBody(h.CoverCard)], () => GameCovers.Of(P(), banner: false) is not null || GameCovers.Of(P(), banner: true) is not null);
+        hubItems[^1].Restore = () => { if (current is { } g) ChangeCover(g, p => p.CoverPath = p.BannerPath = null, L.T("Imagens restauradas.")); }; hubItems[^1].First = coverSides[0].File;
         Add("manage", "collections", L.T("Coleções"), L.T("Listas para organizar e filtrar a biblioteca"), CollectionsSummary,
             [collectionRows, new Border { Height = 6 }, collectionName, collectionProblem, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0), Children = { collectionSave, collectionCancel } }]);
         Add("manage", "achfix", L.T("Conquistas"), L.T("Lista criada pelo Ilmenyx na pasta do jogo"), () => L.T("Correção aplicada"), [achFixBox], visible: () => achFixBox.IsVisible);
@@ -345,7 +347,7 @@ public sealed partial class LauncherPage
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) it.Toggle.Resources[key] = Palette.Hover;
         it.RestoreButton = new Button { Name = "LHubRestore_" + it.Id, Content = L.T("Restaurar padrão"), FontSize = 11, Padding = new Thickness(11, 5), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), IsVisible = false };
         AutomationProperties.SetName(it.RestoreButton, L.T($"Restaurar o padrão de {it.Label}"));
-        it.RestoreButton.Click += (_, _) => it.Restore?.Invoke();
+        it.RestoreButton.Click += (_, _) => RestoreDefault(it);
         var head = new Grid { ColumnDefinitions = new("*,Auto"), Children = { it.Toggle, it.RestoreButton } }; Grid.SetColumn(it.RestoreButton, 1);
         it.Body = new StackPanel { IsVisible = false, Margin = new Thickness(18, 0, 18, 16), Spacing = 4 };
         foreach (var c in it.Editor) it.Body.Children.Add(c);
@@ -358,7 +360,7 @@ public sealed partial class LauncherPage
 
     private static void SetOpen(HubItem it, bool on)
     {
-        it.Open = on; it.Body.IsVisible = on; it.Chevron.RenderTransform = TransformOperations.Parse(on ? "rotate(90deg)" : "rotate(0deg)");
+        it.Open = on; it.Body.IsVisible = on; if (on && it.First is { } first) XYFocus.SetDown(it.Toggle, first); else it.Toggle.ClearValue(XYFocus.DownProperty); it.Chevron.RenderTransform = TransformOperations.Parse(on ? "rotate(90deg)" : "rotate(0deg)");
         AutomationProperties.SetHelpText(it.Toggle, on ? L.T("Aberto") : L.T("Fechado"));
     }
 
@@ -537,8 +539,15 @@ public sealed partial class LauncherPage
     {
         if (!HubOpen || FocusedHubItem() is not { } it || !IsShown(it) || !it.Changed() || it.Restore is null) return false;
         if (owner() is { } window && !await ConfirmDialog.AskAsync(window, L.T($"Restaurar o padrão de “{it.Label}”?"), L.T($"Valor atual: {it.Value()}. O ajuste volta ao que o jogo usa sem o Ilmenyx mexer."), L.T("Restaurar"), L.T("Cancelar"))) return true;
-        it.Restore();
+        RestoreDefault(it);
         return true;
+    }
+
+    /// <summary>The restore buttons hide once there is nothing to restore: the focus goes to the setting's row instead of nowhere.</summary>
+    private void RestoreDefault(HubItem it)
+    {
+        it.Restore?.Invoke();
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null or Window) it.Toggle.Focus(NavigationMethod.Directional);
     }
 
     // ---------------------------------------------------------------- open / close

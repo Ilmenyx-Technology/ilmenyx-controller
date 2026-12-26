@@ -54,6 +54,42 @@ public sealed class GameCoversTests : IDisposable
     [Fact] public void UrlHttpsAccepted() => Assert.Equal("example.com", GameCovers.ValidateUrl(" https://example.com/capa.png ").Host);
 
     [Fact]
+    public void EachSideHasItsOwnImageAndAnOldCoverStillServesBoth()
+    {
+        (string?, string?) Both(GameProfile p) => (GameCovers.Of(p, banner: false), GameCovers.Of(p, banner: true));
+        var old = System.Text.Json.JsonSerializer.Deserialize<GameProfile>("{\"CoverPath\":\"/c/old.png\"}")!;
+        Assert.Equal(("/c/old.png", "/c/old.png"), Both(old));                                            // saved before there were two sides
+        var p = old.Clone(); GameCovers.Set(p, banner: false, "/c/a.png"); Assert.Equal(("/c/a.png", "/c/old.png"), Both(p));
+        p = old.Clone(); GameCovers.Set(p, banner: true, "/c/b.png"); Assert.Equal(("/c/old.png", "/c/b.png"), Both(p));
+        p = old.Clone(); GameCovers.Set(p, banner: false, null); Assert.Equal((null, "/c/old.png"), Both(p));
+        p = old.Clone(); GameCovers.Set(p, banner: true, null); Assert.Equal(("/c/old.png", null), Both(p.Clone()));
+
+        p = new(); Assert.Equal((null, null), Both(p));
+        GameCovers.Set(p, banner: false, "/c/a.png"); Assert.Equal(("/c/a.png", null), Both(p));          // one side only
+        GameCovers.Set(p, banner: true, "/c/b.png"); Assert.Equal(("/c/a.png", "/c/b.png"), Both(p));
+        GameCovers.Set(p, banner: false, null); Assert.Equal((null, "/c/b.png"), Both(p));
+        GameCovers.Set(p, banner: true, null); Assert.Null(p.CoverPath); Assert.Null(p.BannerPath);        // back to a clean profile
+    }
+
+    [Fact]
+    public void TheTwoSidesAndTheOldCoverAreThreeFiles()
+    {
+        string src = Make("a.png", Png), folder = Path.Combine(root, "covers");
+        string[] keys = ["Linux:x", GameCovers.CopyKey("Linux:x", banner: false), GameCovers.CopyKey("Linux:x", banner: true)];
+        Assert.Equal(3, keys.Select(k => GameCovers.CopyLocal(src, folder, k)).Distinct().Count()); Assert.Equal(3, Directory.GetFiles(folder).Length);
+    }
+
+    [Fact]
+    public void ANewImageRepaintsTheLibraryAndNotOnlyTheBanner()
+    {
+        // Source guard: Select paints only the banner in the games window; the library is painted by Filter.
+        var d = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(d!.FullName, "Ilmenyx.slnx"))) d = d.Parent;
+        string code = File.ReadAllText(Path.Combine(d.FullName, "src", "Ilmenyx.Desktop", "LauncherPage.Covers.cs"));
+        string body = code[code.IndexOf("private void RepaintArt(", StringComparison.Ordinal)..];
+        Assert.Contains("Select(current);", body); Assert.Contains("if (showcase || current?.Key != g.Key) Filter();", body);
+    }
+
+    [Fact]
     public void HiddenGamesAreFilteredUnlessAskedAndRoundTrip()
     {
         LibGame[] games = [new("Linux", "a", "A", ""), new("Steam", "1", "B", ""), new("Manual", "/x", "C", "")];

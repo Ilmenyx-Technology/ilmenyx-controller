@@ -141,10 +141,6 @@ public sealed partial class LauncherPage : Grid
     private readonly Button removeGame = new() { Name = "BtnRemoveGame", Content = L.T("Remover"), FontSize = 11, Padding = new Thickness(12, 6), IsVisible = false };
     private readonly Button hideGame = new() { Name = "BtnHideGame", Content = L.T("Ocultar da biblioteca"), FontSize = 11, Padding = new Thickness(12, 6), IsVisible = false };
     private readonly CheckBox showHidden = new() { Name = "LShowHidden", Content = L.T("Mostrar ocultos"), FontSize = 12 };
-    private readonly Button coverFile = new() { Name = "BtnCoverFile", Content = L.T("Escolher imagem…"), FontSize = 11, Padding = new Thickness(12, 6) };
-    private readonly Button coverUrl = new() { Name = "BtnCoverUrl", Content = L.T("Usar link…"), FontSize = 11, Padding = new Thickness(12, 6) };
-    private readonly Button coverReset = new() { Name = "BtnCoverReset", Content = L.T("Remover capa"), FontSize = 11, Padding = new Thickness(12, 6), IsVisible = false };
-    private readonly TextBlock coverStatus = new() { Name = "LCoverStatus", Foreground = Palette.Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Button gameShortcut = new() { Name = "BtnGameShortcut", Content = L.T("Criar atalho"), FontSize = 11, Padding = new Thickness(12, 6), IsVisible = false };
     /// <summary>Folder for a new shortcut (true = desktop, false = app menu); null = none. Settable for fixtures; default the user's real folders.</summary>
     public Func<bool, string?>? ShortcutFolder { get; init; }
@@ -801,12 +797,7 @@ public sealed partial class LauncherPage : Grid
             }
         });
         status.Margin = new Thickness(4, 12, 0, 4);
-                coverFile.Click += async (_, _) => await ChooseCoverFileAsync();
-        coverUrl.Click += async (_, _) => await ChooseCoverUrlAsync();
-        coverReset.Click += (_, _) => ResetCover();
-        ToolTip.SetTip(coverFile, L.T("Copia a imagem para o cache do Ilmenyx; o arquivo original não é usado nem alterado."));
-        ToolTip.SetTip(coverUrl, L.T("Baixa a imagem do link (só https) quando você confirma."));
-        var coverCard = UiKit.Card(new StackPanel { Children = { CardTitle(Icons.Games, L.T("CAPA")), new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { coverFile, coverUrl, coverReset } }, coverStatus } });
+        var coverCard = UiKit.Card(BuildCovers());
         coverCard.Margin = new Thickness(0, 12, 0, 0);
         if (showcase)
         {
@@ -814,6 +805,7 @@ public sealed partial class LauncherPage : Grid
             BuildHub(new(measured, exeActions, perfNote, modeWrap, resWrap, hzWrap, styleWrap, presetWrap, upWrap, qualityNote, presets, code, helpNote, helpAdd, coverCard));
             return;
         }
+        hero.SizeChanged += (_, _) => SizeBannerPreview();
         detail.Content = new StackPanel { Margin = new Thickness(0, 0, 8, 0), Children = { hero, playProgress, status, emuStatus, coverCard, measured, UiKit.SectionHeader(L.T("Perfil do jogo")), perf, quality, controller, gfx, help } };
         Grid.SetColumn(detail, 2); Grid.SetRow(detail, 1); Children.Add(detail);
     }
@@ -920,7 +912,7 @@ public sealed partial class LauncherPage : Grid
     private IReadOnlyList<LibGame> MergedOf(LibGame g) => merged.GetValueOrDefault(g.Key) ?? [];
 
     /// <summary>Profile data of an entry, to pick which of two hand-added duplicates stays visible: FPS sessions by name, own cover.</summary>
-    private int ProfileData(LibGame g) => settings.FpsSessions.Count(f => string.Equals(f.Game, g.Name, StringComparison.OrdinalIgnoreCase)) + (OwnCover(g) is null ? 0 : 1);
+    private int ProfileData(LibGame g) => settings.FpsSessions.Count(f => string.Equals(f.Game, g.Name, StringComparison.OrdinalIgnoreCase)) + (OwnCover(g, banner: false) is null && OwnCover(g, banner: true) is null ? 0 : 1);
 
     /// <summary>Hidden keys, where hiding any entry of a joined group hides the group (the other entry does not bring it back).</summary>
     private HashSet<string> HiddenKeys() => GameDedup.HiddenKeys(settings.HiddenGames, merged);
@@ -999,7 +991,7 @@ public sealed partial class LauncherPage : Grid
             bool pinned = Bounds.Height <= 0 || Bounds.Height >= ShowcaseLayout.PinMin; PinHero(pinned); if (!pinned) { heroH = ShowcaseLayout.CompactHeroMin; compact = true; }
             hero.IsVisible = current is not null; hero.MinHeight = heroH; hero.MaxHeight = pinned && Bounds.Height > 0 ? Math.Max(heroH, ShowcaseLayout.MaxHero(Bounds.Height)) : double.PositiveInfinity;
             heroCompact = compact; ApplyHeroCompact();
-            HubLayout(w);
+            HubLayout(w); SizeBannerPreview();
             if (Math.Abs(m.Cover - posterWidth) >= 1) { posterWidth = m.Cover; Filter(); }
             return;
         }
@@ -1219,8 +1211,10 @@ public sealed partial class LauncherPage : Grid
     private void FocusTile(LibGame g, bool directional = false)
     {
         string name = "LGame_" + SafeName(g.Key);
-        foreach (var b in (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>()) if (b.Name == name) { b.Focus(directional ? NavigationMethod.Directional : NavigationMethod.Unspecified); return; }
+        Tiles().FirstOrDefault(b => b.Name == name)?.Focus(directional ? NavigationMethod.Directional : NavigationMethod.Unspecified);
     }
+
+    private IEnumerable<Button> Tiles() => (showcase ? posters.Children : list.Children).SelectMany(c => c is Grid r ? r.Children : [c]).OfType<Button>();
 
     public static string SafeName(string key) => new(key.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
 
@@ -1234,12 +1228,12 @@ public sealed partial class LauncherPage : Grid
         foreach (var n in changeNotes.Values) n.IsVisible = false;
         title.Text = g.Name; sub.Text = showcase ? "" : g.InstallDir.Length > 0 ? $"{g.Subtitle} · {g.InstallDir}" : g.ExePath is { } exe ? $"{g.Subtitle} · {exe} {g.Args}".TrimEnd() : g.Subtitle;
         var art = ArtFor(g, hero: true); heroArt = art is not null;
-        if (art is null && g.Store == "Manual")
+        if (g.Store == "Manual" && (CoverOf(g, banner: false) is null || CoverOf(g, banner: true) is null) && DefaultArt(g, hero: true) is null) // a side without an image of its own wants the default art
         {
             if ((p.ProtonGameId ?? p.ArtSteamId) is { Length: > 0 } artId) FetchArtLater(g, artId);
-            else if (!g.IsWindowsManual && p.CoverPath is null && artTried.Add("lookup:" + g.Key)) _ = LookUpSteamIdAsync(automatic: true); // cover only; Proton settings stay .exe-only
+            else if (!g.IsWindowsManual && artTried.Add("lookup:" + g.Key)) _ = LookUpSteamIdAsync(automatic: true); // cover only; Proton settings stay .exe-only
         }
-        coverReset.IsVisible = p.CoverPath is { Length: > 0 }; coverStatus.Text = "";
+        PaintCovers(); coverStatus.Text = "";
         if (showcase) PaintVitrine(g, art);
         else { hero.Background = art is null ? UiKit.HeroBrush() : new ImageBrush { Source = art, Stretch = Stretch.UniformToFill }; heroScrim.IsVisible = heroArt; title.Foreground = heroArt ? Brushes.White : Palette.Fg; sub.Foreground = also.Foreground = heroArt ? GameArt.OnImageMuted : Palette.Muted; }
         also.IsVisible = MergedOf(g).Count > 0; also.Text = also.IsVisible ? L.T("Também aparece como: ") + GameDedup.AlsoAppearsAs(MergedOf(g)) : "";
@@ -1511,19 +1505,21 @@ public sealed partial class LauncherPage : Grid
         return files.Count > 0 && files[0].TryGetLocalPath() is { } local ? DocumentPortal.RealPath(local) : null;
     }
 
+    /// <summary>Picture of one side of a game (the banner, or the library's cover): the image chosen for it, else the default art, else the image chosen for the other side.</summary>
+    private Bitmap? ArtFor(LibGame g, bool hero) => GameArt.FromFile(CoverOf(g, banner: hero), hero) ?? DefaultArt(g, hero) ?? GameArt.FromFile(CoverOf(g, banner: !hero), hero);
+
     /// <summary>Artwork of a library game: Steam's local cache; for a hand-added Windows game with a Steam ID, that ID's local Steam
     /// cache or the image already downloaded for it (Steam CDN, kept in the Compatibility cache).</summary>
-    private Bitmap? ArtFor(LibGame g, bool hero, bool portrait = false)
+    private Bitmap? DefaultArt(LibGame g, bool hero)
     {
-        if (CoverOf(g) is { } cover && GameArt.FromFile(cover, hero) is { } custom) return custom;
-        if (g.IsSteam) return GameArt.Steam(steamRoot, g.Id, hero, portrait);
+        if (g.IsSteam) return GameArt.Steam(steamRoot, g.Id, hero);
         if (g.Store == "Linux")
         {
             if (nativeArt.Cached(g.Id) is { } shot) return GameArt.FromFile(shot, hero);
             FetchNativeArtLater(g); return null;
         }
         if (g.Store != "Manual" || !settings.GameProfiles.TryGetValue(SettingsKey(g), out var gp) || (gp.ProtonGameId ?? gp.ArtSteamId) is not { Length: > 0 } id) return null;
-        return GameArt.Steam(steamRoot, id, hero, portrait) ?? GameArt.FromFile(ArtCache.CachedArt(id), hero);
+        return GameArt.Steam(steamRoot, id, hero) ?? GameArt.FromFile(ArtCache.CachedArt(id), hero);
     }
 
     private static readonly CompatOnline ArtCache = new(CompatPaths.Folder());
@@ -1541,7 +1537,7 @@ public sealed partial class LauncherPage : Grid
             try { file = await (FetchArt ?? ((i, ct) => ArtCache.ArtAsync(i, ct)))(id, lifetime); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException) { }
             if (file is null) return;
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => { Filter(); if (current?.Key == g.Key) Select(current); });
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => RepaintArt(g));
         });
     }
 
@@ -1555,7 +1551,7 @@ public sealed partial class LauncherPage : Grid
             try { file = await nativeArt.ScreenshotAsync(g.Id, g.Kind == "Linux · Flatpak", lifetime); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or TaskCanceledException) { }
             if (file is null) return;
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => { Filter(); if (current?.Key == g.Key) Select(current); });
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => RepaintArt(g));
         });
     }
 
@@ -1673,11 +1669,6 @@ public sealed partial class LauncherPage : Grid
         p.ArtSteamId = f.Id; SaveProfile(game, p); FetchArtLater(game, f.Id);
     }
 
-    private string? OwnCover(LibGame g) => settings.GameProfiles.TryGetValue(SettingsKey(g), out var gp) && gp.CoverPath is { Length: > 0 } c ? c : null;
-
-    /// <summary>The game's own cover, else that of an entry joined into it.</summary>
-    private string? CoverOf(LibGame g) => OwnCover(g) ?? MergedOf(g).Select(OwnCover).FirstOrDefault(c => c is not null);
-
     /// <summary>The menu entry's icon: the game's own, or that of a Linux entry that starts the same program as a manual game.</summary>
     private string? IconFor(LibGame g) => g.Icon ?? MergedOf(g).FirstOrDefault(n => n.Icon is not null)?.Icon;
 
@@ -1695,59 +1686,6 @@ public sealed partial class LauncherPage : Grid
         }
         else Select(g);
         UpdateCount();
-    }
-
-    private async Task ChooseCoverFileAsync()
-    {
-        if (current is not { } g || owner() is not { } window) return;
-        var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = L.T("Escolha a imagem da capa"), AllowMultiple = false,
-            FileTypeFilter = [new(L.T("Imagens")) { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.JPG", "*.JPEG", "*.WEBP"] }],
-        });
-        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } local) return;
-        string real = DocumentPortal.RealPath(local), source = File.Exists(real) ? real : local; // the portal alias still reads inside Flatpak
-        await ApplyCoverAsync(g, () => Task.Run(() => GameCovers.CopyLocal(source, GameCovers.Folder(), g.Key)));
-    }
-
-    private async Task ChooseCoverUrlAsync()
-    {
-        if (current is not { } g || owner() is not { } window) return;
-        string? text = await TextInputDialog.AskAsync(window, L.T("Capa por link"), L.T("Link https:// da imagem (PNG, JPEG ou WebP, até 8 MB). O Ilmenyx baixa só quando você confirma."), "", 2048, L.T("Usar"), "LCoverUrl");
-        if (string.IsNullOrWhiteSpace(text)) return;
-        await ApplyCoverAsync(g, () => { var url = GameCovers.ValidateUrl(text); return GameCovers.DownloadAsync(url, GameCovers.Folder(), g.Key, lifetime); });
-    }
-
-    private async Task ApplyCoverAsync(LibGame g, Func<Task<string>> make)
-    {
-        string path;
-        coverStatus.Foreground = Palette.Muted; coverStatus.Text = L.T("Preparando a capa…");
-        coverFile.IsEnabled = coverUrl.IsEnabled = coverReset.IsEnabled = false;
-        try { path = await make(); }
-        catch (CoverException e) { if (current?.Key == g.Key) { coverStatus.Foreground = Palette.Warn; coverStatus.Text = L.T("Não consegui usar esta imagem: ") + e.Message; } return; }
-        finally { coverFile.IsEnabled = coverUrl.IsEnabled = coverReset.IsEnabled = true; }
-        string key = SettingsKey(g);
-        void set(IlmenyxSettings s) { if (!s.GameProfiles.TryGetValue(key, out var gp)) s.GameProfiles[key] = gp = new(); gp.CoverPath = path; }
-        if (Save(set) is { } fresh) settings.GameProfiles = fresh.GameProfiles; else set(settings);
-        RefreshCover(g, path);
-    }
-
-    private void ResetCover()
-    {
-        if (current is not { } g) return;
-        string key = SettingsKey(g); string? old = OwnCover(g);
-        void clear(IlmenyxSettings s) { if (s.GameProfiles.TryGetValue(key, out var gp)) gp.CoverPath = null; }
-        if (Save(clear) is { } fresh) settings.GameProfiles = fresh.GameProfiles; else clear(settings);
-        try { if (old is not null && Path.GetDirectoryName(old) == GameCovers.Folder()) File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        RefreshCover(g, old);
-        coverStatus.Foreground = Palette.Muted; coverStatus.Text = L.T("Capa removida.");
-    }
-
-    /// <summary>Repaints tile and hero after the cover changed (the decoded copies of the old file leave the session cache).</summary>
-    private void RefreshCover(LibGame g, string? changed)
-    {
-        GameArt.Forget(changed);
-        if (current?.Key == g.Key) { Select(g); coverStatus.Foreground = Palette.Muted; coverStatus.Text = CoverOf(g) is null ? "" : L.T("Capa definida."); } else Filter();
     }
 
     /// <summary>Renames the selected hand-added game in the library (its profile and files stay the same).</summary>
@@ -1776,7 +1714,8 @@ public sealed partial class LauncherPage : Grid
         if (!yes) return;
         string key = SettingsKey(game), exe = game.Id;
         void remove(IlmenyxSettings s) { s.CustomGames.RemoveAll(c => c.Exe == exe); s.GameProfiles.Remove(key); GameCollections.Forget(s, key); }
-        if (Save(remove) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; settings.Collections = fresh.Collections; } else remove(settings);
+        string?[] covers = [OwnCover(game, banner: false), OwnCover(game, banner: true)];
+        if (Save(remove) is { } fresh) { DeleteCovers(covers); settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; settings.Collections = fresh.Collections; } else remove(settings);
         Select(null); await ScanAsync();
     }
 

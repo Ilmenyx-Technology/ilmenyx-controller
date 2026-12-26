@@ -20,6 +20,19 @@ public static class GameCovers
     public static IEnumerable<LibGame> Visible(IEnumerable<LibGame> games, ICollection<string> hidden, bool showHidden) =>
         showHidden || hidden.Count == 0 ? games : games.Where(g => !hidden.Contains(g.Key));
 
+    /// <summary>The image the user chose for the banner or for the library's cover; null when there is none for that side.</summary>
+    public static string? Of(GameProfile p, bool banner) => (banner ? p.BannerPath ?? p.CoverPath : p.CoverPath) is { Length: > 0 } path ? path : null;
+
+    /// <summary>Sets (or, with null, clears) the image of one side; the other keeps the one it had.</summary>
+    public static void Set(GameProfile p, bool banner, string? path)
+    {
+        string? cover = banner ? Of(p, false) : path, wide = banner ? path : Of(p, true);
+        p.CoverPath = cover; p.BannerPath = wide ?? (cover is null ? null : "");
+    }
+
+    /// <summary>Key of the copy of one side, for <see cref="CopyLocal"/> and <see cref="DownloadAsync"/>. Never the plain game key: that file is the one image for both sides of older versions, which the other side may still use.</summary>
+    public static string CopyKey(string gameKey, bool banner) => gameKey + (banner ? "|banner" : "|library");
+
     private static string Target(string folder, string gameKey, string ext)
     {
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(gameKey)))[..16].ToLowerInvariant();

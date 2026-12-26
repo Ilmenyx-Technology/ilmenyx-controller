@@ -84,8 +84,10 @@ public sealed class GameProfile
     public bool BorderlessNotices { get; set; }
     /// <summary>What <see cref="BorderlessNotices"/> changed (old values, see BorderlessMode), so unchecking restores them exactly.</summary>
     public List<string> BorderlessUndo { get; set; } = [];
-    /// <summary>Custom cover chosen by the user: a copy inside the app cache (never the user's original file). Used for tile and hero.</summary>
+    /// <summary>Image chosen by the user for the library: a copy inside the app cache (never the user's original file). See <see cref="GameCovers.Of"/>.</summary>
     public string? CoverPath { get; set; }
+    /// <summary>Image chosen for the banner. Null: the banner follows <see cref="CoverPath"/> (one image for both, as older versions saved it); empty: nothing chosen, default art.</summary>
+    public string? BannerPath { get; set; }
     /// <summary>Steam AppID found by name only to fetch the cover of a manual game that is not a .exe (Proton settings stay .exe-only).</summary>
     public string? ArtSteamId { get; set; }
     /// <summary>Steam IDs the user refused at "Você quis dizer…?" for this game; never suggested again (cleared when the game is renamed).</summary>
