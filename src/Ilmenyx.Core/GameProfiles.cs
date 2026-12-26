@@ -27,7 +27,8 @@ public sealed class GameProfile
     public bool GameMode { get; set; }
     public bool MangoHud { get; set; }
     /// <summary>Measure the FPS of each session without showing anything: when MangoHud is not ticked, the launcher injects it with a hidden overlay
-    /// (config of its own, log only). On by default; off for games with anti-cheat or that do not accept MangoHud. Steam and store games are not injected.</summary>
+    /// (config of its own, log only). On by default; off for games with anti-cheat or that do not accept MangoHud. Steam and store games are not injected.
+    /// Windows: read from outside the game, for every game, once the user allows it (WindowsFpsPermission).</summary>
     public bool MeasureFps { get; set; } = true;
     public string? ExePath { get; set; }
     public string WinMode { get; set; } = "default";   // default | full | borderless | window
@@ -79,8 +80,14 @@ public sealed class GameProfile
     public List<HelperProgram> Helpers { get; set; } = [];
     /// <summary>Files and folders Ilmenyx created next to a game's Steam emulator (steam_settings/achievements.json...), so "Desfazer" removes only those.</summary>
     public List<string> AchievementFixFiles { get; set; } = [];
-    /// <summary>Custom cover chosen by the user: a copy inside the app cache (never the user's original file). Used for tile and hero.</summary>
+    /// <summary>Windows only, off by default: before each launch Ilmenyx sets the engine's own screen mode to fullscreen window (borderless), so its achievement toast can show over the game.</summary>
+    public bool BorderlessNotices { get; set; }
+    /// <summary>What <see cref="BorderlessNotices"/> changed (old values, see BorderlessMode), so unchecking restores them exactly.</summary>
+    public List<string> BorderlessUndo { get; set; } = [];
+    /// <summary>Image chosen by the user for the library: a copy inside the app cache (never the user's original file). See <see cref="GameCovers.Of"/>.</summary>
     public string? CoverPath { get; set; }
+    /// <summary>Image chosen for the banner. Null: the banner follows <see cref="CoverPath"/> (one image for both, as older versions saved it); empty: nothing chosen, default art.</summary>
+    public string? BannerPath { get; set; }
     /// <summary>Steam AppID found by name only to fetch the cover of a manual game that is not a .exe (Proton settings stay .exe-only).</summary>
     public string? ArtSteamId { get; set; }
     /// <summary>Steam IDs the user refused at "Você quis dizer…?" for this game; never suggested again (cleared when the game is renamed).</summary>
@@ -116,7 +123,7 @@ public sealed class CustomGame
 public sealed record LibGame(string Store, string Id, string Name, string InstallDir, string? ExePath = null, string? LaunchUri = null, string Args = "", string? Kind = null, string? Icon = null)
 {
     public string Key => Store + ":" + Id;
-    public string Subtitle => Kind ?? (IsWindowsManual ? "Windows · Proton" : Store);
+    public string Subtitle => Kind ?? (IsWindowsManual ? OperatingSystem.IsWindows() ? "Windows" : "Windows · Proton" : Store);
     /// <summary>A manually added Windows program (.exe): Ilmenyx runs it with Proton (umu-launcher).</summary>
     public bool IsWindowsManual => Store == "Manual" && (ExePath ?? Id).EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
     public bool IsSteam => Store == "Steam";
@@ -201,6 +208,9 @@ public static class GameLaunchOptions
         return string.Join(" ", parts);
     }
 
+    /// <summary>Steam launch options on Windows: graphics and extra arguments only; variables, wrappers and Proton options are Linux-only.</summary>
+    public static string BuildWindowsSteamOptions(GameProfile p) => BuildArgs(p) is { Length: > 0 } args ? "%command% " + args : "";
+
     /// <summary>The profile's own launch pieces (variables unquoted, wrappers, arguments), for the extras' conflict check.</summary>
     public static IReadOnlyList<string> OwnPieces(GameProfile p, string gpuVendor)
     {
@@ -245,7 +255,7 @@ public sealed record BenchRunEntry(DateTimeOffset At, string Kind, string Summar
 }
 
 /// <summary>
-/// Summary of one game session measured by MangoHud on this PC (Launcher with MangoHud on). Only the game name from the library, the
+/// Summary of one game session measured on this PC (Launcher: MangoHud on Linux, the frames Windows reports on Windows). Only the game name from the library, the
 /// date, FPS figures, duration, the GPU name MangoHud logged and the profile resolution are kept; nothing leaves the PC.
 /// </summary>
 /// <see cref="Preset"/> (Baixo/Médio/Alto/Ultra) and <see cref="Upscaling"/> (Native/Quality/Performance) are what the user said they use in
@@ -271,6 +281,8 @@ public sealed class IlmenyxSettings
     public List<CustomGame> CustomGames { get; set; } = [];
     /// <summary>LibGame.Key of games the user hid from the library (nothing is removed; profiles stay).</summary>
     public List<string> HiddenGames { get; set; } = [];
+    /// <summary>The user's lists of games; read them through <see cref="GameCollections"/>, which adds the fixed ones that are still empty.</summary>
+    public List<GameCollection> Collections { get; set; } = [];
     /// <summary>Folder for the temporary Windows of "Instalar jogo de Windows" (null = the default in ~/.local/share/ilmenyx).</summary>
     public string? InstallerTempFolder { get; set; }
     /// <summary>Original values of user-level tweaks before the first change ("&lt;absent&gt;" = unknown), so "Restaurar originais" can undo them.</summary>
@@ -294,8 +306,8 @@ public sealed class IlmenyxSettings
     public bool TempAlerts { get; set; }
     /// <summary>Notice when a connected controller's battery drops to 15% and 5% (see <see cref="BatteryAlertTracker"/>). On by default.</summary>
     public bool ControllerBatteryAlerts { get; set; } = true;
-    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"; see <see cref="HotkeyModes"/>). Off by default.</summary>
-    public string ControllerHotkey { get; set; } = "off";
+    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"); null = never chosen, see <see cref="HotkeyModes.Saved"/>. Files from before the null say "off" either way, and that is respected.</summary>
+    public string? ControllerHotkey { get; set; }
     /// <summary>Names the user gave to controllers, by <see cref="GamepadInfo.Id"/> (vid:pid:uniq, or vid:pid:phys when the pad has no uniq). See <see cref="ControllerNames"/>.</summary>
     public Dictionary<string, string> ControllerNames { get; set; } = [];
     public int TempAlertC { get; set; } = TemperatureAlert.DefaultLimit;
@@ -341,7 +353,7 @@ public sealed class IlmenyxSettings
             if (new FileInfo(path).Length < 4 << 20 && JsonSerializer.Deserialize<IlmenyxSettings>(File.ReadAllText(path)) is { } loaded)
             {
                 loaded.UnknownFields?.Remove("HowManyFpsKey");
-                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
+                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; loaded.Collections = GameCollections.Clean(loaded.Collections!); // hand-edited files ("x": null)
                 loaded.FpsSessions = (loaded.FpsSessions ?? []).Where(x => x is not null && x.IsValid).Take(FpsSession.MaxEntries).ToList();
                 return loaded;
             }
@@ -396,7 +408,7 @@ public sealed class IlmenyxSettings
         }
     }
 
-    private static FileStream? AcquireFileLock(string lockPath, TimeSpan timeout)
+    internal static FileStream? AcquireFileLock(string lockPath, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (true)
@@ -413,10 +425,5 @@ public sealed class IlmenyxSettings
         }
     }
 
-    public static string DefaultPath()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string cfg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } c && Path.IsPathRooted(c) ? c : Path.Combine(home, ".config");
-        return Path.Combine(cfg, "ilmenyx", "settings.json");
-    }
+    public static string DefaultPath() => Path.Combine(IlmenyxPaths.ConfigFolder(), "settings.json");
 }

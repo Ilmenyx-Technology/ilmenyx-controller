@@ -62,6 +62,8 @@ public sealed class MotionFilter(double alpha = 0.98)
     public double PitchRate { get; private set; }
     public double RollRate { get; private set; }
     public double YawRate { get; private set; }
+    /// <summary>Everything is exactly zero: a working sensor always feels gravity, so this pad has none (copies of the DualShock 4) or it is broken.</summary>
+    public bool Silent { get; private set; }
     public double TotalRate => Math.Sqrt(PitchRate * PitchRate + RollRate * RollRate + YawRate * YawRate);
 
     private static double Wrap(double d) => d > 180 ? d - 360 : d < -180 ? d + 360 : d;
@@ -72,6 +74,7 @@ public sealed class MotionFilter(double alpha = 0.98)
     public void Feed(MotionSample s)
     {
         PitchRate = s.Gx; RollRate = s.Gz; YawRate = s.Gy;
+        Silent = s is { Ax: 0, Ay: 0, Az: 0, Gx: 0, Gy: 0, Gz: 0 };
         double norm = Math.Sqrt(s.Ax * s.Ax + s.Ay * s.Ay + s.Az * s.Az);
         bool haveAccel = norm > 1e-9;
         double ap = haveAccel ? Deg(Math.Atan2(-s.Az, s.Ay)) : _pitch, ar = haveAccel ? Deg(Math.Atan2(s.Ax, s.Ay)) : _roll;
@@ -125,6 +128,8 @@ public static class HotkeyModes
 {
     public static string Id(HotkeyMode m) => m switch { HotkeyMode.GuideStart => "guide-start", HotkeyMode.HoldGuide => "hold-guide", _ => "off" };
     public static HotkeyMode Parse(string? s) => s switch { "guide-start" => HotkeyMode.GuideStart, "hold-guide" => HotkeyMode.HoldGuide, _ => HotkeyMode.Off };
+    /// <summary>The saved choice; who never chose gets Guide + Start on Windows, where it opens the panel over the game, and nothing on Linux.</summary>
+    public static HotkeyMode Saved(string? s, bool windows) => s is null && windows ? HotkeyMode.GuideStart : Parse(s);
 }
 
 /// <summary>

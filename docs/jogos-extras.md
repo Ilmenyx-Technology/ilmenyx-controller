@@ -87,7 +87,7 @@ Onde entram: na linha da Steam (APLICAR NAS OPÇÕES DA STEAM, antes dos wrapper
 
 ## Janela só de Jogos (atalho "Jogos — Ilmenyx Controller", `--games`, `--play CHAVE`)
 
-Vitrine estilo console (Xbox/PS5). Barra de cima com "Ilmenyx **Jogos**" e abas em pílula (Jogos, Conquistas, Compatibilidade, Jogo não abre?, Meu PC roda isso? e Controles; a ativa em pílula branca `Palette.Fg` com texto `OnFg`, as outras em `Muted`, hover `Hover`;
+Vitrine estilo console (Xbox/PS5). Barra de cima com "Ilmenyx **Jogos**" e abas em pílula (Jogos, Conquistas, Diário, Compatibilidade, Jogo não abre?, Meu PC roda isso? e Controles; a ativa em pílula branca `Palette.Fg` com texto `OnFg`, as outras em `Muted`, hover `Hover`;
 setas esquerda/direita trocam de aba), o **relógio** (HH:mm na hora local, atualizado a cada virada de minuto até a janela fechar; sem indicadores de rede ou bateria) e, na página Jogos, a busca em pílula à direita dele (abaixo de ~1120 px ela desce para uma segunda linha); a barra é transparente sobre o fundo ambiente; cada página é criada ao ser aberta pela primeira vez.
 A página Jogos usa o layout `LauncherLayout.Showcase` da mesma `LauncherPage` do app completo (que continua no layout clássico; toda a lógica é compartilhada), numa só rolagem:
 
@@ -116,11 +116,11 @@ A página Jogos usa o layout `LauncherLayout.Showcase` da mesma `LauncherPage` d
   (cerca de 2.000 pixels amostrados, média ponderada pela saturação, `AmbientTint`/`GameArt.AverageColor`); depois a saturação é limitada a 0,32, a luminosidade vai para a faixa 0,07–0,17 (HSL) e é baixada até todo texto do tema
   (`Fg`, `Muted`, `Faint`) ter contraste WCAG ≥ 4,5:1 com ela (testado em 10 cores de arte, inclusive branco, preto e vermelho puro). Sem arte, ou no tema claro, vale `Palette.Bg`. Só a janela de Jogos usa o tom; o app completo não.
 
-**Última jogada e tempo jogado** (`GameProfile.LastPlayed` e `PlayedSeconds`, em `settings.json`): só para o jogo que o Ilmenyx abriu e acompanhou. O início é quando o processo do jogo é visto e o tempo soma até o Ilmenyx parar de acompanhar
+**Última jogada e tempo jogado** (as sessões, uma a uma, ficam no Diário: [windows.md](windows.md#diário); `GameProfile.LastPlayed` e `PlayedSeconds`, em `settings.json`): só para o jogo que o Ilmenyx abriu e acompanhou. O início é quando o processo do jogo é visto e o tempo soma até o Ilmenyx parar de acompanhar
 (o jogo fechou, Parar acompanhamento ou fechar a janela). Jogo aberto fora do Ilmenyx (direto pela Steam, menu do sistema) não entra na conta, nem o que foi jogado antes desta versão. O app completo grava os mesmos dados, mas só a janela de Jogos os mostra.
 A aba **Controles** (`ControllersPage`, ver `docs/controles.md`) testa botões, analógicos, vibração e deriva dos gamepads; a leitura só roda com a aba visível e nada vibra sem clique.
 No Hub do jogo (e no painel clássico), a seção **Controle** tem "Emular como" (Original, Xbox 360, Xbox Series) e a zona morta: só vale enquanto o jogo, aberto pelo Ilmenyx, está em execução; jogos da Steam mostram "Na Steam, use o Steam Input".
-A seção também tem Remapear botões, zona morta e curva de resposta (Linear, Suave, Agressiva); a capa ganha um ícone de controle (branco com controle conectado, preto sem nenhum) quando algo está configurado. A linha de status do herói diz quando a emulação está ativa ou por que não iniciou. Detalhes e limites em `docs/controles.md`.
+A seção também tem Remapear botões, zona morta e curva de resposta (Linear, Suave, Agressiva); a capa ganha um ícone de controle (branco com controle conectado, preto sem nenhum) quando algo está configurado. A linha de status do herói diz quando a emulação está ativa ou por que não iniciou. Detalhes e limites em `docs/controles.md`. O ícone também aparece quando o jogo aceita controle segundo a loja da Steam ou a GOG (balão com a fonte; consulta só ao adicionar, renomear ou na primeira aparição do jogo, nunca ao pintar a capa).
 Fica de fora o Detector de gargalo (precisa do monitor de uso): a janela não inicia monitor, sensores nem ícone da bandeja. Em "Meu PC roda isso?" o modelo
 da CPU e a RAM total vêm de `/proc/cpuinfo` e `/proc/meminfo` (somente leitura; vazio/0 se indisponível). Em "Jogo não abre?", os botões que levam a páginas só do app completo (Otimiza, Driver NVIDIA)
 não aparecem nesta janela. Abrir um jogo por um atalho (`--play`) volta para a página Jogos; abrir a janela de novo pelo atalho "Jogos" a traz de volta na página em que estava.

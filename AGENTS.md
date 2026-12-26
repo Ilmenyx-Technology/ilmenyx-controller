@@ -315,8 +315,13 @@ as regras de arquitetura Linux, benchmarks, testes, licenças e segurança anter
 - Em vez dos avisos, a janela principal e a janela de jogos têm o botão **Bug** (canto inferior direito): um popover com avisos gerais e "Relatar um problema",
   que só abre o programa de e-mail do usuário (`mailto:ilmenyx.technology@gmail.com`) com um modelo e informações básicas opcionais e editáveis
   (versão, formato do pacote, distribuição, desktop e tipo de sessão). Nada é enviado sozinho; sem serial, caminho, usuário ou nome da máquina.
-- **Ícone de controle na capa:** branco, sem fundo, só com um controle conectado **e** um motivo: o jogo aceita controle (`controller_support` da loja da Steam
-  "full"/"partial", ou a chave "Este jogo aceita controle" do usuário), emulação configurada ("Emular como") ou mapeamento de controle como teclado/mouse
+- **Ícone de controle na capa:** branco, sem fundo, só com um controle conectado **e** um motivo: o jogo aceita controle (fonte abaixo, ou a chave "Este jogo aceita controle" do usuário, que sempre prevalece),
+  emulação configurada ("Emular como") ou mapeamento de controle como teclado/mouse
   (`GameProfile.KeyboardMouseMap`; o editor vem depois da aprovação de um protótipo). Sem motivo ou sem controle: oculto. O filtro "Controle" da biblioteca usa a mesma regra sem exigir controle conectado.
-- O `controller_support` da Steam é lido na loja (`appdetails?filters=controller_support`, só o AppID) quando a capa do jogo é pintada, uma vez por jogo e por sessão, em
-  fila lenta, com cache de 7 dias; falha ou limite de consultas encerra a fila na sessão. Nunca por temporizador. Desconhecido = não aceita.
+- **Fontes de "aceita controle" (2026-12-08, substitui a leitura da Steam ao pintar a capa):** ordem 1) `controller_support` da loja da Steam (`appdetails?filters=controller_support`, só o AppID,
+  quando o jogo tem um; "full"/"partial"), 2) catálogo público da GOG (`catalog.gog.com/v1/catalog?query=like:<nome>`, só o nome público, título igual após normalizar; o recurso `controller_support` = aceita,
+  ausência = desconhecido). Desconhecido em todas = não aceita. A **PCGamingWiki está fora do código**: a API dela responde 403 (desafio Cloudflare) a clientes que não são navegador e contorná-lo é proibido;
+  só entra se a PCGamingWiki liberar acesso (registrado em Sem_teste.md como BLOQUEADO). Quando perguntar: jogo fora da Steam, ao ser adicionado ou renomeado; jogo da Steam, na primeira vez que aparece na
+  biblioteca; tudo isso pelo `ScanAsync` (`QueueControllerLookups`), em fila lenta (1,5 s entre consultas de rede), uma vez por jogo e por sessão. **Nunca ao pintar a capa e nunca por temporizador.**
+  Cada fonte tem disjuntor próprio na sessão (`ControllerSupportFinder`): erro de rede, 403/429 ou 300 consultas de rede desligam só aquela fonte; a fila acaba quando as duas desligam. Cache persistente
+  `online/controller-support.json` com fonte e data (30 dias quando há resposta, 7 quando é desconhecido). O balão do ícone e o cartão Controle mostram a fonte ("Segundo a loja da Steam", "Segundo a GOG", "Você marcou").

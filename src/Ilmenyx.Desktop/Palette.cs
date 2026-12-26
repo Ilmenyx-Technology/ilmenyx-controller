@@ -55,6 +55,13 @@ public static class Palette
 
     public static bool IsLight { get; private set; }
 
+    /// <summary>A role in one theme only, whatever the theme in use (what is drawn over a game stays dark).</summary>
+    public static SolidColorBrush Fixed(IBrush role, bool light = false, double opacity = 1)
+    {
+        var c = Colors[Array.IndexOf(Brushes_, role)];
+        return new(Color.Parse(light ? c.Light : c.Dark), opacity);
+    }
+
     /// <summary>Switches every shared brush and the Fluent theme variant (standard controls, scroll bars, text boxes).</summary>
     public static void Apply(bool light)
     {

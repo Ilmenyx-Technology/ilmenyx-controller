@@ -81,6 +81,7 @@ public sealed class GamepadExtrasTests
     {
         var f = new MotionFilter();
         f.Feed(M(0, 0, 1, 0)); Assert.Equal(0, f.PitchDeg, 3); Assert.Equal(0, f.RollDeg, 3); // flat: gravity on Y
+        var none = new MotionFilter(); none.Feed(default); Assert.True(none.Silent); none.Feed(M(0, 0, 1, 0)); Assert.False(none.Silent); // a real copy of the DualShock 4 sends only zeros
         var g = new MotionFilter(); g.Feed(M(0, 0.5, Math.Sqrt(3) / 2, 0)); Assert.Equal(30, g.RollDeg, 2);
         var h = new MotionFilter(); h.Feed(M(0, 0, Math.Sqrt(3) / 2, -0.5)); Assert.Equal(30, h.PitchDeg, 2);
     }

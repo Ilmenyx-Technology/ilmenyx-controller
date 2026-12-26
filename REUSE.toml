@@ -23,7 +23,7 @@ SPDX-License-Identifier = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-Ilmenyx-P
 
 # Brand: name, logo, symbol, icons and brand manual. Not licensed for other people's products.
 [[annotations]]
-path = ["docs/branding/kit/**", "packaging/linux/hicolor/**", "src/Ilmenyx.Desktop/Assets/**"]
+path = ["docs/branding/kit/**", "packaging/linux/hicolor/**", "packaging/windows/ilmenyx.ico", "src/Ilmenyx.Desktop/Assets/**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)"
 SPDX-License-Identifier = "LicenseRef-Ilmenyx-Marca"
@@ -49,6 +49,18 @@ path = "packaging/licenses/Apache-2.0.txt"
 precedence = "closest"
 SPDX-FileCopyrightText = "The Apache Software Foundation"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "packaging/licenses/Avalonia-NOTICE.md"
+precedence = "closest"
+SPDX-FileCopyrightText = "AvaloniaUI OÜ"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "packaging/licenses/MIT-bibliotecas.txt"
+precedence = "closest"
+SPDX-FileCopyrightText = ["AvaloniaUI OÜ", "2021 Nikita Tsukanov", "2019-2020 Ultz Limited", "2021- .NET Foundation and Contributors", "2006 Alp Toker", "2016 Tom Deseyn"]
+SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = "packaging/licenses/Inter-OFL-1.1.txt"

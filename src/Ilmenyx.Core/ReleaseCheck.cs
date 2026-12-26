@@ -23,7 +23,7 @@ public static class ReleaseCheck
 
     public static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
-    /// <summary>Newest published (not draft) release in the GitHub API answer; tags look like "v0.31.1". Null when none parses.</summary>
+    /// <summary>Newest published (not draft) release in the GitHub API answer; tags look like "v0.31.1". The Windows releases ("windows-v0.37.0") do not parse on purpose: this check offers Linux packages. Null when none parses.</summary>
     public static ReleaseInfo? Newest(string json)
     {
         try

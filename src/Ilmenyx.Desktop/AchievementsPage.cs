@@ -38,7 +38,7 @@ public sealed class AchievementsPage : Grid
     public static AchievementsPage Create(CancellationToken lifetime)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var library = new LinuxGameLibrary(home);
+        var library = GamePages.Library(home);
         var online = new CompatOnline(CompatPaths.Folder());
         var roots = library.SteamRoots().ToList();
         IReadOnlyList<LibGame> original = [];
@@ -53,9 +53,13 @@ public sealed class AchievementsPage : Grid
             },
             (s, ct) => AchievementFiles.LoadAsync(s, roots, Achievements.SteamLanguage(L.Current), online.AchievementsAsync, ct),
             online.AchievementIconAsync, lifetime, () => original,
-            // Same art sources as the library: the cover the user set, Steam's local cache, then the Compatibility page's art cache (all local; no request here).
-            src => GameArt.FromFile(IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).GameProfiles.GetValueOrDefault(src.Game.Key)?.CoverPath, false)
-                ?? roots.Select(r => GameArt.Steam(r, src.AppId, false)).FirstOrDefault(b => b is not null) ?? GameArt.FromFile(online.CachedArt(src.AppId), false));
+            // Same art sources as the library: the image the user set, Steam's local cache, the Compatibility page's art cache, then the banner's image (all local; no request here).
+            src =>
+            {
+                var p = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).GameProfiles.GetValueOrDefault(src.Game.Key) ?? new();
+                return GameArt.FromFile(GameCovers.Of(p, banner: false), false) ?? roots.Select(r => GameArt.Steam(r, src.AppId, false)).FirstOrDefault(b => b is not null)
+                    ?? GameArt.FromFile(online.CachedArt(src.AppId), false) ?? GameArt.FromFile(GameCovers.Of(p, banner: true), false);
+            });
     }
 
     public AchievementsPage(Func<CancellationToken, Task<IReadOnlyList<AchievementSource>>> sources, LoadFunc load, Func<string, string, CancellationToken, Task<string?>> icon, CancellationToken lifetime, Func<IReadOnlyList<LibGame>>? noEmulator = null, Func<AchievementSource, Bitmap?>? art = null)
@@ -74,8 +78,14 @@ public sealed class AchievementsPage : Grid
         Grid.SetRow(shelf, 1); Children.Add(shelf);
         var right = new ScrollViewer { Content = detail, Padding = new Thickness(0, 0, 8, 12) }; Grid.SetRow(right, 2); Children.Add(right);
         Loaded += async (_, _) => { if (views.Count == 0) await RefreshAsync(); };
-        AttachedToVisualTree += (_, _) => { RunningGames.Changed += SyncPreview; SyncPreview(); };
-        DetachedFromVisualTree += (_, _) => RunningGames.Changed -= SyncPreview;
+        AttachedToVisualTree += (_, _) => { RunningGames.Changed += SyncPreview; LauncherPage.CoverChanged += RepaintCover; SyncPreview(); };
+        DetachedFromVisualTree += (_, _) => { RunningGames.Changed -= SyncPreview; LauncherPage.CoverChanged -= RepaintCover; };
+    }
+
+    private void RepaintCover(string gameKey)
+    {
+        foreach (var v in views.Where(v => v.Source.Game.Key == gameKey))
+            if (frames.GetValueOrDefault(v.Source.AppId)?.Child is Grid g) g.Children[0] = GameArt.Cover(art?.Invoke(v.Source), v.Source.Game.Name, 112);
     }
 
     /// <summary>"Ver aviso" is only for a game that Ilmenyx opened and that is still running.</summary>
@@ -118,7 +128,8 @@ public sealed class AchievementsPage : Grid
             : L.T($"{views.Count} jogos · {got} de {total} conquistas");
         if (views.Count == 0 && plain.Count == 0)
             detail.Children.Add(UiKit.Card(new TextBlock { Name = "AchEmpty", TextWrapping = TextWrapping.Wrap, Foreground = Palette.Muted, FontSize = 13,
-                Text = L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos de Windows adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.") }));
+                Text = OperatingSystem.IsWindows() ? L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.")
+                    : L.T("Aparecem aqui os jogos da Steam que a Steam já guardou neste PC e os jogos de Windows adicionados ao Ilmenyx que trazem o emulador da Steam (steam_emu.ini, steam_settings). Jogue uma vez pelo Ilmenyx para as conquistas começarem a contar.") }));
     }
 
     /// <summary>Whole-number percentage for the rings: never rounds up to 100 while something is missing.</summary>
@@ -267,9 +278,9 @@ public sealed class AchievementsPage : Grid
             string? picture = null;
             try { if (d.Icon.Length > 0) picture = await icon(v.Source.AppId, d.Icon, lifetime); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { }
-            if (!AchievementToast.TryShow(d.Name, d.Description, v.Source.Game.Name, picture, () => _ = DesktopNotification.PlaySoundAsync()))
+            if (!AchievementToast.TryShow(d.Name, d.Description, v.Source.Game.Name, picture, () => _ = ToastSound.PlayAsync()))
             {
-                _ = DesktopNotification.PlaySoundAsync();
+                _ = ToastSound.PlayAsync();
                 await DesktopNotification.SendAsync(L.T("Conquista desbloqueada"), d.Name + (d.Description.Length > 0 ? " — " + d.Description : "") + "\n" + v.Source.Game.Name, lifetime, picture, urgent: true);
             }
         }

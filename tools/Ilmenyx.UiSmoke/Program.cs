@@ -804,7 +804,7 @@ public sealed class UiSmokeApp : Application
         var window = new GamesWindow((owner, ct) => page = new LauncherPage(new LinuxGameLibrary(home, (_, _) => Task.FromResult((0, "[]"))), new SteamInfo(home, Path.Combine(root, "noproc")), settingsPath,
             (g, p, v, status, learned, c) => throw new InvalidOperationException("The games window check must never launch a game."), owner, "AMD", true, ct, LauncherLayout.Showcase)
         {
-            PadsConnected = () => ledPads, FetchControllerSupport = (id, _) => Task.FromResult((id == "100" ? StoreControllerSupport.Full : StoreControllerSupport.Unknown, true)), FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
+            PadsConnected = () => ledPads, SupportFinder = new ControllerSupportFinder((id, _) => Task.FromResult((id == "100" ? StoreControllerSupport.Full : StoreControllerSupport.Unknown, true)), (_, _) => Task.FromResult((StoreControllerSupport.Unknown, true))), FindSteamId = (_, _) => Task.FromResult<(string, string)?>(null), SuggestSteamId = (_, _, _) => Task.FromResult<IReadOnlyList<(string, string)>>([]), FetchArt = (_, _) => Task.FromResult<string?>(null),
             UmuProton = () => null, WaylandSession = () => true, IsRunning = (_, _, _) => Task.FromResult(false),
         }, makeAchievements, _ => canRunPage = new CanRunPage(CanRunFixtureServices(canRunRoot, () => pcFixture, () => false, () => canRunFetches++,
             "<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Memory:</strong> 8 GB RAM</li><li><strong>Graphics:</strong> NVIDIA GeForce GTX 1060 6GB</li><li><strong>Storage:</strong> 60 GB available space</li></ul>",
@@ -842,7 +842,7 @@ public sealed class UiSmokeApp : Application
         Check(Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Recent").IsEffectivelyVisible, "Recentes must exist once a game has a last-played time");
         int Covers() => Find<WrapPanel>(window, "LPosterGrid").Children.Count;
         Check(Covers() == 5, "all five games must be covers");
-        // Steam's controller_support (fixture: Game One = full) is fetched once its cover is painted; the Controle chip appears only while a game qualifies.
+        // Steam's controller_support (fixture: Game One = full) is fetched when the library loads (never when a cover is painted); the Controle chip appears only while a game qualifies.
         await Until(() => Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller").IsEffectivelyVisible);
         Check(AutomationProperties.GetName(Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller")) == "Jogáveis com controle", "Controle chip accessible name");
         foreach (var (chip, n) in new[] { ("LFilter_Steam", 3), ("LFilter_Windows", 1), ("LFilter_Linux", 1), ("LFilter_Recent", 1), ("LFilter_Controller", 1), ("LFilter_All", 5) })
@@ -853,7 +853,7 @@ public sealed class UiSmokeApp : Application
         Capture(window, "games-window-1180x780.png");
         // Controller icon on the Steam game whose store page says it supports controllers: shown with a pad, hidden without one.
         string steamBadge = "LBadge_" + LauncherPage.SafeName("Steam:100");
-        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, steamBadge)) as string == "Controle conectado · o jogo aceita controle");
+        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, steamBadge)) as string == "Controle conectado · o jogo aceita controle\nSegundo a loja da Steam");
         Check(Find<Border>(window, steamBadge).IsVisible && Find<Border>(window, steamBadge).Effect is not null, "icon on a Steam game whose store reports controller support");
         Find<Border>(window, steamBadge).BringIntoView(); await Task.Delay(250); Capture(window, "cover-icon-shown.png");
         ledPads = false; await Until(() => page!.PadLedOn == false && !Find<Border>(window, steamBadge).IsVisible); await Task.Delay(250); Capture(window, "cover-icon-hidden.png"); ledPads = true;
@@ -988,8 +988,8 @@ public sealed class UiSmokeApp : Application
         Check(accepts.IsEffectivelyVisible && accepts.IsChecked != true && !Find<TextBlock>(window, "LStoreController").IsVisible, "non-Steam game: the switch is visible and off");
         accepts.BringIntoView(); await Task.Delay(250); accepts.IsChecked = true; await Until(() => page!.Profile!.AcceptsController); await Task.Delay(250); Capture(window, "accepts-controller-hub-1180x780.png");
         await Back(); await Task.Delay(250);
-        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle conectado · o jogo aceita controle");
-        Check(Find<Border>(window, badgeName).IsVisible && Avalonia.Automation.AutomationProperties.GetName(Find<Border>(window, badgeName)) == "Controle conectado · o jogo aceita controle", "cover icon after marking the game");
+        await Until(() => page!.PadLedOn == true && Avalonia.Controls.ToolTip.GetTip(Find<Border>(window, badgeName)) as string == "Controle conectado · o jogo aceita controle\nVocê marcou");
+        Check(Find<Border>(window, badgeName).IsVisible && Avalonia.Automation.AutomationProperties.GetName(Find<Border>(window, badgeName)) == "Controle conectado · o jogo aceita controle\nVocê marcou", "cover icon after marking the game");
         Find<Border>(window, badgeName).BringIntoView(); await Task.Delay(250); Capture(window, "cover-badge-vitrine.png");
         ledPads = false; await Until(() => page!.PadLedOn == false && !Find<Border>(window, badgeName).IsVisible); await Task.Delay(250); Capture(window, "cover-badge-vitrine-off.png"); ledPads = true;
         Find<Avalonia.Controls.Primitives.ToggleButton>(window, "LFilter_Controller").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(150);
@@ -1043,7 +1043,7 @@ public sealed class UiSmokeApp : Application
             foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
         }
         await Size(1180, 780);
-        foreach (var tab in new[] { "achievements", "compat", "gamecheck", "canrun", "controllers", "launcher" })
+        foreach (var tab in new[] { "achievements", "diary", "compat", "gamecheck", "canrun", "controllers", "launcher" })
         {
             Click(window, "GamesNav_" + tab); await Until(() => window.CurrentTab == tab); await Task.Delay(150);
             Check(Find<TextBox>(window, "LGameSearch").IsEffectivelyVisible == (tab == "launcher"), "the search belongs to the Jogos page only");

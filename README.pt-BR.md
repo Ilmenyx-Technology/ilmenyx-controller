@@ -38,8 +38,14 @@ Na página de [releases](https://github.com/Ilmenyx-Technology/ilmenyx-controlle
 | `Ilmenyx-Controller-<versão>-x86_64.flatpak` | Quem prefere Flatpak: `flatpak install --user Ilmenyx-Controller-*.flatpak`. Alguns recursos ainda não foram testados nele ([docs/flatpak.md](docs/flatpak.md)). |
 | `Ilmenyx-Controller-<versão>-linux-x64.tar.gz` | Pacote em pasta, para técnicos ([docs/pacote-linux-x64.md](docs/pacote-linux-x64.md)). |
 
-Não precisa instalar o .NET nem ser root: tudo o que o app usa vai dentro do pacote. Cada arquivo tem `.sha256` e assinatura
+Não precisa instalar o .NET nem ser root: tudo o que o app usa vai dentro do pacote. Cada arquivo do Linux tem `.sha256` e assinatura
 `.asc`; impressão digital da chave: `3D97 1657 2A39 8DCD D0CF  F0EE 733D 2EC7 8436 DCE8` ([como conferir](docs/assinatura-gpg.md)).
+
+### Windows (só Jogos)
+
+Há também uma versão para Windows 10 e 11 de 64 bits, só com a parte de **Jogos** (biblioteca, conquistas, controles, modo sofá, diário e medição de FPS). O resto do aplicativo é
+exclusivo do Linux. Nas [releases](https://github.com/Ilmenyx-Technology/ilmenyx-controller/releases), procure a tag `windows-v...`, baixe `Ilmenyx-Controller-<versão>-windows-x64.zip`,
+extraia a pasta e abra `Ilmenyx Controller.exe`. Ela tem `.sha256`, mas ainda não tem assinatura digital nem GPG. Detalhes: [docs/windows.md](docs/windows.md).
 
 Achou um problema ou tem uma ideia? Abra uma [issue](https://github.com/Ilmenyx-Technology/ilmenyx-controller/issues) dizendo a distro, a
 placa de vídeo e o que aconteceu (a página **Relatório** do app gera um resumo do hardware para colar).

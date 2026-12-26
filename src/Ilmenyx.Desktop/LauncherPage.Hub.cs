@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
 using Ilmenyx.Core;
+using Ilmenyx.Platform.Windows;
 using Ilmenyx.Platform.Linux;
 
 namespace Ilmenyx.Desktop;
@@ -36,10 +37,14 @@ public sealed partial class LauncherPage
         public bool Advanced;
         public Border Row = null!; public Button Toggle = null!, RestoreButton = null!; public TextBlock ValueText = null!, Chevron = null!; public Border Dot = null!; public StackPanel Body = null!;
         public bool Open;
+        /// <summary>Where Down goes from the open row, when the nearest control below it is not the first one.</summary>
+        public Control? First;
     }
 
-    private static readonly (string Key, Func<string> Label)[] HubSections =
+    private static readonly (string Key, Func<string> Label)[] AllHubSections =
         [("overview", () => L.T("Visão geral")), ("perf", () => L.T("Desempenho")), ("proton", () => L.T("Proton e Wine")), ("gfx", () => L.T("Gráficos")), ("controller", () => L.T("Controle")), ("helpers", () => L.T("Programas auxiliares")), ("manage", () => L.T("Gerenciar"))];
+
+    private static readonly (string Key, Func<string> Label)[] HubSections = AllHubSections.Where(s => !(OperatingSystem.IsWindows() && s.Key == "proton")).ToArray(); // no Proton or Wine on Windows
 
     private readonly List<HubItem> hubItems = [];
     private readonly Dictionary<string, Button> hubNav = [];
@@ -56,6 +61,7 @@ public sealed partial class LauncherPage
     private ProgressBar hubProgress = null!;
     private StackPanel hubOverview = null!;
     private ColumnDefinition hubNavColumn = null!;
+    private readonly StackPanel ovSessions = new() { Name = "LOvSessions", Spacing = 3, Margin = new Thickness(0, 10, 0, 0), IsVisible = false };
     private TextBlock? ovFps, ovFpsNote, ovTime, ovTimeNote, ovCtl, ovCtlNote;
     private StackPanel? ovDiff;
     private string hubSection = "overview";
@@ -150,7 +156,8 @@ public sealed partial class LauncherPage
         // Steam games only get their settings through Steam's launch options: say so loudly while what Steam has differs from what the page shows.
         var steamApplyNow = UiKit.Primary("BtnHubSteamApply", L.T("Aplicar na Steam")); steamApplyNow.VerticalAlignment = VerticalAlignment.Center;
         steamApplyNow.Click += async (_, _) => { await ApplySteamAsync(steamApplyNow); RefreshHub(); };
-        var steamNoteText = new TextBlock { Text = L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam (inclusive a medição de FPS). A Steam precisa ser fechada nessa hora."), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var steamNoteText = new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam. A Steam precisa ser fechada nessa hora.")
+            : L.T("Estes ajustes ainda não valem: nos jogos da Steam eles só entram depois de aplicados nas opções de inicialização da Steam (inclusive a medição de FPS). A Steam precisa ser fechada nessa hora."), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
         var steamNoteGrid = new Grid { ColumnDefinitions = new("*,Auto"), Children = { steamNoteText, steamApplyNow } };
         Grid.SetColumn(steamApplyNow, 1);
         hubSteamNote = new Border { Name = "LHubSteamNote", Background = Palette.AccentContainer, BorderBrush = Palette.Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12), Margin = new Thickness(0, 0, 0, 14), IsVisible = false, Child = steamNoteGrid };
@@ -176,64 +183,72 @@ public sealed partial class LauncherPage
     {
         void Add(string section, string id, string label, string help, Func<string> value, Control[] editor, Func<bool>? changed = null, Action<GameProfile>? restore = null, Func<bool>? visible = null, bool advanced = false)
         {
+            if (!HubSections.Any(x => x.Key == section)) return; // a section this platform does not show (Proton and Wine on Windows)
             var it = new HubItem { Id = id, Section = section, Label = label, Help = help, Value = value, Editor = editor, Visible = visible, Advanced = advanced };
             if (changed is not null) it.Changed = changed;
             if (restore is not null) it.Restore = () => RestoreProfile(restore);
             hubItems.Add(it);
         }
         GameProfile P() => profile ?? new GameProfile();
+        static bool linuxOnly() => !OperatingSystem.IsWindows(); // GPU choice, GameMode, MangoHud, uinput emulation: nothing of this exists on Windows
         string Mode(string v) => v switch { "full" => L.T("Tela cheia"), "borderless" => L.T("Sem bordas"), "window" => L.T("Janela"), _ => L.T("Padrão do jogo") };
         string Plain(string v) => v is "" or "default" or "0" ? L.T("Padrão") : v;
 
         // Desempenho
         Add("perf", "plan", L.T("Perfil de energia"), L.T("Alto desempenho só enquanto joga"), () => OnOff(P().HighPerfPlan), [chkPlan], () => P().HighPerfPlan, p => p.HighPerfPlan = false);
-        Add("perf", "gpu", L.T("GPU dedicada"), L.T("Usa a placa de vídeo mais forte (PRIME offload)"), () => multiGpu ? OnOff(P().GpuHigh) : L.T("Uma só GPU"), [chkGpu], () => multiGpu && P().GpuHigh, p => p.GpuHigh = false);
-        Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false);
-        Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false);
-        Add("perf", "measure", L.T("Medir FPS"), L.T("Grava o FPS sem mostrar nada na tela"), () => OnOff(P().MeasureFps), [chkMeasure, measureNote], () => !P().MeasureFps, p => p.MeasureFps = true, () => chkMeasure.IsVisible);
+        Add("perf", "gpu", L.T("GPU dedicada"), L.T("Usa a placa de vídeo mais forte (PRIME offload)"), () => multiGpu ? OnOff(P().GpuHigh) : L.T("Uma só GPU"), [chkGpu], () => multiGpu && P().GpuHigh, p => p.GpuHigh = false, linuxOnly);
+        Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false, linuxOnly);
+        Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false, linuxOnly);
+        Add("gfx", "borderless", L.T("Avisos do Ilmenyx sobre o jogo"), L.T("Tela cheia sem borda, para as conquistas aparecerem"), () => OnOff(P().BorderlessNotices), [chkBorderless, borderlessNote], () => P().BorderlessNotices, p => { p.BorderlessNotices = false; BorderlessMode.Restore(p.BorderlessUndo, new WindowsPrefsRegistry()); p.BorderlessUndo = []; }, () => OperatingSystem.IsWindows());
+        Add("perf", "measure", L.T("Medir FPS"), L.T("Grava o FPS sem mostrar nada na tela"), () => OperatingSystem.IsWindows() ? MeasureValue(P()) : OnOff(P().MeasureFps), [chkMeasure, measureNote, fpsAccessBox], () => !P().MeasureFps, p => p.MeasureFps = true, () => chkMeasure.IsVisible);
         Add("perf", "guard", L.T("Proteção contra travamento"), L.T("Vsync em tela cheia (notebook com NVIDIA)"), () => OnOff(P().FullscreenGuard), [chkGuard], () => !P().FullscreenGuard, p => p.FullscreenGuard = true, () => chkGuard.IsVisible);
         Add("perf", "exe", L.T("Executável do jogo"), L.T("Descoberto sozinho; informe só se errar"), () => Path.GetFileName(P().ExePath ?? current?.ExePath ?? "") is { Length: > 0 } n ? n : L.T("Automático"),
             [LiveNote(L.T("Feche o jogo para trocar o executável."), new Thickness(0, 0, 0, 6)), exeText, exePath, new Border { Height = 8 }, h.ExeActions], () => P().ExePath is { Length: > 0 },
             p => { p.ExePath = null; exePath.Text = current?.ExePath ?? ""; }, advanced: true);
 
         // Proton e Wine
-        bool win() => current?.IsWindowsManual == true;
+        bool win() => current?.IsWindowsManual == true && !OperatingSystem.IsWindows(); // "Windows game run with Proton": false on Windows itself
         bool steamGame() => current?.IsSteam == true;
         Add("proton", "runner", L.T("Versão do Proton ou Wine"), L.T("Quem roda este jogo de Windows"), () => protonName is { Length: > 0 } n ? n : L.T("Automático"), [runnerPanel], () => P().Runner is { Length: > 0 }, p => p.Runner = null, win);
         Add("proton", "steamproton", L.T("Proton da Steam"), L.T("Escolhido nas propriedades do jogo, na Steam"), () => protonName is { Length: > 0 } n ? n : L.T("Padrão da Steam"),
-            [new TextBlock { Text = L.T("A versão do Proton deste jogo é escolhida na Steam (Propriedades, Compatibilidade). O Ilmenyx só mostra qual está em uso."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }], visible: steamGame);
+            [new TextBlock { Text = L.T("A versão do Proton deste jogo é escolhida na Steam (Propriedades, Compatibilidade). O Ilmenyx só mostra qual está em uso."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }], visible: () => steamGame() && !OperatingSystem.IsWindows());
         Add("proton", "prefix", L.T("Prefixo do Wine"), L.T("O “C:” do jogo"), () => prefixText.Text ?? "", [prefixPanel], () => P().WinePrefix is { Length: > 0 }, p => p.WinePrefix = null, win);
         Add("proton", "steamid", L.T("ID Steam do jogo"), L.T("Aplica as correções conhecidas do Proton"), () => P().ProtonGameId ?? L.T("Não informado"), [suggestBox, protonIdPanel], () => P().ProtonGameId is { Length: > 0 }, p => { p.ProtonGameId = null; protonId.Text = ""; }, win);
         Add("proton", "wayland", L.T("Wayland nativo (experimental)"), L.T("O jogo abre direto no Wayland, sem XWayland"), () => OnOff(P().ProtonWayland), [chkWayland], () => P().ProtonWayland, p => p.ProtonWayland = false, () => extrasBox.IsVisible, advanced: true);
         Add("proton", "lowlat", L.T("Baixa latência (experimental)"), L.T("NVIDIA Reflex pelo DXVK-NVAPI"), () => OnOff(P().LowLatency), [chkLowLat, extrasNote], () => P().LowLatency, p => p.LowLatency = false, () => extrasBox.IsVisible, advanced: true);
 
         // Gráficos
-        Add("gfx", "winmode", L.T("Modo de janela"), L.T("Como o jogo abre"), () => Mode(P().WinMode), [h.ModeW], () => P().WinMode != "default", p => p.WinMode = "default");
-        Add("gfx", "res", L.T("Resolução"), L.T("Enviada ao jogo na abertura"), () => Plain(P().Res), [h.ResW], () => P().Res != "default", p => p.Res = "default");
-        Add("gfx", "hz", L.T("Taxa de atualização"), L.T("Padrão do jogo, a menos que você escolha"), () => P().Hz > 0 ? P().Hz + " Hz" : L.T("Padrão"), [h.HzW], () => P().Hz > 0, p => p.Hz = 0);
+        // Windows: Epic (shortcut) and Riot (client) games do not receive graphics arguments; only "source" has one for the refresh rate.
+        bool graphicsSent() => !(OperatingSystem.IsWindows() && ShortcutOrClient());
+        bool hzSent() => !OperatingSystem.IsWindows() || graphicsSent() && GameLaunchOptions.WithAutoStyle(P(), autoStyle).Style == "source";
+        Add("gfx", "winmode", L.T("Modo de janela"), L.T("Como o jogo abre"), () => Mode(P().WinMode), [h.ModeW], () => P().WinMode != "default", p => p.WinMode = "default", graphicsSent);
+        Add("gfx", "res", L.T("Resolução"), L.T("Enviada ao jogo na abertura"), () => Plain(P().Res), [h.ResW], () => P().Res != "default", p => p.Res = "default", graphicsSent);
+        Add("gfx", "hz", L.T("Taxa de atualização"), L.T("Padrão do jogo, a menos que você escolha"), () => P().Hz > 0 ? P().Hz + " Hz" : L.T("Padrão"), [h.HzW], () => P().Hz > 0, p => p.Hz = 0, hzSent);
         Add("gfx", "quality", L.T("Qualidade no jogo"), L.T("O que você usa lá dentro; só organiza o histórico"), () => detectedQuality is { Level.Length: > 0 } d && P().GfxPreset == "" ? QualityLabel(d.Preset ?? d.Level) : P().GfxPreset is { Length: > 0 } m ? QualityLabel(m) : L.T("Automático"),
             [h.QualityNote, LiveNote(), qualityDetected, qualityActive, h.PresetW], () => P().GfxPreset is { Length: > 0 }, p => p.GfxPreset = "");
         Add("gfx", "upscale", L.T("Upscaling (DLSS / FSR)"), L.T("O que você usa dentro do jogo; não é aplicado"), () => P().GfxUpscaling switch { "Native" => L.T("Nativo"), "Quality" => L.T("Qualidade"), "Performance" => L.T("Desempenho"), _ => L.T("Não informado") }, [h.UpW], () => P().GfxUpscaling is { Length: > 0 }, p => p.GfxUpscaling = "", advanced: true);
         Add("gfx", "style", L.T("Formato dos argumentos"), L.T("Automático pelo motor do jogo"), () => !GameLaunchOptions.StyleIsExplicit(P()) && engine is not null ? engine.Name + L.T(" (automático)") : P().Style switch { "unity" => "Unity", "unreal" => "Unreal", _ => "Source" },
-            [h.StyleW, styleAuto], () => GameLaunchOptions.StyleIsExplicit(P()), p => { p.Style = "source"; p.StyleChosen = false; }, advanced: true);
-        Add("gfx", "extra", L.T("Argumentos extras"), L.T("Adicionados ao fim da linha"), () => string.IsNullOrWhiteSpace(P().Extra) ? L.T("Nenhum") : P().Extra, [extra, h.ExtraPresets], () => !string.IsNullOrWhiteSpace(P().Extra), p => { p.Extra = ""; extra.Text = ""; }, advanced: true);
+            [h.StyleW, styleAuto], () => GameLaunchOptions.StyleIsExplicit(P()), p => { p.Style = "source"; p.StyleChosen = false; }, graphicsSent, advanced: true);
+        Add("gfx", "extra", L.T("Argumentos extras"), L.T("Adicionados ao fim da linha"), () => string.IsNullOrWhiteSpace(P().Extra) ? L.T("Nenhum") : P().Extra, [extra, h.ExtraPresets], () => !string.IsNullOrWhiteSpace(P().Extra), p => { p.Extra = ""; extra.Text = ""; }, () => !(OperatingSystem.IsWindows() && current is { Store: "Epic", LaunchUri: not null }), advanced: true);
 
         // Controle
-        Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
+        Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (InfoOf(current!).Source == ControllerSource.Gog ? L.T("Aceita, pela GOG") : s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
             [storeControllerNote, chkAccepts], () => P().AcceptsController, p => p.AcceptsController = false);
-        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => current?.IsSteam == false);
+        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => current?.IsSteam == false && !AntiCheatClient(current));
         Add("controller", "emulate", L.T("Emulação e ajustes dos analógicos"), L.T("Emular Xbox, zona morta, curva e botões"), () => EmulationSummary(P()), [emuCardNote, emuSteamHint, emuBox],
             () => P().EmulateAs is not null || P().ControllerDeadzone is not null || P().ResponseCurve is not null || P().ButtonRemap is { Count: > 0 },
-            p => { p.EmulateAs = null; p.ControllerDeadzone = null; p.ResponseCurve = null; p.ButtonRemap = null; });
+            p => { p.EmulateAs = null; p.ControllerDeadzone = null; p.ResponseCurve = null; p.ButtonRemap = null; }, linuxOnly);
 
         // Programas auxiliares
         Add("helpers", "helpers", L.T("Programas abertos com o jogo"), L.T("Abrem antes do jogo e podem fechar junto"), () => P().Helpers.Count == 0 ? L.T("Nenhum") : P().Helpers.Count == 1 ? L.T("1 programa") : P().Helpers.Count + L.T(" programas"),
             [LiveNote(), h.HelpNote, helpers, helperPath, h.HelpAdd], () => P().Helpers.Count > 0, p => { p.Helpers = []; });
 
         // Gerenciar
-        Add("manage", "cover", L.T("Capa"), L.T("Imagem da biblioteca e desta página"), () => P().CoverPath is { Length: > 0 } ? L.T("Personalizada") : L.T("Padrão"),
-            [(Control)CoverBody(h.CoverCard)], () => P().CoverPath is { Length: > 0 }, null);
-        hubItems[^1].Restore = () => { ResetCover(); RefreshHub(); };
+        Add("manage", "cover", L.T("Capa"), L.T("Imagem da biblioteca e desta página"), CoverSummary,
+            [(Control)CoverBody(h.CoverCard)], () => GameCovers.Of(P(), banner: false) is not null || GameCovers.Of(P(), banner: true) is not null);
+        hubItems[^1].Restore = () => { if (current is { } g) ChangeCover(g, p => p.CoverPath = p.BannerPath = null, L.T("Imagens restauradas.")); }; hubItems[^1].First = coverSides[0].File;
+        Add("manage", "collections", L.T("Coleções"), L.T("Listas para organizar e filtrar a biblioteca"), CollectionsSummary,
+            [collectionRows, new Border { Height = 6 }, collectionName, collectionProblem, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0), Children = { collectionSave, collectionCancel } }]);
         Add("manage", "achfix", L.T("Conquistas"), L.T("Lista criada pelo Ilmenyx na pasta do jogo"), () => L.T("Correção aplicada"), [achFixBox], visible: () => achFixBox.IsVisible);
     }
 
@@ -266,7 +281,7 @@ public sealed partial class LauncherPage
     private void SyncControls(GameProfile p)
     {
         bool was = loading; loading = true;
-        chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; chkGuard.IsChecked = p.FullscreenGuard;
+        chkBorderless.IsChecked = p.BorderlessNotices; chkPlan.IsChecked = p.HighPerfPlan; chkGpu.IsChecked = p.GpuHigh && multiGpu; chkGameMode.IsChecked = p.GameMode; chkMango.IsChecked = p.MangoHud; chkMeasure.IsChecked = p.MeasureFps; chkGuard.IsChecked = p.FullscreenGuard;
         modeChips!.Select(p.WinMode); resChips!.Select(p.Res); hzChips!.Select(p.Hz); styleChips!.Select(p.Style); gfxPresetChips!.Select(p.GfxPreset ?? ""); gfxUpChips!.Select(p.GfxUpscaling ?? ""); extra.Text = p.Extra;
         emuChips!.Select(p.EmulateAs ?? ""); emuDeadzone.Value = p.ControllerDeadzone ?? 0; curveChips!.Select(ResponseCurves.Normalize(p.ResponseCurve)); ShowRemap(p); chkAccepts.IsChecked = p.AcceptsController;
         emuBox.IsVisible = current?.IsSteam != true && !p.KeyboardMouseOn; ShowKeyboardMouse(p);
@@ -332,7 +347,7 @@ public sealed partial class LauncherPage
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) it.Toggle.Resources[key] = Palette.Hover;
         it.RestoreButton = new Button { Name = "LHubRestore_" + it.Id, Content = L.T("Restaurar padrão"), FontSize = 11, Padding = new Thickness(11, 5), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), IsVisible = false };
         AutomationProperties.SetName(it.RestoreButton, L.T($"Restaurar o padrão de {it.Label}"));
-        it.RestoreButton.Click += (_, _) => it.Restore?.Invoke();
+        it.RestoreButton.Click += (_, _) => RestoreDefault(it);
         var head = new Grid { ColumnDefinitions = new("*,Auto"), Children = { it.Toggle, it.RestoreButton } }; Grid.SetColumn(it.RestoreButton, 1);
         it.Body = new StackPanel { IsVisible = false, Margin = new Thickness(18, 0, 18, 16), Spacing = 4 };
         foreach (var c in it.Editor) it.Body.Children.Add(c);
@@ -345,7 +360,7 @@ public sealed partial class LauncherPage
 
     private static void SetOpen(HubItem it, bool on)
     {
-        it.Open = on; it.Body.IsVisible = on; it.Chevron.RenderTransform = TransformOperations.Parse(on ? "rotate(90deg)" : "rotate(0deg)");
+        it.Open = on; it.Body.IsVisible = on; if (on && it.First is { } first) XYFocus.SetDown(it.Toggle, first); else it.Toggle.ClearValue(XYFocus.DownProperty); it.Chevron.RenderTransform = TransformOperations.Parse(on ? "rotate(90deg)" : "rotate(0deg)");
         AutomationProperties.SetHelpText(it.Toggle, on ? L.T("Aberto") : L.T("Fechado"));
     }
 
@@ -359,6 +374,7 @@ public sealed partial class LauncherPage
         ovCtl.FontSize = 20;
         Border OvCard(string label, TextBlock big, TextBlock note) => UiKit.Card(new StackPanel { Children = { UiKit.Label(label), big, note } }, new Thickness(0));
         var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote), OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
+        ((StackPanel)ovTime.Parent!).Children.Add(ovSessions);
         for (int i = 1; i < cards.Children.Count; i++) Grid.SetColumn(cards.Children[i], i);
         ovDiff = new StackPanel { Name = "LOvDiff", Spacing = 8 };
         hubOverview = new StackPanel { Name = "LHubSection_overview", Spacing = 12, Children = { cards, new TextBlock { Text = L.T("O QUE ESTÁ DIFERENTE DO PADRÃO"), FontSize = 12, Foreground = Palette.Muted, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.6, Margin = new Thickness(0, 10, 0, 0) }, ovDiff } };
@@ -372,7 +388,7 @@ public sealed partial class LauncherPage
             var g = fpsGroups[Math.Max(0, Math.Min(fpsGroups.Count - 1, fpsGroupBox.SelectedIndex))];
             ovFps.Text = L.T($"{g.TypicalFps:0} FPS"); ovFpsNote!.Text = L.T($"Faixa {g.P10Fps:0} a {g.P90Fps:0} · 1% low {g.Low1Fps:0}");
         }
-        else { ovFps.Text = L.T("Sem medição"); ovFpsNote!.Text = L.T("A média aparece depois de jogar abrindo o jogo pelo Ilmenyx com Medir FPS ou MangoHud ligado."); }
+        else { ovFps.Text = L.T("Sem medição"); ovFpsNote!.Text = OperatingSystem.IsWindows() ? NoFpsYet() : L.T("A média aparece depois de jogar abrindo o jogo pelo Ilmenyx com Medir FPS ou MangoHud ligado."); }
         ovFps.FontSize = fpsGroups.Count > 0 ? 28 : 18;
         if (profile.PlayedSeconds >= 60)
         {
@@ -380,11 +396,12 @@ public sealed partial class LauncherPage
             ovTimeNote!.Text = profile.LastPlayed is { } last ? L.T($"última vez em {last.ToLocalTime():dd/MM/yyyy}") : "";
         }
         else { ovTime!.Text = L.T("Sem registro"); ovTime.FontSize = 18; ovTimeNote!.Text = L.T("Só conta o tempo dos jogos abertos pelo Ilmenyx."); }
-        var store = StoreSupportOf(current);
+        _ = ShowRecentSessionsAsync(current);
+        var info = InfoOf(current); var store = info.Support;
         if (profile.KeyboardMouseOn) { ovCtl!.Text = L.T("Teclado e mouse"); ovCtlNote!.Text = L.T("O controle age como teclado e mouse neste jogo."); }
         else if (profile.EmulateAs is not null) { ovCtl!.Text = L.T($"Emula {EmulationSummary(profile).Split(" + ")[0]}"); ovCtlNote!.Text = profile.ButtonRemap is { Count: > 0 } ? L.T("Com botões remapeados.") : ""; }
-        else if (store != StoreControllerSupport.Unknown) { ovCtl!.Text = store == StoreControllerSupport.Full ? L.T("Aceita controle") : L.T("Controle parcial"); ovCtlNote!.Text = L.T("Informado pela loja da Steam."); }
-        else if (profile.AcceptsController) { ovCtl!.Text = L.T("Aceita controle"); ovCtlNote!.Text = L.T("Marcado por você."); }
+        else if (profile.AcceptsController) { ovCtl!.Text = L.T("Aceita controle"); ovCtlNote!.Text = ControllerCover.SourceLabel(profile, store, info.Source) + "."; }
+        else if (store != StoreControllerSupport.Unknown) { ovCtl!.Text = store == StoreControllerSupport.Full ? L.T("Aceita controle") : L.T("Controle parcial"); ovCtlNote!.Text = ControllerCover.SourceLabel(profile, store, info.Source) + "."; }
         else { ovCtl!.Text = L.T("Sem informação"); ovCtlNote!.Text = L.T("Marque “Este jogo aceita controle” em Controle, se aceitar."); }
 
         ovDiff!.Children.Clear();
@@ -411,6 +428,8 @@ public sealed partial class LauncherPage
 
     // ---------------------------------------------------------------- refresh / navigation
 
+    private bool ShortcutOrClient() => current is { Store: "Riot" } or { Store: "Epic", LaunchUri: not null };
+
     private bool IsShown(HubItem it) => it.Visible?.Invoke() ?? true;
 
     /// <summary>Repaints everything the hub shows from the profile (values, change dots, chips, engine note). Cheap; runs after every profile change.</summary>
@@ -426,7 +445,7 @@ public sealed partial class LauncherPage
             none.IsVisible = !hubItems.Any(i => i.Section == "proton" && IsShown(i));
         PaintHubNav();
         // engine banner of the graphics section
-        hubEngineNote.IsVisible = true;
+        hubEngineNote.IsVisible = !(OperatingSystem.IsWindows() && ShortcutOrClient());
         hubEngineText.Text = engine is null ? L.T("Não identificamos o motor deste jogo. Se a resolução ou o modo de janela não mudarem, escolha o formato dos argumentos em Avançado.")
             : engine.HasLaunchStyle ? L.T($"Detectamos {engine.Name}: os argumentos já usam o formato dele. Alguns jogos ignoram a linha de comando e só obedecem ao próprio menu.")
             : L.T($"Detectamos {engine.Name}. ") + NoLaunchStyleNote;
@@ -439,7 +458,7 @@ public sealed partial class LauncherPage
     private bool SteamOptionsPending()
     {
         if (current is not { IsSteam: true } || profile is null) return false;
-        string want = GameLaunchOptions.BuildSteamOptions(GameLaunchOptions.WithAutoStyle(profile, autoStyle), gpuVendor, File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null, ExtrasNow());
+        string want = SteamOptions(File.Exists(MangoHudLogReader.ConfigPath()) ? MangoHudLogReader.ConfigPath() : null);
         return GameLaunchOptions.SteamOptionsDiffer(want, hubSteamNow);
     }
 
@@ -520,8 +539,15 @@ public sealed partial class LauncherPage
     {
         if (!HubOpen || FocusedHubItem() is not { } it || !IsShown(it) || !it.Changed() || it.Restore is null) return false;
         if (owner() is { } window && !await ConfirmDialog.AskAsync(window, L.T($"Restaurar o padrão de “{it.Label}”?"), L.T($"Valor atual: {it.Value()}. O ajuste volta ao que o jogo usa sem o Ilmenyx mexer."), L.T("Restaurar"), L.T("Cancelar"))) return true;
-        it.Restore();
+        RestoreDefault(it);
         return true;
+    }
+
+    /// <summary>The restore buttons hide once there is nothing to restore: the focus goes to the setting's row instead of nowhere.</summary>
+    private void RestoreDefault(HubItem it)
+    {
+        it.Restore?.Invoke();
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null or Window) it.Toggle.Focus(NavigationMethod.Directional);
     }
 
     // ---------------------------------------------------------------- open / close

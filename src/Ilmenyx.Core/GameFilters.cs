@@ -2,13 +2,20 @@
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
 namespace Ilmenyx.Core;
 
-/// <summary>Library filter chips of the games-only window. Recent = games Ilmenyx recorded a last-played time for (newest first).</summary>
-public enum GameFilter { All, Steam, Windows, Linux, Recent, Controller }
+/// <summary>Library filter chips of the games-only window. Recent = games Ilmenyx recorded a last-played time for (newest first); Unfinished = not in the finished collection.</summary>
+public enum GameFilter { All, Steam, Windows, Linux, Recent, Controller, Unfinished, Collection }
+
+/// <summary>One filter chip: a fixed filter, or one of the user's collections (its id).</summary>
+public readonly record struct LibFilter(GameFilter Kind, string? Collection = null)
+{
+    public static implicit operator LibFilter(GameFilter kind) => new(kind);
+    public override string ToString() => Collection is null ? Kind.ToString() : "Collection_" + Collection;
+}
 
 public static class GameFilters
 {
     /// <summary>Steam library entries; Windows programs run with Proton/Wine; everything else (menu entries, native programs added by hand) is Linux.</summary>
-    public static GameFilter Of(LibGame g) => g.IsSteam ? GameFilter.Steam : g.IsWindowsManual ? GameFilter.Windows : GameFilter.Linux;
+    public static GameFilter Of(LibGame g) => g.IsSteam ? GameFilter.Steam : g.IsWindowsManual || g.Kind?.StartsWith("Windows", StringComparison.Ordinal) == true ? GameFilter.Windows : GameFilter.Linux;
 
     /// <param name="usesController">ControllerCover.Qualifies for the game; only the Controle filter needs it.</param>
     /// <param name="lastPlayed">Last-played time of a game (null = never recorded); only the Recent filter needs it.</param>

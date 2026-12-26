@@ -10,7 +10,7 @@ public class GamesWindowLogicTests
 {
     [Theory]
     [InlineData("launcher")] [InlineData("achievements")] [InlineData("compat")] [InlineData("gamecheck")] [InlineData("canrun")]
-    public void TabForKnownPages(string key) => Assert.Equal(key, GamesWindow.TabFor(key));
+    public void TabForKnownPages(string key) => Assert.Equal(key is "gamecheck" or "compat" && OperatingSystem.IsWindows() ? null : key, GamesWindow.TabFor(key)); // those pages are only about Proton and Linux
 
     [Theory]
     [InlineData("optimize")] [InlineData("nvdriver")] [InlineData("bottleneck")] [InlineData("")]

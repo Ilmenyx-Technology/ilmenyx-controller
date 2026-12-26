@@ -1,0 +1,34 @@
+Bibliotecas sob a licença MIT cujos pacotes NuGet não trazem o texto da licença.
+Libraries under the MIT license whose NuGet packages do not carry the license text.
+
+Avalonia, Avalonia.* 12.1.4 (https://github.com/AvaloniaUI/Avalonia)
+    Copyright (c) AvaloniaUI OÜ. All Rights Reserved. (See also Avalonia-NOTICE.md)
+MicroCom.Runtime 0.11.6 (https://github.com/kekekeks/MicroCom)
+    Copyright (c) 2021 Nikita Tsukanov
+NWayland 0.11.0 (https://github.com/kekekeks/NWayland)
+    MIT declared in the package manifest; no copyright line published by the project.
+Silk.NET.Core, Silk.NET.Vulkan 2.23.0 (https://github.com/dotnet/Silk.NET)
+    Copyright (c) 2019-2020 Ultz Limited
+    Copyright (c) 2021- .NET Foundation and Contributors
+Tmds.DBus.Protocol 0.94.1 (https://github.com/tmds/Tmds.DBus)
+    Copyright 2006 Alp Toker <alp@atoker.com>
+    Copyright 2010 Other Contributors
+    Copyright 2016 Tom Deseyn <tom.deseyn@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

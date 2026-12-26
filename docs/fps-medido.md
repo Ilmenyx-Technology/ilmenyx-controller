@@ -4,7 +4,10 @@ O FPS mostrado na biblioteca (cartão **Desempenho medido**, em Jogos) vem da m�
 calibração. Código: `src/Ilmenyx.Core/FpsPractice.cs` (`MangoHudPlay`, `FpsHistory`), `src/Ilmenyx.Platform.Linux/MangoHudLogReader.cs`
 (`ReadPlay`), `GameQualityDetector.cs` e `src/Ilmenyx.Desktop/LauncherPage.cs`.
 
-## Quando há medição
+No **Windows** os quadros vêm do próprio sistema (ETW), sem MangoHud, também em jogos da Steam e de outras lojas, e precisam de uma permissão dada uma vez: ver
+[windows.md](windows.md#medição-de-fps). Os descartes, as janelas de 1 s, o 1% low e o mínimo de 60 s abaixo são os mesmos.
+
+## Quando há medição (Linux)
 
 Só em sessões abertas pelo Ilmenyx, em dois modos:
 

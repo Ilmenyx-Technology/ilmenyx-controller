@@ -16,6 +16,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" PrivateAssets="all" />
     <ProjectReference Include="../../src/Ilmenyx.Core/Ilmenyx.Core.csproj" />
     <ProjectReference Include="../../src/Ilmenyx.Platform.Linux/Ilmenyx.Platform.Linux.csproj" />
+    <ProjectReference Include="../../src/Ilmenyx.Platform.Windows/Ilmenyx.Platform.Windows.csproj" />
     <ProjectReference Include="../../src/Ilmenyx.Gpu.Vulkan/Ilmenyx.Gpu.Vulkan.csproj" />
     <ProjectReference Include="../../src/Ilmenyx.Cli/Ilmenyx.Cli.csproj" />
     <ProjectReference Include="../../src/Ilmenyx.Desktop/Ilmenyx.Desktop.csproj" />
@@ -23,5 +24,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../tools/Ilmenyx.TestSupport/FakeOpenRgbServer.cs" Link="Support/FakeOpenRgbServer.cs" />
+    <Compile Include="../../tools/Ilmenyx.TestSupport/FakePads.cs" Link="Support/FakePads.cs" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
-// Network use only on an explicit user action: four fixed HTTPS hosts, nothing about the user is sent besides the Steam app id asked for.
+// Network use only on an explicit user action: fixed HTTPS hosts, nothing about the user is sent besides the Steam app id (or public game name for GOG) asked for.
 // The ProtonDB export (ODbL) is downloaded once by the user, checked against the git blob SHA-1 GitHub publishes for it,
 // reduced to a local index and deleted. The index stays on this machine (it is not redistributed).
 using System.Formats.Tar;
@@ -19,12 +19,7 @@ public sealed record CompatMeta(string Source, string GitSha, DateTimeOffset Bui
 
 public static class CompatPaths
 {
-    public static string Folder()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } c && Path.IsPathRooted(c) ? c : Path.Combine(home, ".cache");
-        return Path.Combine(cache, "ilmenyx", "compat");
-    }
+    public static string Folder() => Path.Combine(IlmenyxPaths.CacheFolder(), "compat");
 }
 
 /// <summary>Local index of ProtonDB reports: 256 gzip JSON-lines shards by app id, a title list and a metadata file.</summary>
@@ -184,7 +179,7 @@ public sealed class CompatOnline
         GitHubApi = "https://api.github.com/repos/bdefore/protondb-data/contents/reports", AntiCheatUrl = "https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json";
     /// <summary>Steam's image CDN, the host the Steam store API itself returns for header_image (checked 2026-11-07).</summary>
     public const string ArtHost = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
-    public static readonly string[] Hosts = ["www.protondb.com", "store.steampowered.com", "raw.githubusercontent.com", "api.github.com", "shared.akamai.steamstatic.com"];
+    public static readonly string[] Hosts = ["www.protondb.com", "store.steampowered.com", "raw.githubusercontent.com", "api.github.com", "shared.akamai.steamstatic.com", "catalog.gog.com"];
     public const long MaxArtBytes = 3L << 20, MaxArtFolderBytes = 40L << 20;
     private static readonly TimeSpan ArtTtl = TimeSpan.FromDays(30);
     public const long MaxDumpBytes = 300L << 20;
@@ -214,15 +209,22 @@ public sealed class CompatOnline
             }
         }
         catch (IOException) { }
+        var (code2, body2) = await FetchAsync(url, maxChars, ct);
+        Save(file, code2 == HttpStatusCode.NotFound ? "404:" : body2);
+        return (code2, body2);
+    }
+
+    /// <summary>One bounded GET with no cache: 20 s, body capped at <paramref name="maxChars"/>. 404 = (NotFound, ""); other failures throw.</summary>
+    private async Task<(HttpStatusCode Code, string Body)> FetchAsync(string url, int maxChars, CancellationToken ct)
+    {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(TimeSpan.FromSeconds(20));
         using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
-        if (resp.StatusCode == HttpStatusCode.NotFound) { Save(file, "404:"); return (HttpStatusCode.NotFound, ""); }
+        if (resp.StatusCode == HttpStatusCode.NotFound) return (HttpStatusCode.NotFound, "");
         if (!resp.IsSuccessStatusCode) throw new HttpRequestException((int)resp.StatusCode == 429 ? L.T("o serviço pediu para esperar (limite de consultas)") : $"HTTP {(int)resp.StatusCode}");
         using var reader = new StreamReader(await resp.Content.ReadAsStreamAsync(limit.Token));
         var buffer = new char[maxChars + 1]; int n = await reader.ReadBlockAsync(buffer, limit.Token);
         if (n > maxChars) throw new HttpRequestException(L.T("resposta maior que o esperado"));
-        string body = new(buffer, 0, n); Save(file, body);
-        return (HttpStatusCode.OK, body);
+        return (HttpStatusCode.OK, new string(buffer, 0, n));
     }
 
     private static void Save(string file, string body)
@@ -246,15 +248,64 @@ public sealed class CompatOnline
         return code == HttpStatusCode.NotFound ? null : DeckStatus.Parse(body);
     }
 
-    /// <summary>Steam's controller_support of a game (only the app id is sent; small filtered answer, cached 7 days with the file time, "absent" cached too).
+    public const string GogHost = "https://catalog.gog.com";
+    public static readonly TimeSpan ControllerKnownTtl = TimeSpan.FromDays(30), ControllerUnknownTtl = TimeSpan.FromDays(7);
+    private sealed record CtrlEntry(string Support, string Source, DateTime At);
+    private Dictionary<string, CtrlEntry>? ctrlCache;
+    private readonly object ctrlLock = new();
+    private string CtrlFile => Path.Combine(cacheFolder, "online", "controller-support.json");
+
+    private Dictionary<string, CtrlEntry> CtrlLoad()
+    {
+        if (ctrlCache is not null) return ctrlCache;
+        try { if (File.Exists(CtrlFile) && new FileInfo(CtrlFile).Length < (2 << 20)) ctrlCache = JsonSerializer.Deserialize<Dictionary<string, CtrlEntry>>(File.ReadAllText(CtrlFile)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return ctrlCache ??= [];
+    }
+
+    /// <summary>Persistent answer for a key (source + date kept in ~/.cache/ilmenyx/compat/online/controller-support.json): known 30 days, unknown 7 days. Null = absent or expired.</summary>
+    private StoreControllerSupport? CtrlGet(string key)
+    {
+        lock (ctrlLock)
+            return CtrlLoad().TryGetValue(key, out var e) && Enum.TryParse<StoreControllerSupport>(e.Support, out var s)
+                && utcNow() - e.At < (s == StoreControllerSupport.Unknown ? ControllerUnknownTtl : ControllerKnownTtl) ? s : null;
+    }
+
+    private void CtrlPut(string key, StoreControllerSupport s, ControllerSource source)
+    {
+        lock (ctrlLock)
+        {
+            var d = CtrlLoad(); d[key] = new CtrlEntry(s.ToString(), source.ToString(), utcNow());
+            if (d.Count > 4000) foreach (var k in d.OrderBy(x => x.Value.At).Take(d.Count - 4000).Select(x => x.Key).ToList()) d.Remove(k);
+            try { Directory.CreateDirectory(Path.GetDirectoryName(CtrlFile)!); string tmp = CtrlFile + "." + Guid.NewGuid().ToString("N") + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(d)); File.Move(tmp, CtrlFile, overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Steam's controller_support of a game (only the app id is sent; small filtered answer). Cached with source and date (30 days known, 7 unknown).
     /// FromCache tells the caller no network was used. Network errors throw and are not cached.</summary>
     public async Task<(StoreControllerSupport Support, bool FromCache)> ControllerSupportAsync(string appId, CancellationToken ct = default)
     {
-        string id = Id(appId);
-        string file = Path.Combine(cacheFolder, "online", "ctrl-" + id + ".json");
-        bool cached = false; try { cached = File.Exists(file) && utcNow() - File.GetLastWriteTimeUtc(file) < Ttl; } catch (IOException) { }
-        var (code, body) = await GetCachedAsync("ctrl-" + id, $"{SteamHost}/api/appdetails?appids={id}&filters=controller_support", 16384, ct);
-        return (code == HttpStatusCode.OK ? ControllerCover.ParseStore(body, id) : StoreControllerSupport.Unknown, cached);
+        string id = Id(appId), key = "steam:" + id;
+        if (CtrlGet(key) is { } hit) return (hit, true);
+        var (code, body) = await FetchAsync($"{SteamHost}/api/appdetails?appids={id}&filters=controller_support", 16384, ct);
+        var s = code == HttpStatusCode.OK ? ControllerCover.ParseStore(body, id) : StoreControllerSupport.Unknown;
+        CtrlPut(key, s, ControllerSource.Steam);
+        return (s, false);
+    }
+
+    /// <summary>GOG's catalog by game name (only the name is sent, no login): "controller_support" among the features of the product whose title equals the name = accepts.
+    /// Same cache rules as Steam; not found or no feature = Unknown.</summary>
+    public async Task<(StoreControllerSupport Support, bool FromCache)> GogControllerSupportAsync(string name, CancellationToken ct = default)
+    {
+        string norm = ControllerCover.NormalizeTitle(name);
+        if (norm.Length < 2 || name.Length > 80) return (StoreControllerSupport.Unknown, true);
+        string key = "gog:" + norm;
+        if (CtrlGet(key) is { } hit) return (hit, true);
+        var (code, body) = await FetchAsync($"{GogHost}/v1/catalog?query=like:{Uri.EscapeDataString(name.Trim())}&limit=5&productType=in:game&locale=en-US", 262144, ct);
+        var s = code == HttpStatusCode.OK ? ControllerCover.ParseGog(body, name) : StoreControllerSupport.Unknown;
+        CtrlPut(key, s, ControllerSource.Gog);
+        return (s, false);
     }
 
     /// <summary>The whole AreWeAntiCheatYet list (~0.5 MB) is fetched once a week; null when the game is not in it (most single-player games).</summary>

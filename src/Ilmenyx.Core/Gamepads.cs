@@ -14,9 +14,18 @@ public sealed record GamepadInfo(string Id, string Name, int Vid, int Pid, Gamep
     public static GamepadFamily FamilyFor(int vid) => vid switch { 0x045e => GamepadFamily.Xbox, 0x054c => GamepadFamily.PlayStation, 0x057e => GamepadFamily.Nintendo, _ => GamepadFamily.Generic };
 }
 
-public sealed record GamepadBattery(int? Percent, string? Status);
+public sealed record GamepadBattery(int? Percent, string? Status)
+{
+    /// <summary>The pad only reports a level (low, medium, full): the percentage stands for it and is shown with "~".</summary>
+    public bool Approximate { get; init; }
+    public string? PercentText => Percent is { } p ? (Approximate ? "~" : "") + p : null;
+}
 /// <summary>Multicolor LED color (0..255 each); CanWrite only when the file is writable by the current user.</summary>
-public sealed record GamepadLight(int Red, int Green, int Blue, bool CanWrite);
+public sealed record GamepadLight(int Red, int Green, int Blue, bool CanWrite)
+{
+    /// <summary>False when the pad cannot say its current color (raw HID on Windows): it can still be set.</summary>
+    public bool Known { get; init; } = true;
+}
 
 public static class GamepadButtons
 {
