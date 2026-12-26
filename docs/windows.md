@@ -33,6 +33,8 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
 | Taxa de atualização | Só no formato Source (Unity e Unreal não têm argumento) | Idem, pelas opções da Steam | Escondida | Escondida |
 | Argumentos extras | Fim da linha | Pelas opções da Steam | Escondidos (o atalho da loja não aceita) | Enviados ao cliente da Riot |
 | Programas abertos com o jogo | Sim | Sim | Sim | Sim |
+| Perfil de energia Alto desempenho | Sim | Sim | Sim | Sim |
+| Controle como teclado e mouse | Sim | Escondido (use o Steam Input) | Sim | Escondido (antitrapaça) |
 
 - Com "Garantir avisos do Ilmenyx" ligado, o modo **Tela cheia** não é enviado: vale a tela cheia sem borda.
 - **Opções da Steam:** o Ilmenyx grava no `localconfig.vdf` só os argumentos de janela, resolução, Hz e extras (nada de variáveis, MangoHud, GameMode ou Proton). Alguns jogos recebem os argumentos e os ignoram (o Celeste, por exemplo): nesses, a janela só muda no menu do próprio jogo.
@@ -41,14 +43,23 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
   Os marcados como "Fechar junto com o jogo" recebem o pedido de fechar e, após 1,5 s, são encerrados (um programa que roda como administrador pode continuar aberto).
   O Ilmenyx só fecha o que ele mesmo abriu.
 
+- **Perfil de energia:** liga o plano Alto desempenho do Windows enquanto o jogo roda e devolve o anterior depois. Nos PCs sem esse plano (comum no Windows 10 e 11), usa o modo de energia
+  "Melhor desempenho". Se você trocar o plano durante o jogo, a sua escolha fica. Se o Ilmenyx for encerrado à força, o plano volta na próxima abertura.
+  Num notebook que troca entre tomada e bateria durante o jogo, o modo pode ficar no da fonte anterior.
+- **Controle como teclado e mouse** (`WindowsKeyboardMouse`, `SendInput` com scan codes, sem driver): só age com um programa da pasta do jogo em primeiro plano e solta tudo ao sair dele.
+  O jogo continua vendo o controle original (escondê-lo exige driver), então um jogo que já aceita controle pode receber o comando em dobro. Não chega a jogos abertos como administrador.
+  Fica escondido nos jogos da Riot; não use em outros jogos com antitrapaça.
+- **Componente que falta** (`MissingRuntimes`): antes de abrir um jogo com executável conhecido, o Ilmenyx lê quais DLLs do Visual C++ (2010 a 2022) e do DirectX de junho de 2010 ele importa.
+  Se alguma não estiver no PC, avisa e oferece a página oficial da Microsoft ou abrir assim mesmo. Nada é baixado nem instalado pelo app. DLLs carregadas de outra forma pelo jogo não são percebidas.
+
 ## Onde ficam os dados
 
 Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.
 
 ## O que não existe no Windows
 
-A aba "Jogo não abre?" (só conhece Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos, a emulação de
-controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
+A aba "Jogo não abre?" (só conhece Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos e a emulação de
+controle (Emular como). Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
 
 ## Conquistas e avisos
 
@@ -63,7 +74,7 @@ controle (Emular como) e o perfil de energia. Esses ajustes ficam escondidos ou 
   Unity: valor `Screenmanager Fullscreen mode*` em `HKCU\Software\<empresa>\<produto>` (de `<Jogo>_Data\app.info`). Unreal: `FullscreenMode` e `LastConfirmedFullscreenMode` em
   `%LOCALAPPDATA%\<Projeto>\Saved\Config\Windows*\GameUserSettings.ini` (gravação atômica, cópia `.ilmenyx-bak`). Só muda valores que já existem (abra o jogo uma vez antes), nunca apaga chaves ou
   arquivos, guarda os valores antigos no perfil e desmarcar devolve tudo. Outros motores: o jogo mostra o aviso para escolher "Janela sem bordas" no menu de vídeo.
-- "Jogo em execução" usa os processos do Windows (pasta de instalação ou do executável). Opções só do Linux (GameMode, MangoHud, Wayland, Proton, prefixo, perfil de energia, GPU por variáveis,
+- "Jogo em execução" usa os processos do Windows (pasta de instalação ou do executável). Opções só do Linux (GameMode, MangoHud, Wayland, Proton, prefixo, GPU por variáveis,
   emulação de controle e "Instalar jogo de Windows") ficam escondidas. A capa personalizada (Capa, em Gerenciar) vale para todos os jogos, também no Windows.
 
 ## Controles

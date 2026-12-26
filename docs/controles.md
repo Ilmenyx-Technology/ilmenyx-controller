@@ -3,7 +3,7 @@
 Estado: IMPLEMENTADO e testado só com fixtures e fakes; NÃO TESTADO com controle real (ver CTRL-01, CTRL-02, CTRL-03 e CTRL-NAV-01 em `Sem_teste.md`).
 A fase 1 só lê (sem captura exclusiva). A emulação (uinput + EVIOCGRAB) é da fase 3, mais abaixo, e só existe durante um jogo marcado.
 
-No Windows a leitura é outra (XInput e HID) e não há emulação: ver "Controles" em `docs/windows.md`. O resto deste documento descreve o Linux.
+No Windows a leitura é outra (XInput e HID), não há emulação de Xbox, e o controle como teclado e mouse usa `SendInput`: ver "Controles" em `docs/windows.md`. O resto deste documento descreve o Linux.
 
 ## O que é lido
 - **Lista:** `/proc/bus/input/devices` (blocos I/N/P/U/H/B). Controle = tem `BTN_SOUTH` e `ABS_X` e um `eventN`. Os irmãos de sensor de

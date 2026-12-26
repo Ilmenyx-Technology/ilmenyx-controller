@@ -603,7 +603,7 @@ public sealed partial class LauncherPage : Grid
         chkGpu.IsEnabled = multiGpu;
         bool hasGm = BoundedProcess.Find("gamemoderun") is not null, hasMango = hostMango;
         chkGameMode.IsEnabled = hasGm; chkMango.IsEnabled = hasMango;
-        if (OperatingSystem.IsWindows()) foreach (var c in new Control[] { chkPlan, chkGpu, chkGameMode, chkMango }) c.IsVisible = false; // Linux-only options
+        if (OperatingSystem.IsWindows()) foreach (var c in new Control[] { chkGpu, chkGameMode, chkMango }) c.IsVisible = false; // Linux-only options
         mangoFlatpakBox.Children.Add(mangoFlatpakStatus);
         mangoFlatpakBox.Children.Add(new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { mangoFlatpakInstall, mangoFlatpakProgress } });
         mangoFlatpakInstall.Click += async (_, _) => await InstallFlatpakMangoAsync();
@@ -2127,6 +2127,27 @@ public sealed partial class LauncherPage : Grid
         if (current?.Key == key) profile = settings.GameProfiles.GetValueOrDefault(key);
     }
 
+    /// <summary>The Microsoft runtimes a game needs and this PC lacks (Windows); replaceable for fixtures.</summary>
+    public Func<string, IReadOnlyList<MissingRuntime>> FindMissingRuntimes { get; init; } = exe => MissingRuntimes.Find(exe);
+    private readonly HashSet<string> runtimesTold = [];
+
+    /// <summary>Says which runtime is missing before the game opens to a black screen; once per game and session. False when the user went to the download page instead.</summary>
+    private async Task<bool> RuntimesReadyAsync(LibGame g, CancellationToken ct)
+    {
+        if (ExeOf(g) is not { } exe || runtimesTold.Contains(g.Key)) return true;
+        var missing = await Task.Run(() => FindMissingRuntimes(exe), ct);
+        if (missing.Count == 0 || TopLevel.GetTopLevel(this) is not Window window) return true;
+        string names = string.Join(", ", missing.Select(m => m.Name));
+        bool page = await ConfirmDialog.AskAsync(window, L.T("Falta um componente para este jogo"),
+            L.T($"{g.Name} usa {names}, que não está instalado neste PC. Sem ele, o jogo pode ficar na tela preta ou nem abrir.") + "\n\n" + L.T("A página oficial da Microsoft tem o instalador. Depois de instalar, clique em Jogar de novo."),
+            L.T("Abrir a página da Microsoft"), L.T("Abrir o jogo mesmo assim"));
+        ct.ThrowIfCancellationRequested();
+        if (!page) { runtimesTold.Add(g.Key); return true; }
+        foreach (var url in missing.Select(m => m.Page).Distinct()) using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })) { }
+        status.Text = L.T($"Falta instalar: {names}.");
+        return false;
+    }
+
     private async Task PlayAsync()
     {
         if (current is not { } g || profile is not { } p) return;
@@ -2143,6 +2164,7 @@ public sealed partial class LauncherPage : Grid
         {
             if (running.Contains(key) || await RunningNowAsync(g, follow.Token)) { SetRunning(key, true); status.Text = L.T("Já está em execução."); return; }
             if (p.MangoHud && OperatingSystem.IsLinux()) MangoHudLogReader.EnsureConfig(settings); // overlay + FPS log ready without visiting the Overlay page
+            if (OperatingSystem.IsWindows() && !await RuntimesReadyAsync(g, follow.Token)) return;
             EndWatch(key);
             var watch = watchers[key] = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             UpdateButtons();
@@ -2188,16 +2210,23 @@ public sealed partial class LauncherPage : Grid
         }
     }
 
+    /// <summary>Riot games on Windows: their anti-cheat may take the generated keys for a cheat, so the option is not offered there.</summary>
+    private static bool AntiCheatClient(LibGame? g) => OperatingSystem.IsWindows() && g?.Store == "Riot";
+
+    private sealed class WindowsKeys(WindowsKeyboardMouse keys) : IEmulatedPad { public ValueTask DisposeAsync() => keys.DisposeAsync(); }
+    private static ControllerEmulation WindowsKeysOf(LibGame g, string? exe) => new(WindowsGamepads.Default.EnumerateNamed, () => true, (_, _, _) => throw new IOException(),
+        (pad, map) => new WindowsKeys(WindowsKeyboardMouse.Start(WindowsGamepads.Default, pad, map, () => WindowsKeyboardMouse.GameInFront(g, exe))));
+
     /// <summary>
     /// Xbox emulation of this launch: only a game marked in its profile, opened by Ilmenyx, and not a Steam game (Steam's own environment is not ours).
     /// Returns the handle to dispose when the game stops being followed, or null (the reason is shown in the status line).
     /// </summary>
     private async Task<EmulationHandle?> StartEmulationAsync(LibGame g, GameProfile launchProfile, CancellationToken ct)
     {
-        bool kbm = launchProfile.KeyboardMouseOn; // wins over the Xbox emulation of the same game
+        bool kbm = launchProfile.KeyboardMouseOn && !AntiCheatClient(g); // wins over the Xbox emulation of the same game
         if (!kbm && !ControllerEmulationModel.ShouldRun(launchProfile.EmulateAs, launchProfile.Corrections)) return null;
         if (g.IsSteam) { SetEmuNote(g.Key, L.T("Na Steam, use o Steam Input: a emulação do Ilmenyx não vale para jogos da Steam.")); return null; }
-        var h = kbm ? await Emulation.StartKeyboardMouseAsync(KeyboardMouseConfig.Parse(launchProfile.KeyboardMouseMap), ct) : await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
+        var h = kbm ? await (OperatingSystem.IsWindows() ? WindowsKeysOf(g, ExeOf(g)) : Emulation).StartKeyboardMouseAsync(KeyboardMouseConfig.Parse(launchProfile.KeyboardMouseMap), ct) : await Emulation.StartAsync(launchProfile.EmulateAs, launchProfile.Corrections, ct);
         if (h.Status != EmulationStatus.Active)
         {
             SetEmuNote(g.Key, L.T($"Emulação de controle não iniciada: {h.Reason}") + (h.Status == EmulationStatus.NoUinputAccess ? L.T(" Veja a aba Controles, Emular, para liberar.") : "") + L.T(" O jogo abre com o controle original."));

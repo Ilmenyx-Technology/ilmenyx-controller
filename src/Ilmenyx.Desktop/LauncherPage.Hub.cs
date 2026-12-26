@@ -187,12 +187,12 @@ public sealed partial class LauncherPage
             hubItems.Add(it);
         }
         GameProfile P() => profile ?? new GameProfile();
-        static bool linuxOnly() => !OperatingSystem.IsWindows(); // power profile, GameMode, MangoHud, uinput emulation: nothing of this exists on Windows
+        static bool linuxOnly() => !OperatingSystem.IsWindows(); // GPU choice, GameMode, MangoHud, uinput emulation: nothing of this exists on Windows
         string Mode(string v) => v switch { "full" => L.T("Tela cheia"), "borderless" => L.T("Sem bordas"), "window" => L.T("Janela"), _ => L.T("Padrão do jogo") };
         string Plain(string v) => v is "" or "default" or "0" ? L.T("Padrão") : v;
 
         // Desempenho
-        Add("perf", "plan", L.T("Perfil de energia"), L.T("Alto desempenho só enquanto joga"), () => OnOff(P().HighPerfPlan), [chkPlan], () => P().HighPerfPlan, p => p.HighPerfPlan = false, linuxOnly);
+        Add("perf", "plan", L.T("Perfil de energia"), L.T("Alto desempenho só enquanto joga"), () => OnOff(P().HighPerfPlan), [chkPlan], () => P().HighPerfPlan, p => p.HighPerfPlan = false);
         Add("perf", "gpu", L.T("GPU dedicada"), L.T("Usa a placa de vídeo mais forte (PRIME offload)"), () => multiGpu ? OnOff(P().GpuHigh) : L.T("Uma só GPU"), [chkGpu], () => multiGpu && P().GpuHigh, p => p.GpuHigh = false, linuxOnly);
         Add("perf", "gamemode", L.T("GameMode"), L.T("Ajusta o sistema para jogos enquanto o jogo roda"), () => chkGameMode.IsEnabled ? OnOff(P().GameMode) : L.T("Não instalado"), [chkGameMode], () => P().GameMode, p => p.GameMode = false, linuxOnly);
         Add("perf", "mango", L.T("MangoHud"), L.T("Mostra o desempenho na tela do jogo"), () => chkMango.IsEnabled ? OnOff(P().MangoHud) : L.T("Não instalado"), [chkMango, mangoFlatpakBox], () => P().MangoHud, p => p.MangoHud = false, linuxOnly);
@@ -231,7 +231,7 @@ public sealed partial class LauncherPage
         // Controle
         Add("controller", "accepts", L.T("Este jogo aceita controle"), L.T("Mostra o ícone de controle na capa"), () => StoreSupportOf(current ?? new LibGame("", "", "", "")) is var s && s != StoreControllerSupport.Unknown ? (InfoOf(current!).Source == ControllerSource.Gog ? L.T("Aceita, pela GOG") : s == StoreControllerSupport.Full ? L.T("Completo, pela loja") : L.T("Parcial, pela loja")) : OnOff(P().AcceptsController),
             [storeControllerNote, chkAccepts], () => P().AcceptsController, p => p.AcceptsController = false);
-        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => linuxOnly() && current?.IsSteam == false);
+        Add("controller", "kbm", L.T("Controle como teclado e mouse"), L.T("Só enquanto o jogo, aberto pelo Ilmenyx, roda"), () => OnOff(P().KeyboardMouseOn), [kbmBox], () => P().KeyboardMouseOn, p => p.KeyboardMouseOn = false, () => current?.IsSteam == false && !AntiCheatClient(current));
         Add("controller", "emulate", L.T("Emulação e ajustes dos analógicos"), L.T("Emular Xbox, zona morta, curva e botões"), () => EmulationSummary(P()), [emuCardNote, emuSteamHint, emuBox],
             () => P().EmulateAs is not null || P().ControllerDeadzone is not null || P().ResponseCurve is not null || P().ButtonRemap is { Count: > 0 },
             p => { p.EmulateAs = null; p.ControllerDeadzone = null; p.ResponseCurve = null; p.ButtonRemap = null; }, linuxOnly);

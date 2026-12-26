@@ -43,7 +43,9 @@ public sealed partial class LauncherPage
         var head = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 0, 0, 4) };
         head.Children.Add(new TextBlock { Text = L.T("TECLADO E MOUSE PELO CONTROLE"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Palette.Faint, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(kbmSwitch, 1); head.Children.Add(kbmSwitch);
-        kbmNote.Text = L.T("O controle age como teclado e mouse só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução; o controle original fica escondido do jogo e volta ao fechar. Com isto ligado, a emulação de Xbox fica desligada neste jogo. Precisa da permissão do /dev/uinput (veja Controles, aba Emular).");
+        kbmNote.Text = OperatingSystem.IsWindows()
+            ? L.T("O controle age como teclado e mouse só com este jogo, aberto pelo Ilmenyx, em primeiro plano; em outra janela, nada é digitado. O jogo continua vendo o controle: se ele já aceita controle, os comandos podem sair em dobro. Não vale para jogos abertos como administrador. Não use em jogos com antitrapaça.")
+            : L.T("O controle age como teclado e mouse só enquanto este jogo, aberto pelo Ilmenyx, estiver em execução; o controle original fica escondido do jogo e volta ao fechar. Com isto ligado, a emulação de Xbox fica desligada neste jogo. Precisa da permissão do /dev/uinput (veja Controles, aba Emular).");
         kbmBox.Children.Add(head); kbmBox.Children.Add(kbmNote); kbmBox.Children.Add(kbmBody);
     }
 

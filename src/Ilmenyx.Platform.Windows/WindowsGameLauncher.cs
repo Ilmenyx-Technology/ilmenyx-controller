@@ -8,7 +8,7 @@ using Ilmenyx.Core;
 namespace Ilmenyx.Platform.Windows;
 
 /// <summary>
-/// Starts a game on Windows and follows it until it closes. No power plan, GameMode, MangoHud or Proton here: those are Linux-only.
+/// Starts a game on Windows and follows it until it closes, in high performance meanwhile if the profile asks. No GameMode, MangoHud or Proton here: those are Linux-only.
 /// The game is found by its executable path under the install folder; cancelling stops the waiting and never kills the game.
 /// </summary>
 public sealed class WindowsGameLauncher
@@ -21,13 +21,16 @@ public sealed class WindowsGameLauncher
     public Func<IReadOnlyList<string>> RunningPaths { get; init; } = ProcessPaths;
     /// <summary>Starts what the game needs (program, arguments, working folder) or opens an address with the shell; replaceable for fixtures.</summary>
     public Func<ProcessStartInfo, Process?> Start { get; init; } = Process.Start;
+    public WindowsPowerPlan PowerPlan { get; init; } = WindowsPowerPlan.Shared;
 
     public async Task<FpsSession?> RunAsync(LibGame g, GameProfile p, string gpuVendor, Action<string> status, Action<string> learnedExe, CancellationToken ct)
     {
         string? exe = p.ExePath ?? g.ExePath;
         var helpers = new List<(Process Proc, bool Close)>(); var helperPaths = new List<string>();
+        IDisposable? power = null;
         try
         {
+            if (p.HighPerfPlan && (power = PowerPlan.Raise()) is null) status(L.T("Não consegui ativar o perfil Alto desempenho."));
             bool any = false;
             foreach (var h in p.Helpers.Where(h => WindowsGameLibrary.IsProgram(h.Path)))
             {
@@ -60,13 +63,17 @@ public sealed class WindowsGameLauncher
             catch (System.ComponentModel.Win32Exception e) { throw new IOException(L.T("Não foi possível iniciar ") + g.Name + ": " + e.Message, e); }
 
             // A helper that lives in the game's folder is not the game: it must not keep the session open.
-            await FollowAsync(g, exe, () => RunningPaths().Where(f => !helperPaths.Contains(f, StringComparer.OrdinalIgnoreCase)), status, ct);
+            await FollowAsync(g, exe, () => RunningPaths().Where(f => !helperPaths.Contains(f, StringComparer.OrdinalIgnoreCase)), status, power is null ? "" : L.T(" · perfil Alto desempenho"), ct);
             return null;
         }
-        finally { foreach (var (proc, close) in helpers) await CloseHelperAsync(proc, close); }
+        finally
+        {
+            power?.Dispose();
+            foreach (var (proc, close) in helpers) await CloseHelperAsync(proc, close);
+        }
     }
 
-    private async Task FollowAsync(LibGame g, string? exe, Func<IEnumerable<string>> paths, Action<string> status, CancellationToken ct)
+    private async Task FollowAsync(LibGame g, string? exe, Func<IEnumerable<string>> paths, Action<string> status, string powerNote, CancellationToken ct)
     {
         string folder = g.InstallDir is { Length: > 0 } d ? d : Path.GetDirectoryName(exe) ?? "";
         if (folder.Length == 0) { status(L.T($"Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
@@ -74,7 +81,7 @@ public sealed class WindowsGameLauncher
         bool found = false;
         for (int i = 0; i < StartPolls && !(found = Running()); i++) await Task.Delay(PollInterval, ct);
         if (!found) { status(L.T("Não detectei o processo do jogo (ele pode ter demorado a abrir). Os ajustes continuam aplicados.")); return; }
-        status(L.T($"{g.Name} em execução") + ".");
+        status(L.T($"{g.Name} em execução") + powerNote + ".");
         int quiet = 0;
         while (quiet < 6) { await Task.Delay(PollInterval, ct); quiet = Running() ? 0 : quiet + 1; }
         status(L.T($"{g.Name} encerrado. Ajustes temporários desfeitos."));
@@ -154,7 +161,7 @@ public sealed class WindowsGameLauncher
     private const int ElevationRequired = 740; // ERROR_ELEVATION_REQUIRED
 
     /// <summary>Limited query: unlike Process.MainModule it also answers for a game running as administrator. Null when Windows refuses.</summary>
-    private static string? PathOf(int pid)
+    internal static string? PathOf(int pid)
     {
         nint h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
         if (h == 0) return null;
