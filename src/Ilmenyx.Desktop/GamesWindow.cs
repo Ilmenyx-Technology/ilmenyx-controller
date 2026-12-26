@@ -75,9 +75,12 @@ public sealed partial class GamesWindow : Window
         // Clock (local time, HH:mm) before the search; refreshed at every minute change until the window closes. No network or battery indicators.
         var clock = new TextBlock { Name = "GamesClock", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Palette.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
         AutomationProperties.SetName(clock, L.T("Hora"));
+        var sofaButton = UiKit.IconButton("BtnSofa", Icons.Tv, L.T("Modo sofá"), 32); sofaButton.Click += (_, _) => EnterSofa();
+        ToolTip.SetTip(sofaButton, L.T("Modo sofá: tela cheia para usar com o controle (F11)"));
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Children = { sofaButton, clock } };
         var bar = new Grid { Name = "GamesTopBar", ColumnDefinitions = new("Auto,*,Auto,Auto"), RowDefinitions = new("Auto,Auto"), Margin = new Thickness(24, 10, 24, 10) };
-        wordmark.Margin = new Thickness(0, 0, 16, 0); Grid.SetColumn(tabs, 1); Grid.SetColumn(clock, 2); Grid.SetColumn(searchHost, 3);
-        bar.Children.Add(wordmark); bar.Children.Add(tabs); bar.Children.Add(searchHost); bar.Children.Add(clock);
+        wordmark.Margin = new Thickness(0, 0, 16, 0); Grid.SetColumn(tabs, 1); Grid.SetColumn(right, 2); Grid.SetColumn(searchHost, 3);
+        bar.Children.Add(wordmark); bar.Children.Add(tabs); bar.Children.Add(searchHost); bar.Children.Add(right);
         _ = RunClockAsync(clock, lifetime.Token);
         // Under ~1120 px the search drops to its own row instead of squeezing the pills.
         bar.SizeChanged += (_, e) =>
@@ -94,7 +97,7 @@ public sealed partial class GamesWindow : Window
         var bug = BugButton.Create(); Grid.SetColumn(bug, 1);
         var bugStrip = new Grid { Name = "GamesBugStrip", Height = 40, ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 0, 14, 0), Children = { PadHintBar, bug } };
         Grid.SetRow(host, 1); Grid.SetRow(bugStrip, 2); grid.Children.Add(top); grid.Children.Add(host); grid.Children.Add(bugStrip);
-        Content = grid;
+        Content = WithSofa(grid, top);
         Styles.AddRange(FocusStyle.Create()); // one visible keyboard/pad focus ring for every focusable control of this window
         // Ambient background: dark tint of the selected game's art, eased in ~400 ms; the plain background without art (and in the light theme, which keeps its own surface).
         Transitions = [new Avalonia.Animation.BrushTransition { Property = BackgroundProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = IlmenyxTheme.Premium }];
@@ -164,5 +167,5 @@ public sealed partial class GamesWindow : Window
     }
 
     /// <summary>Brings the window back for a second launch (it may be minimised behind the game).</summary>
-    public void Bring() { if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); }
+    public void Bring() { if (WindowState == WindowState.Minimized) WindowState = SofaOpen ? WindowState.FullScreen : WindowState.Normal; Activate(); }
 }

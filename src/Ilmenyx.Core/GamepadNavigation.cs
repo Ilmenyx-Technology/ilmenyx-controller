@@ -108,4 +108,7 @@ public static class PadRouter
     /// <summary>Button names for the hint bar, in the family of the connected pad (Nintendo and unknown pads use the Xbox names: the code maps by position).</summary>
     public static (string Shoulders, string Select, string Back, string Help) Glyphs(GamepadFamily f) =>
         f == GamepadFamily.PlayStation ? ("L1/R1", "✕", "○", "□") : ("LB/RB", "Ⓐ", "Ⓑ", "Ⓧ");
+
+    /// <summary>The top face button (<see cref="PadNav.Restore"/>), named like <see cref="Glyphs"/>.</summary>
+    public static string TopGlyph(GamepadFamily f) => f == GamepadFamily.PlayStation ? "△" : "Ⓨ";
 }

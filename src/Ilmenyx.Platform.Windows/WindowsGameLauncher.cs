@@ -126,6 +126,21 @@ public sealed class WindowsGameLauncher
     public static IReadOnlyList<int> FindPids(LibGame g, string? exe) =>
         FolderOf(g, exe) is { Length: > 0 } folder ? [.. Processes().Where(p => Under([p.Path], folder)).Select(p => p.Id)] : [];
 
+    /// <summary>Puts the game's window in front (restoring it when minimised). False when it has no window or Windows refuses the switch.</summary>
+    public static bool BringToFront(LibGame g, string? exe)
+    {
+        foreach (int pid in FindPids(g, exe))
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (p.MainWindowHandle is not (not 0 and var w)) continue;
+                if (IsIconic(w)) ShowWindow(w, 9 /* SW_RESTORE */);
+                if (SetForegroundWindow(w)) return true;
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // it already left
+        return false;
+    }
+
     /// <summary>Asks the program's window to close, or ends the process when forced. Windows drops the request (not the forced end) when the game runs as administrator: see <see cref="IgnoresCloseRequest"/>.</summary>
     public static Task CloseProcessAsync(int pid, bool force, CancellationToken ct)
     {
@@ -180,6 +195,9 @@ public sealed class WindowsGameLauncher
         finally { if (token != 0) CloseHandle(token); CloseHandle(h); }
     }
 
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(nint token, int kind, out int value, int size, out int needed);
 

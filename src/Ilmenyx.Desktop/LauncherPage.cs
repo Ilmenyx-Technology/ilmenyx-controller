@@ -899,9 +899,9 @@ public sealed partial class LauncherPage : Grid
             var groups = GameDedup.Group(await library.ScanAsync(settings.CustomGames.ToList(), lifetime),
                 x => DocumentPortal.IsAlias(x) ? (DocumentPortal.HostPath(x) is var host && host != x ? host : null) : x, ProfileData);
             games = groups.Select(x => x.Game).ToList(); merged = groups.Where(x => x.Merged.Count > 0).ToDictionary(x => x.Game.Key, x => x.Merged);
+            UpdateCount();
             QueueControllerLookups();
             Filter();
-            UpdateCount();
         }
         catch (OperationCanceledException) { count.Text = L.T("Busca cancelada."); }
     }
@@ -1027,6 +1027,12 @@ public sealed partial class LauncherPage : Grid
     private DateTimeOffset? LastPlayedOf(LibGame g) =>
         new[] { g }.Concat(MergedOf(g)).Select(x => settings.GameProfiles.GetValueOrDefault(SettingsKey(x))?.LastPlayed).Max();
 
+    private List<LibGame> InFilter(IEnumerable<LibGame> from, GameFilter f)
+    {
+        var shown = from.Where(g => GameFilters.Matches(g, f, LastPlayedOf, UsesController));
+        return (f == GameFilter.Recent ? shown.OrderByDescending(g => LastPlayedOf(g)) : shown).ToList();
+    }
+
     private void FilterPosters()
     {
         // "Recentes" only exists once some game has a recorded last-played time.
@@ -1038,8 +1044,7 @@ public sealed partial class LauncherPage : Grid
         if (!SyncControllerChip() && filter == GameFilter.Controller) filter = GameFilter.All;
         foreach (var chip in chips.Children.OfType<ToggleButton>()) { bool on = chip.Name == "LFilter_" + filter; chip.IsChecked = on; UiKit.ChipStyle(chip, on); }
         posters.Children.Clear(); posterStates.Clear(); badges.Clear();
-        var shown = Shown().Where(g => GameFilters.Matches(g, filter, LastPlayedOf, UsesController)).ToList();
-        if (filter == GameFilter.Recent) shown = shown.OrderByDescending(g => LastPlayedOf(g)).ToList();
+        var shown = InFilter(Shown(), filter);
         foreach (var g in shown)
         {
             var item = Poster(g, posterWidth);
@@ -1053,6 +1058,7 @@ public sealed partial class LauncherPage : Grid
             : (search.Text ?? "").Trim().Length == 0 && filter != GameFilter.All ? L.T("Nenhum jogo neste filtro.") : L.T("Nenhum jogo com esse nome.");
         // The window opens on the game played last (else the first one); the hero never sits empty while there is a library.
         if (current is null && Shown() is { Count: > 0 } all) Select(GameFilters.MostRecent(all, LastPlayedOf) ?? all[0]);
+        SofaLibraryChanged?.Invoke();
     }
 
     private void UpdateRings() { foreach (var (key, st) in posterStates) { st.Selected = key == current?.Key; st.Apply(); } }
@@ -1112,21 +1118,25 @@ public sealed partial class LauncherPage : Grid
     {
         if (!showcase) return;
         int gen = ++achGen; heroAch = null; UpdateHeroStats();
-        if (!g.IsSteam) return;
-        var roots = library.SteamRoots().ToList(); var p = profile; string lang = Achievements.SteamLanguage(L.Current);
-        (int Got, int Total)? result;
+        var result = await ReadAchievementSummaryAsync(g, profile);
+        if (gen != achGen || current?.Key != g.Key || result is not { Total: > 0 } r) return;
+        heroAch = r; UpdateHeroStats();
+    }
+
+    private async Task<(int Got, int Total)?> ReadAchievementSummaryAsync(LibGame g, GameProfile? p)
+    {
+        if (!g.IsSteam) return null;
+        var roots = library.SteamRoots().ToList(); string lang = Achievements.SteamLanguage(L.Current);
         try
         {
-            result = await Task.Run(() =>
+            return await Task.Run(() =>
             {
                 if (AchievementFiles.Find(g, p, roots) is not { } source || AchievementFiles.SteamSchema(roots, source.AppId, lang) is not { } schema) return ((int, int)?)null;
                 var unlocks = AchievementFiles.ReadUnlocks(source, schema.Bits);
                 return (schema.Defs.Count(d => unlocks.ContainsKey(d.Id)), schema.Defs.Count);
             });
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
-        if (gen != achGen || current?.Key != g.Key || result is not { Total: > 0 } r) return;
-        heroAch = r; UpdateHeroStats();
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>The hero's stat pills, from real local data only: typical FPS measured on this PC, achievements read from local files and the play time Ilmenyx recorded. Nothing is shown for what is not known.</summary>
@@ -1964,7 +1974,7 @@ public sealed partial class LauncherPage : Grid
         UpdateHubButtons();
         if (playFocus && !play.IsEnabled) (stopWatch.IsVisible ? stopWatch : FocusFallback).Focus();
         else if (stopFocus && !stopWatch.IsVisible) (play.IsEnabled ? play : FocusFallback).Focus();
-        UpdateLive();
+        UpdateLive(); SofaStateChanged?.Invoke();
     }
 
     /// <summary>"Fechar jogo": confirmation, SIGTERM to the game's own processes, up to 10 s of waiting, then a second confirmation for SIGKILL.</summary>
@@ -2440,13 +2450,29 @@ internal static class GameArt
     public static Bitmap? Steam(string? steamRoot, string appId, bool hero, bool portrait = false)
     {
         if (steamRoot is null || appId.Length is 0 or > 12 || !appId.All(char.IsAsciiDigit)) return null;
-        string dir = Path.Combine(steamRoot, "appcache", "librarycache");
-        string[] names = portrait
-            ? [appId + "_library_600x900.jpg", Path.Combine(appId, "library_600x900.jpg"), appId + "_header.jpg", Path.Combine(appId, "header.jpg")]
-            : hero
-            ? [appId + "_library_hero.jpg", Path.Combine(appId, "library_hero.jpg"), appId + "_header.jpg", Path.Combine(appId, "header.jpg"), appId + "_library_600x900.jpg", Path.Combine(appId, "library_600x900.jpg")]
-            : [appId + "_header.jpg", Path.Combine(appId, "header.jpg"), appId + "_library_600x900.jpg", Path.Combine(appId, "library_600x900.jpg")];
-        foreach (var n in names) if (Load(Path.Combine(dir, n), hero ? 1280 : 460) is { } b) return b;
+        string[] names = portrait ? [.. PortraitNames, .. HeaderNames] : hero ? [HeroName, .. HeaderNames, .. PortraitNames] : [.. HeaderNames, .. PortraitNames];
+        foreach (var n in names) if (SteamFile(steamRoot, appId, n) is { } file && Load(file, hero ? 1280 : 460) is { } b) return b;
+        return null;
+    }
+
+    public const string HeroName = "library_hero.jpg", LogoName = "logo.png";
+    public static readonly string[] PortraitNames = ["library_600x900.jpg", "library_capsule.jpg"], HeaderNames = ["header.jpg", "library_header.jpg"];
+
+    /// <summary>First of <paramref name="names"/> in the client's cache, in any of its layouts: "ID_name", "ID/name" and, in current clients, "ID/hash/name".</summary>
+    public static string? SteamFile(string? steamRoot, string appId, params string[] names)
+    {
+        if (steamRoot is null || appId.Length is 0 or > 12 || !appId.All(char.IsAsciiDigit)) return null;
+        string dir = Path.Combine(steamRoot, "appcache", "librarycache"), own = Path.Combine(dir, appId);
+        try
+        {
+            foreach (var n in names)
+            {
+                if (File.Exists(Path.Combine(dir, appId + "_" + n))) return Path.Combine(dir, appId + "_" + n);
+                if (File.Exists(Path.Combine(own, n))) return Path.Combine(own, n);
+                if (Directory.Exists(own) && Directory.EnumerateDirectories(own).Select(d => Path.Combine(d, n)).FirstOrDefault(File.Exists) is { } hashed) return hashed;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return null;
     }
 
@@ -2471,19 +2497,26 @@ internal static class GameArt
     {
         string key = path + "|" + width.ToString(System.Globalization.CultureInfo.InvariantCulture);
         lock (Cache) if (Cache.TryGetValue(key, out var hit)) return hit;
-        Bitmap? bitmap = null;
+        var bitmap = Decode(path, width);
+        lock (Cache) Cache[key] = bitmap;
+        return bitmap;
+    }
+
+    /// <summary>Decodes a local image without keeping it (the caller owns the bitmap); null when it is missing, too large or unreadable.</summary>
+    public static Bitmap? Decode(string? path, int width)
+    {
+        if (path is null) return null;
         try
         {
             var info = new FileInfo(path);
             if (info.Exists && info.LinkTarget is null && info.Length is > 0 and <= MaxBytes)
             {
                 using var stream = File.OpenRead(path);
-                bitmap = Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality);
+                return Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException) { bitmap = null; }
-        lock (Cache) Cache[key] = bitmap;
-        return bitmap;
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException) { }
+        return null;
     }
 
     /// <summary>Cover surface: the artwork cropped to fill, or the brand gradient with the game's initials and the games icon.</summary>
