@@ -1,7 +1,7 @@
 # Ilmenyx Controller no Windows
 
 No Windows o aplicativo se chama só **Ilmenyx Controller** e tem **uma única função: a seção de Jogos** (biblioteca, Conquistas,
-Compatibilidade, "Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
+"Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
 demais ferramentas, é exclusiva do Linux. No Windows o programa abre direto a janela de jogos, sem precisar de `--games`.
 
 ## O que a biblioteca encontra
@@ -58,7 +58,7 @@ Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice 
 
 ## O que não existe no Windows
 
-A aba "Jogo não abre?" (só conhece Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos e a emulação de
+As abas "Jogo não abre?" e "Compatibilidade" (só conhecem Proton e Linux), Proton, Wine e umu, MangoHud (e a medição de FPS por ele), GameMode, Flatpak, o instalador temporário de jogos e a emulação de
 controle (Emular como). Esses ajustes ficam escondidos ou sem efeito. O filtro "Linux" da biblioteca não aparece.
 
 ## Conquistas e avisos
@@ -110,3 +110,9 @@ O primeiro comando aperta tudo em sequência na página Controles até a janela 
 
 `src/Ilmenyx.Platform.Windows`: `WindowsGameLibrary`, `WindowsGameLauncher`, `WindowsSingleInstance` (mutex e pipe nomeado
 `ilmenyx-controller`) e os controles: `PadParsers` (bytes para estado, sem E/S), `WindowsGamepads` (lista, leitores, vibração) e `WindowsPadSource` (XInput e HID). O que é comum às plataformas fica no Core (`IGameLibrary`, `SteamLibraryFiles`, `IlmenyxPaths`).
+
+## Atalhos e "Meu PC roda isso?"
+
+- **Criar atalho** grava um `.lnk` na área de trabalho ou no Menu Iniciar do usuário, com o ícone do jogo. Apagar o arquivo remove o atalho.
+- **Meu PC roda isso?** lê o processador (registro), a memória (API do sistema), a placa e a memória de vídeo (DXGI) e a versão do Windows, sem administrador.
+  Em placa integrada, a memória de vídeo é estimada pela RAM. O que não pode ser lido fica indisponível.

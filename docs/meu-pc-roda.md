@@ -134,3 +134,4 @@ família; nunca "abaixo". A página mostra o nível junto do status ("por modelo
 casamento estrito de modelos, `HardwareIndexTests.cs` (21 textos reais de requisito de CPU/GPU em pt-BR e inglês, índices por família, variantes Ti/SUPER, IDs PCI, margens, família antiga, erro do ajuste, o caso da Iris Xe com i5-1135G7), cada status e cada resumo, VRAM de iGPU, cliente com servidor falso (host fixo, redirecionamento, resposta grande,
 offline, cancelamento) e cache. O smoke gráfico (`tools/Ilmenyx.UiSmoke`) usa serviços falsos. Nenhum teste usa rede ou hardware real; a busca real é
 o caso **CANRUN-01** em `Sem_teste.md` (NÃO TESTADO).
+- No Windows, a coluna deste PC mostra a versão do Windows; as notas de Proton, DXVK e VKD3D e o seletor de requisitos do Linux não aparecem. Leitura das peças: [windows.md](windows.md).
