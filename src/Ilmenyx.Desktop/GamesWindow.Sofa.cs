@@ -27,7 +27,14 @@ public sealed partial class GamesWindow
     private Control WithSofa(Control content, Control top)
     {
         shell.Child = content; shellTop = top; layers.Children.Add(shell);
-        AddHandler(KeyDownEvent, (_, e) => { if (e.Key != Key.F11 || e.KeyModifiers != KeyModifiers.None) return; e.Handled = true; if (SofaOpen) ExitSofa(); else EnterSofa(); }, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None) { e.Handled = true; if (SofaOpen) ExitSofa(); else EnterSofa(); return; }
+            // The focus can be lost while the window switches to full screen or comes back from another program: the layer on screen still gets the key.
+            if (((Control?)pick ?? (sofa is { IsVisible: true } ? sofa : null)) is not { } layer || layer.IsKeyboardFocusWithin) return;
+            e.Handled = true; layer.Focus();
+            layer.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers, KeySymbol = e.KeySymbol, PhysicalKey = e.PhysicalKey });
+        }, RoutingStrategies.Tunnel);
         Page.HubChanged += () => { if (sofa is { IsVisible: false } && pick is null && !Page.HubOpen) ShowSofa(true); }; // Ⓑ or Esc on the game's page goes back to the couch
         Page.PickAsked += OpenPick;
         return layers;
