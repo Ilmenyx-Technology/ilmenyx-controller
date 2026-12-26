@@ -1978,7 +1978,7 @@ public sealed partial class LauncherPage : Grid
     }
 
     /// <summary>"Fechar jogo": confirmation, SIGTERM to the game's own processes, up to 10 s of waiting, then a second confirmation for SIGKILL.</summary>
-    private async Task CloseGameAsync(LibGame? target = null, bool confirmed = false)
+    private async Task CloseGameAsync(LibGame? target = null, bool confirmed = false, Func<string, string, string, Task<bool?>>? askForce = null)
     {
         if ((target ?? current) is not { } g || owner() is not { } window || !closing.Add(g.Key)) return;
         string key = g.Key; bool hadFocus = closeGame.IsFocused;
@@ -1994,8 +1994,9 @@ public sealed partial class LauncherPage : Grid
             bool gone = !forceOnly && await GameCloser.CloseAsync(Find, signal, false, TimeSpan.FromSeconds(10), lifetime);
             if (!gone)
             {
-                if (!await ConfirmDialog.AskAsync(window, L.T("Forçar fechamento"), forceOnly ? L.T("Este jogo roda como administrador, e o Windows não deixa o Ilmenyx pedir para ele fechar. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido.")
-                    : L.T($"{g.Name} não fechou em 10 s. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido."), L.T("Forçar fechamento"), L.T("Cancelar")))
+                string question = L.T("Forçar fechamento"), text = forceOnly ? L.T("Este jogo roda como administrador, e o Windows não deixa o Ilmenyx pedir para ele fechar. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido.")
+                    : L.T($"{g.Name} não fechou em 10 s. Forçar o fechamento encerra o jogo na hora e o progresso não salvo é perdido.");
+                if (!((askForce is null ? null : await askForce(question, text, question)) ?? await ConfirmDialog.AskAsync(window, question, text, question, L.T("Cancelar"))))
                 { Say(L.T($"{g.Name} continua aberto.")); return; }
                 gone = await GameCloser.CloseAsync(Find, signal, true, TimeSpan.FromSeconds(3), lifetime);
             }
@@ -2019,7 +2020,8 @@ public sealed partial class LauncherPage : Grid
     /// <summary>Name of a game that is running now (opened by Ilmenyx), or null; what the controller hotkey asks about.</summary>
     public string? RunningGameName => RunningGame?.Name;
     /// <summary>Closes the running game through the normal path (SIGTERM, wait, then the force question) without asking the first confirmation again: the caller already asked.</summary>
-    public Task CloseRunningGameAsync() => RunningGame is { } g ? CloseGameAsync(g, true) : Task.CompletedTask;
+    /// <param name="askForce">Asks the force question (title, text, button) somewhere else than in a dialog; null as the answer means it no longer can, and the dialog asks.</param>
+    public Task CloseRunningGameAsync(Func<string, string, string, Task<bool?>>? askForce = null) => RunningGame is { } g ? CloseGameAsync(g, true, askForce) : Task.CompletedTask;
 
     public string? ActiveGameName => following.Keys.Concat(running).Select(k => games.FirstOrDefault(x => x.Key == k)?.Name).FirstOrDefault(n => n is not null);
 
@@ -2269,7 +2271,7 @@ public sealed partial class LauncherPage : Grid
 
     private sealed class WindowsKeys(WindowsKeyboardMouse keys) : IEmulatedPad { public ValueTask DisposeAsync() => keys.DisposeAsync(); }
     private static ControllerEmulation WindowsKeysOf(LibGame g, string? exe) => new(WindowsGamepads.Default.EnumerateNamed, () => true, (_, _, _) => throw new IOException(),
-        (pad, map) => new WindowsKeys(WindowsKeyboardMouse.Start(WindowsGamepads.Default, pad, map, () => WindowsKeyboardMouse.GameInFront(g, exe))));
+        (pad, map) => new WindowsKeys(WindowsKeyboardMouse.Start(WindowsGamepads.Default, pad, map, () => !GamePanelWindow.IsOpen && WindowsKeyboardMouse.GameInFront(g, exe))));
 
     /// <summary>
     /// Xbox emulation of this launch: only a game marked in its profile, opened by Ilmenyx, and not a Steam game (Steam's own environment is not ours).
@@ -2474,6 +2476,15 @@ internal static class GameArt
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return null;
+    }
+
+    /// <summary>The game's transparent logo in Steam's cache: beside the other art or, in newer downloads, in a folder of its own.</summary>
+    public static Bitmap? SteamLogo(string? steamRoot, string appId)
+    {
+        if (steamRoot is null || appId.Length is 0 or > 12 || !appId.All(char.IsAsciiDigit)) return null;
+        string dir = Path.Combine(steamRoot, "appcache", "librarycache", appId);
+        try { return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "logo.png", SearchOption.AllDirectories).FirstOrDefault() is { } f ? Load(f, 1280) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Artwork downloaded for a hand-added game (Steam CDN cache of the Compatibility page); a miss is not remembered, so a later download shows up.</summary>

@@ -61,7 +61,7 @@ public sealed record ControllersServices(
         ReadTouchpad = pads.RunTouchpadAsync, ReadMotion = pads.RunMotionAsync, LoadPrefs = Prefs, SavePrefs = SavePrefsFile, LoadNames = () => IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()).ControllerNames, SaveName = SaveNameFile,
     };
 
-    private static (bool, HotkeyMode) Prefs() { var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()); return (s.ControllerBatteryAlerts, HotkeyModes.Parse(s.ControllerHotkey)); }
+    private static (bool, HotkeyMode) Prefs() { var s = IlmenyxSettings.Load(IlmenyxSettings.DefaultPath()); return (s.ControllerBatteryAlerts, HotkeyModes.Saved(s.ControllerHotkey, OperatingSystem.IsWindows())); }
     private static void SavePrefsFile(bool alerts, HotkeyMode mode)
     {
         try { IlmenyxSettings.Update(IlmenyxSettings.DefaultPath(), s => { s.ControllerBatteryAlerts = alerts; s.ControllerHotkey = HotkeyModes.Id(mode); }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -293,7 +293,8 @@ public sealed class ControllersPage : StackPanel
         AutomationProperties.SetName(group.Panel, L.T("Atalho no controle"));
         var content = new StackPanel { Name = "CtrlHotkeyFlyout", Width = 300, Spacing = 10, Background = Palette.Panel, Children =
         {
-            new TextBlock { Text = L.T("Atalho no controle (desligado por padrão): com o Ilmenyx aberto, abre o Ilmenyx ou, com um jogo aberto por ele, pergunta se deve fechar o jogo (A confirma, B cancela). Só leitura dos botões, nada é capturado. Fica desativado enquanto você usa Testar nesta página."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = OperatingSystem.IsWindows() ? L.T("Com um jogo aberto pelo Ilmenyx, o atalho abre um painel por cima dele, com volume, conquistas e a opção de fechar o jogo; aperte de novo para voltar. Sem jogo aberto, ele traz o Ilmenyx para a frente. Fica desativado enquanto você usa Testar nesta página.")
+                : L.T("Atalho no controle (desligado por padrão): com o Ilmenyx aberto, abre o Ilmenyx ou, com um jogo aberto por ele, pergunta se deve fechar o jogo (A confirma, B cancela). Só leitura dos botões, nada é capturado. Fica desativado enquanto você usa Testar nesta página."), Foreground = Palette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap },
             group.Panel,
         } };
         content.KeyDown += (_, e) => { if (e.Key == Key.Escape) { flyout?.Hide(); e.Handled = true; } };

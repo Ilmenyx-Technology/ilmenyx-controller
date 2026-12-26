@@ -22,6 +22,9 @@ public sealed class ControllerBackground : IDisposable
     private readonly Dictionary<string, (CancellationTokenSource Cts, HotkeyDetector Detector, Task Task)> readers = [];
     private HotkeyMode readersMode;
     private long lastFire = long.MinValue / 2; private bool busy;
+    private GamePanelWindow? panel;
+    /// <summary>What "Ir para o modo sofá" does in the panel over the game; null hides that line.</summary>
+    public Action? GoSofa { get; set; }
     /// <summary>Raised for each low-battery alert (pad name, percent) before it is shown; tests listen here.</summary>
     public event Action<string, int>? LowBattery;
     public event Action? HotkeyAccepted;
@@ -92,7 +95,7 @@ public sealed class ControllerBackground : IDisposable
             for (int i = 0; !ct.IsCancellationRequested; i++)
             {
                 if (i % 12 == 0) Sync();
-                foreach (var r in readers.Values.ToArray()) if (r.Detector.Tick(Environment.TickCount64)) _ = OnHotkeyAsync(ct);
+                foreach (var (id, r) in readers.ToArray()) if (r.Detector.Tick(Environment.TickCount64)) _ = OnHotkeyAsync(id, ct);
                 await Task.Delay(250, ct);
             }
         }
@@ -113,17 +116,17 @@ public sealed class ControllerBackground : IDisposable
             var c = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); var det = new HotkeyDetector(mode);
             var task = Task.Run(async () =>
             {
-                try { await svc.Read(g, s => { if (det.Feed(s.Buttons, Environment.TickCount64)) _ = OnHotkeyAsync(c.Token); }, c.Token); }
+                try { await svc.Read(g, s => { if (det.Feed(s.Buttons, Environment.TickCount64)) _ = OnHotkeyAsync(g.Id, c.Token); }, c.Token); }
                 catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
             });
             readers[g.Id] = (c, det, task);
         }
     }
 
-    private async Task OnHotkeyAsync(CancellationToken ct)
+    private async Task OnHotkeyAsync(string padId, CancellationToken ct)
     {
         long now = Environment.TickCount64;
-        if (ControllersPage.HotkeysSuppressed || busy || now - lastFire < 2000) return; // debounce; ignored while Testar is open
+        if (ControllersPage.HotkeysSuppressed || busy || now - lastFire < (GamePanelWindow.IsOpen ? 500 : 2000)) return; // debounce; ignored while Testar is open
         busy = true; lastFire = now;
         try
         {
@@ -131,11 +134,31 @@ public sealed class ControllerBackground : IDisposable
             _ = PlaySound(ct);
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
+                if (OperatingSystem.IsWindows())
+                {
+                    if (panel is { } open) { open.Close(); return; }
+                    if (launcher() is { } p && p.PanelInfo() is { } info) { await OpenPanelAsync(p, info, padId); return; }
+                }
                 bringFront();
                 if (launcher() is { RunningGameName: { } name } page && window() is { } w && await AskCloseAsync(w, name)) await page.CloseRunningGameAsync();
             });
         }
         finally { busy = false; lastFire = Environment.TickCount64; }
+    }
+
+    /// <summary>The panel over the game. It opens with what is known at once; the battery and the achievements join when they have been read.</summary>
+    private async Task OpenPanelAsync(LauncherPage page, GamePanelInfo info, string padId)
+    {
+        var window = page.PanelGameWindowAsync(info.Game);
+        var pad = await Task.Run(() => { try { return svc.Enumerate().FirstOrDefault(g => g.Id == padId); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } });
+        nint game = await window;
+        if (cts.IsCancellationRequested) return;
+        var w = panel = new GamePanelWindow(info, svc, pad, page.CloseRunningGameAsync, bringFront, GoSofa);
+        w.Closed += (_, _) => panel = null;
+        w.OpenOver(game, cts.Token);
+        _ = Battery(); _ = Unlocks();
+        async Task Battery() { if (pad is not null && await Task.Run(() => svc.Battery(pad)) is { Percent: { } percent }) w.SetBattery(percent); }
+        async Task Unlocks() { if (await page.PanelAchievementsAsync(info.Game, cts.Token) is { } view) w.SetAchievements(view); }
     }
 
     public static ConfirmDialog CloseGameDialog(string game) => new(L.T("Fechar o jogo?"),

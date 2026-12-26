@@ -301,8 +301,8 @@ public sealed class IlmenyxSettings
     public bool TempAlerts { get; set; }
     /// <summary>Notice when a connected controller's battery drops to 15% and 5% (see <see cref="BatteryAlertTracker"/>). On by default.</summary>
     public bool ControllerBatteryAlerts { get; set; } = true;
-    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"; see <see cref="HotkeyModes"/>). Off by default.</summary>
-    public string ControllerHotkey { get; set; } = "off";
+    /// <summary>Controller hotkey ("off", "guide-start", "hold-guide"); null = never chosen, see <see cref="HotkeyModes.Saved"/>. Files from before the null say "off" either way, and that is respected.</summary>
+    public string? ControllerHotkey { get; set; }
     /// <summary>Names the user gave to controllers, by <see cref="GamepadInfo.Id"/> (vid:pid:uniq, or vid:pid:phys when the pad has no uniq). See <see cref="ControllerNames"/>.</summary>
     public Dictionary<string, string> ControllerNames { get; set; } = [];
     public int TempAlertC { get; set; } = TemperatureAlert.DefaultLimit;

@@ -128,6 +128,8 @@ public static class HotkeyModes
 {
     public static string Id(HotkeyMode m) => m switch { HotkeyMode.GuideStart => "guide-start", HotkeyMode.HoldGuide => "hold-guide", _ => "off" };
     public static HotkeyMode Parse(string? s) => s switch { "guide-start" => HotkeyMode.GuideStart, "hold-guide" => HotkeyMode.HoldGuide, _ => HotkeyMode.Off };
+    /// <summary>The saved choice; who never chose gets Guide + Start on Windows, where it opens the panel over the game, and nothing on Linux.</summary>
+    public static HotkeyMode Saved(string? s, bool windows) => s is null && windows ? HotkeyMode.GuideStart : Parse(s);
 }
 
 /// <summary>
