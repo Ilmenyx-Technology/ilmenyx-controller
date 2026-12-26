@@ -43,11 +43,12 @@ public static class WindowsGameFocus
         return GetForegroundWindow() == window;
     }
 
-    public static void GiveBack(nint game)
+    /// <summary>Puts the game in front again. False when it has no window or Windows refuses the switch.</summary>
+    public static bool GiveBack(nint game)
     {
-        if (game == 0) return;
+        if (game == 0) return false;
         if (IsIconic(game)) ShowWindowAsync(game, 9 /* SW_RESTORE */); // exclusive fullscreen games minimise when they lose the focus
-        SetForegroundWindow(game);
+        return SetForegroundWindow(game);
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size, Left, Top, Right, Bottom, WorkLeft, WorkTop, WorkRight, WorkBottom; public uint Flags; }

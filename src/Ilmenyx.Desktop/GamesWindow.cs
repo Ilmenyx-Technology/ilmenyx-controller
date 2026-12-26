@@ -109,7 +109,7 @@ public sealed partial class GamesWindow : Window
         {
             if (padNavigation is null && (padServices is not null || Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") != "1")) { padNavigation = new GamesPadNavigation(padServices ?? ControllersServices.Real(), () => Page, this, lifetime.Token); PadNavigation = padNavigation; padNavigation.Start(); }
             if (Environment.GetEnvironmentVariable("ILMENYX_NO_ONBOARDING") == "1" || controllerBackground is not null) return;
-            controllerBackground = new ControllerBackground(ControllersServices.Real(), () => Page, () => this, Bring, lifetime.Token); controllerBackground.Start();
+            controllerBackground = new ControllerBackground(ControllersServices.Real(), () => Page, () => this, Bring, lifetime.Token) { GoSofa = EnterSofa }; controllerBackground.Start();
         };
         Closed += (_, _) => lifetime.Cancel(); // a game being followed stops being followed; its temporary changes are undone
     }

@@ -63,7 +63,7 @@ public sealed partial class LauncherPage
             case SofaState.Opening: return;
             case SofaState.Running when OperatingSystem.IsWindows():
                 string? exe = ExeOf(g);
-                if (!await Task.Run(() => WindowsGameLauncher.BringToFront(g, exe))) status.Text = L.T($"Não consegui trazer {g.Name} para a frente. Use Alt+Tab.");
+                if (!await Task.Run(() => WindowsGameFocus.GiveBack(WindowsGameFocus.GameWindow(g, exe)))) status.Text = L.T($"Não consegui trazer {g.Name} para a frente. Use Alt+Tab.");
                 return;
             case SofaState.Running: return;
         }

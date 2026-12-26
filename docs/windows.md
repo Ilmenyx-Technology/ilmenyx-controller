@@ -116,3 +116,22 @@ O primeiro comando aperta tudo em sequência na página Controles até a janela 
 - **Criar atalho** grava um `.lnk` na área de trabalho ou no Menu Iniciar do usuário, com o ícone do jogo. Apagar o arquivo remove o atalho.
 - **Meu PC roda isso?** lê o processador (registro), a memória (API do sistema), a placa e a memória de vídeo (DXGI) e a versão do Windows, sem administrador.
   Em placa integrada, a memória de vídeo é estimada pela RAM. O que não pode ser lido fica indisponível.
+
+## Modo sofá
+
+Biblioteca em tela cheia para TV e controle (também no Linux): botão de TV na barra de cima ou F11. É uma camada da própria janela de jogos (`SofaView`, `GamesWindow.Sofa.cs`),
+desenhada para 1080 de altura e escalada por inteiro.
+
+- **Início:** arte, logotipo e dados do jogo escolhido, com as fileiras "Continuar jogando" e "Todos os jogos".
+- **Biblioteca:** grade de capas com os filtros da biblioteca e busca com teclado na tela.
+- **Controle:** A joga, X detalhes, Y busca, LB/RB abas, B sai. **Teclado:** setas, Enter, Espaço, F3, PageUp/PageDown, Esc.
+- **Detalhes** abre a página do jogo, ampliada; B volta. Com um jogo aberto, Jogar vira "Voltar ao jogo".
+
+## Painel Pausa (só Windows)
+
+Com um jogo aberto pelo Ilmenyx, o atalho do controle abre um painel por cima dele (`GamePanelWindow`): sessão e tempo total, volume do Windows, conquistas, bateria do controle, modo sofá e Fechar jogo.
+
+- **Atalho:** Botão central + Start, ligado para quem nunca escolheu. Configurações gravadas por versões anteriores dizem "off" e continuam desligadas; ligue em Controles, "Avisos e atalhos".
+- É uma janela comum: nada é injetado e o jogo não é pausado nem suspenso, então ele pode reagir aos botões apertados no painel.
+- Fecha sozinho quando o jogo fecha ou quando outra janela vem para a frente, e devolve o foco ao jogo.
+- **Limites:** em tela cheia exclusiva o jogo pode cobrir o painel ou ser minimizado; com o jogo como administrador, o Windows pode negar o foco (o painel ainda responde ao controle).

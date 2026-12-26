@@ -458,7 +458,7 @@ public sealed partial class LauncherPage : Grid
         var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 22, 0, 12), Children = { new StackPanel { Spacing = 2, Children = { title, count } }, manage } };
         Grid.SetColumn(manage, 1);
 
-        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), ("Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
+        foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), (OperatingSystem.IsWindows() ? L.T("Fora da Steam") : "Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
         {
             if (OperatingSystem.IsWindows() && value == GameFilter.Linux) continue; // no Linux games on Windows
             var chip = new ToggleButton { Name = "LFilter_" + value, Content = label, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
@@ -2476,15 +2476,6 @@ internal static class GameArt
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return null;
-    }
-
-    /// <summary>The game's transparent logo in Steam's cache: beside the other art or, in newer downloads, in a folder of its own.</summary>
-    public static Bitmap? SteamLogo(string? steamRoot, string appId)
-    {
-        if (steamRoot is null || appId.Length is 0 or > 12 || !appId.All(char.IsAsciiDigit)) return null;
-        string dir = Path.Combine(steamRoot, "appcache", "librarycache", appId);
-        try { return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "logo.png", SearchOption.AllDirectories).FirstOrDefault() is { } f ? Load(f, 1280) : null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Artwork downloaded for a hand-added game (Steam CDN cache of the Compatibility page); a miss is not remembered, so a later download shows up.</summary>

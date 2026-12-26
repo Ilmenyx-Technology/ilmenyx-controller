@@ -19,7 +19,7 @@ public sealed partial class LauncherPage
         if (RunningGame is not { } g) return null;
         var gp = settings.GameProfiles.GetValueOrDefault(SettingsKey(g));
         string? id = g.IsSteam ? g.Id : gp?.ProtonGameId ?? gp?.ArtSteamId;
-        return new(g, id is null ? null : GameArt.SteamLogo(steamRoot, id), playSince.TryGetValue(g.Key, out var since) ? since : null, gp?.PlayedSeconds ?? 0);
+        return new(g, id is null ? null : GameArt.Decode(GameArt.SteamFile(steamRoot, id, GameArt.LogoName), 1280), playSince.TryGetValue(g.Key, out var since) ? since : null, gp?.PlayedSeconds ?? 0);
     }
 
     /// <summary>The game's window on Windows; 0 when it has none.</summary>
