@@ -36,7 +36,7 @@ public sealed partial class GamesWindow
             layer.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers, KeySymbol = e.KeySymbol, PhysicalKey = e.PhysicalKey });
         }, RoutingStrategies.Tunnel);
         Page.HubChanged += () => { if (sofa is { IsVisible: false } && pick is null && !Page.HubOpen) ShowSofa(true); }; // Ⓑ or Esc on the game's page goes back to the couch
-        Page.PickAsked += OpenPick;
+        Page.PickAsked += () => OpenPick();
         return layers;
     }
 
@@ -44,13 +44,13 @@ public sealed partial class GamesWindow
     private PickView? pick; private readonly GamePicker picker = new();
     internal PickView? Picking => pick;
 
-    internal void OpenPick()
+    internal void OpenPick(PickFrom from = PickFrom.Any)
     {
         if (pick is not null) return;
-        pick = new PickView(Page, picker, padFamily);
+        pick = new PickView(Page, picker, padFamily, from);
         pick.Closed += () => ClosePick();
-        pick.Play += g => { ClosePick(g); _ = Page.SofaPlayAsync(g); };
-        pick.Details += g => { ClosePick(g); if (Page.SofaCurrent?.Key != g.Key) Page.Select(g); if (sofa is not null) ShowSofa(false); Page.OpenHub(); };
+        pick.Play += g => { Select(DefaultTab); ClosePick(g); _ = Page.SofaPlayAsync(g); };
+        pick.Details += g => { Select(DefaultTab); ClosePick(g); if (Page.SofaCurrent?.Key != g.Key) Page.Select(g); if (sofa is not null) ShowSofa(false); Page.OpenHub(); };
         layers.Children.Add(pick); shell.IsVisible = false; if (sofa is not null) sofa.IsVisible = false;
         Dispatcher.UIThread.Post(() => pick?.Focus(), DispatcherPriority.Loaded);
     }
@@ -62,7 +62,7 @@ public sealed partial class GamesWindow
         pick = null; layers.Children.Remove(closing);
         if (sofa is not null) { if (chosen is not null) sofa.Go(chosen); ShowSofa(true); return; }
         shell.IsVisible = true;
-        Dispatcher.UIThread.Post(() => { if (Page.HubOpen) return; if (chosen is null) Page.FocusPick(); else Page.PadFocusDefault(); }, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => { if (Page.HubOpen) return; if (chosen is null) { if (CurrentTab == "diary") diary?.FocusPick(); else Page.FocusPick(); } else Page.PadFocusDefault(); }, DispatcherPriority.Loaded);
     }
 
     /// <summary>Opens the couch mode; with it already open only brings the window to the front.</summary>
@@ -76,7 +76,7 @@ public sealed partial class GamesWindow
             sofa = new SofaView(Page); sofaLife = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             sofa.SetPad(padFamily, padBattery);
             sofa.Exit += ExitSofa;
-            sofa.Pick += OpenPick;
+            sofa.Pick += () => OpenPick();
             sofa.Details += g => { if (Page.SofaCurrent?.Key != g.Key) Page.Select(g); ShowSofa(false); Page.OpenHub(); };
             _ = RunClockAsync(sofa.Clock, sofaLife.Token);
             layers.Children.Add(sofa); ShowSofa(true);

@@ -32,7 +32,8 @@ public static partial class DocumentPortal
         HostPath(path, read) is var real && real != path && (exists ?? File.Exists)(real) ? real : path;
 
     /// <summary>Moves hand-added games saved under a portal alias to their real path, with their profile; a name that was the alias ID is redone.</summary>
-    public static bool Migrate(IlmenyxSettings s, Func<string, string> realPath, Func<string, string> nameFor)
+    /// <param name="moved">Told the old and the new key of each one, for what is kept outside the settings.</param>
+    public static bool Migrate(IlmenyxSettings s, Func<string, string> realPath, Func<string, string> nameFor, Action<string, string>? moved = null)
     {
         bool changed = false;
         foreach (var c in s.CustomGames.Where(c => IsAlias(c.Exe)).ToList())
@@ -42,7 +43,7 @@ public static partial class DocumentPortal
             if (c.Name == Path.GetFileName(Path.GetDirectoryName(old))) c.Name = nameFor(real);
             c.Exe = real;
             if (s.GameProfiles.Remove("Manual:" + old, out var p)) s.GameProfiles["Manual:" + real] = p;
-            GameCollections.Rekey(s, "Manual:" + old, "Manual:" + real);
+            GameCollections.Rekey(s, "Manual:" + old, "Manual:" + real); moved?.Invoke("Manual:" + old, "Manual:" + real);
             changed = true;
         }
         return changed;

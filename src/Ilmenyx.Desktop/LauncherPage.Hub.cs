@@ -59,6 +59,7 @@ public sealed partial class LauncherPage
     private ProgressBar hubProgress = null!;
     private StackPanel hubOverview = null!;
     private ColumnDefinition hubNavColumn = null!;
+    private readonly StackPanel ovSessions = new() { Name = "LOvSessions", Spacing = 3, Margin = new Thickness(0, 10, 0, 0), IsVisible = false };
     private TextBlock? ovFps, ovFpsNote, ovTime, ovTimeNote, ovCtl, ovCtlNote;
     private StackPanel? ovDiff;
     private string hubSection = "overview";
@@ -371,6 +372,7 @@ public sealed partial class LauncherPage
         ovCtl.FontSize = 20;
         Border OvCard(string label, TextBlock big, TextBlock note) => UiKit.Card(new StackPanel { Children = { UiKit.Label(label), big, note } }, new Thickness(0));
         var cards = new Grid { Name = "LOvCards", ColumnDefinitions = new(OperatingSystem.IsWindows() ? "*,*" : "*,*,*"), ColumnSpacing = 14, Children = { OvCard(L.T("TEMPO JOGADO"), ovTime, ovTimeNote), OvCard(L.T("CONTROLE"), ovCtl, ovCtlNote) } };
+        ((StackPanel)ovTime.Parent!).Children.Add(ovSessions);
         if (!OperatingSystem.IsWindows()) cards.Children.Insert(0, OvCard(L.T("DESEMPENHO MEDIDO"), ovFps, ovFpsNote)); // no FPS measurement on Windows
         for (int i = 1; i < cards.Children.Count; i++) Grid.SetColumn(cards.Children[i], i);
         ovDiff = new StackPanel { Name = "LOvDiff", Spacing = 8 };
@@ -393,6 +395,7 @@ public sealed partial class LauncherPage
             ovTimeNote!.Text = profile.LastPlayed is { } last ? L.T($"última vez em {last.ToLocalTime():dd/MM/yyyy}") : "";
         }
         else { ovTime!.Text = L.T("Sem registro"); ovTime.FontSize = 18; ovTimeNote!.Text = L.T("Só conta o tempo dos jogos abertos pelo Ilmenyx."); }
+        _ = ShowRecentSessionsAsync(current);
         var info = InfoOf(current); var store = info.Support;
         if (profile.KeyboardMouseOn) { ovCtl!.Text = L.T("Teclado e mouse"); ovCtlNote!.Text = L.T("O controle age como teclado e mouse neste jogo."); }
         else if (profile.EmulateAs is not null) { ovCtl!.Text = L.T($"Emula {EmulationSummary(profile).Split(" + ")[0]}"); ovCtlNote!.Text = profile.ButtonRemap is { Count: > 0 } ? L.T("Com botões remapeados.") : ""; }

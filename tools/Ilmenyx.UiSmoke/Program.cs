@@ -1043,7 +1043,7 @@ public sealed class UiSmokeApp : Application
             foreach (var (c, size) in fonts) c.SetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty, size);
         }
         await Size(1180, 780);
-        foreach (var tab in new[] { "achievements", "compat", "gamecheck", "canrun", "controllers", "launcher" })
+        foreach (var tab in new[] { "achievements", "diary", "compat", "gamecheck", "canrun", "controllers", "launcher" })
         {
             Click(window, "GamesNav_" + tab); await Until(() => window.CurrentTab == tab); await Task.Delay(150);
             Check(Find<TextBox>(window, "LGameSearch").IsEffectivelyVisible == (tab == "launcher"), "the search belongs to the Jogos page only");

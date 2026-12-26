@@ -22,7 +22,7 @@ public sealed partial class GamesWindow : Window
     public const string DefaultTab = "launcher";
     private static readonly (string Key, Func<string> Label)[] Tabs = new (string Key, Func<string> Label)[]
     {
-        ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("compat", () => L.T("Compatibilidade")),
+        ("launcher", () => L.T("Jogos")), ("achievements", () => L.T("Conquistas")), ("diary", () => L.T("Diário")), ("compat", () => L.T("Compatibilidade")),
         ("gamecheck", () => L.T("Jogo não abre?")), ("canrun", () => L.T("Meu PC roda isso?")), ("controllers", () => L.T("Controles")),
     }.Where(t => !(OperatingSystem.IsWindows() && t.Key is "gamecheck" or "compat")).ToArray(); // both are only about Proton and Linux ("Jogo não abre?" threw there), and LB/RB go through every tab
     private readonly Func<CancellationToken, AchievementsPage>? achievements; private readonly Func<CancellationToken, CanRunPage>? canRun; private readonly Func<CancellationToken, ControllersPage>? controllers;
@@ -30,6 +30,7 @@ public sealed partial class GamesWindow : Window
     private readonly Dictionary<string, Control> pages = new();
     private readonly Panel host = new() { Name = "GamesHost" };
     private Control searchHost = null!;
+    private DiaryPage? diary;
     public string CurrentTab { get; private set; } = "";
     /// <summary>The pad navigation of this window (null until it opens, and in automated runs without fixture pads).</summary>
     public GamesPadNavigation? PadNavigation { get; private set; }
@@ -138,6 +139,7 @@ public sealed partial class GamesWindow : Window
         searchHost.IsVisible = tab == "launcher";
         foreach (var (k, b) in nav) PaintTab(b, k == tab);
         CurrentTab = tab; RefreshPadHints();
+        if (tab == "diary") diary?.Refresh(); // another window may have written to it
     }
 
     /// <summary>Active pill: white (Fg) fill with OnFg text, like the console's focused tab; the others muted, with the hover tint. The template's own hover colours are pinned too.</summary>
@@ -156,6 +158,11 @@ public sealed partial class GamesWindow : Window
         switch (key)
         {
             case "achievements": { var a = achievements?.Invoke(lifetime.Token) ?? AchievementsPage.Create(lifetime.Token); a.Margin = new Thickness(0, 4, 8, 12); return new Border { Padding = new Thickness(24, 12, 16, 0), Child = a }; }
+            case "diary":
+                diary = new DiaryPage(Page, () => this);
+                diary.GameAsked += g => { Select(DefaultTab); if (Page.SofaCurrent?.Key != g.Key) Page.Select(g); Page.OpenHub(); };
+                diary.PickAsked += () => OpenPick(PickFrom.Stopped);
+                return Scroll("DiaryScroll", diary);
             case "compat": return Scroll("CompatScroll", new CompatPage(GamePages.CompatServicesNow(), () => this, lifetime.Token));
             case "gamecheck":
                 return Scroll("GameCheckScroll", new GameCheckPage(OperatingSystem.IsLinux() ? new GameCheckServices(new GameLaunchProbe().CollectAsync, GameUserFixRunner.RunAsync) /* its links go to Otimiza/Driver NVIDIA, full-app pages: null hides them instead of dead buttons */ : throw new PlatformNotSupportedException(), () => this, lifetime.Token));

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Gustavo (GustavoReset)
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
 // New Ilmenyx additions (layout follows the original RESET JOGOS launcher: game list left, profile cards right; cinematic library grid and hero since 2026-11-06): see LICENSING.md.
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Animation;
@@ -330,6 +331,7 @@ public sealed partial class LauncherPage : Grid
         showcase = layout == LauncherLayout.Showcase;
         this.library = library; this.steam = steam; this.settingsPath = settingsPath; this.launch = launch; this.owner = owner; this.gpuVendor = gpuVendor; this.multiGpu = multiGpu; this.lifetime = lifetime;
         settings = IlmenyxSettings.Load(settingsPath);
+        lifetime.Register(() => { foreach (var key in playSince.Keys.ToList()) RecordPlay(key); }); // the window closed over an open game whose launch did not end in time: the session counts up to here
         steamRoot = steam.Root() ?? library.SteamRoots().FirstOrDefault(); // SteamInfo only knows the Linux folders; the Windows library reads the registry
         ColumnDefinitions = showcase ? new("*") : new("300,20,*"); RowDefinitions = showcase ? new("*") : new("Auto,*");
         BuildLeft(); BuildRight();
@@ -899,8 +901,10 @@ public sealed partial class LauncherPage : Grid
             // Games added through the Flatpak file chooser before 0.34.2 were saved under a portal alias: random name, no cover, lone file.
             if (settings.CustomGames.Any(c => DocumentPortal.IsAlias(c.Exe)))
             {
-                bool move(IlmenyxSettings s) => DocumentPortal.Migrate(s, x => DocumentPortal.RealPath(x), GameNameFromFolder);
+                var rekeyed = new HashSet<(string From, string To)>();
+                bool move(IlmenyxSettings s) => DocumentPortal.Migrate(s, x => DocumentPortal.RealPath(x), GameNameFromFolder, (from, to) => rekeyed.Add((from, to)));
                 if (Save(s => move(s)) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; settings.Collections = fresh.Collections; } else move(settings);
+                foreach (var (from, to) in rekeyed) RekeyDiary(from, to);
             }
             var groups = GameDedup.Group(await library.ScanAsync(settings.CustomGames.ToList(), lifetime),
                 x => DocumentPortal.IsAlias(x) ? (DocumentPortal.HostPath(x) is var host && host != x ? host : null) : x, ProfileData);
@@ -1172,11 +1176,11 @@ public sealed partial class LauncherPage : Grid
         return pill;
     }
 
-    /// <summary>"45 min" under an hour, "3 h 20 min" above.</summary>
+    /// <summary>"45 min" under an hour, "3 h" or "3 h 20 min" above.</summary>
     internal static string PlayTimeText(double seconds)
     {
         int minutes = (int)(seconds / 60);
-        return minutes < 60 ? L.T($"{minutes} min") : L.T($"{minutes / 60} h {minutes % 60} min");
+        return minutes < 60 ? L.T($"{minutes} min") : minutes % 60 == 0 ? L.T($"{minutes / 60} h") : L.T($"{minutes / 60} h {minutes % 60} min");
     }
 
     /// <summary>Paints the hero for the selected game: label, art (the new picture fades in over the old one) and stats.</summary>
@@ -2252,7 +2256,7 @@ public sealed partial class LauncherPage : Grid
             var session = await launch(g, sent, gpuVendor, t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (current?.Key == key) status.Text = t;
-                    if (t.Contains(L.T(" em execução"), StringComparison.Ordinal)) { opened.Add(key); playSince.TryAdd(key, DateTimeOffset.UtcNow); SetRunning(key, true); }
+                    if (t.Contains(L.T(" em execução"), StringComparison.Ordinal)) { opened.Add(key); if (playSince.TryAdd(key, DateTimeOffset.UtcNow)) playClock[key] = Stopwatch.GetTimestamp(); SetRunning(key, true); }
                     else if (t.StartsWith(L.T("Não detectei"), StringComparison.Ordinal)) opened.Add(key);
                     UpdateButtons();
                 }),
@@ -2393,7 +2397,8 @@ public sealed partial class LauncherPage : Grid
         if (!playSince.Remove(key, out var since)) return;
         double seconds = (DateTimeOffset.UtcNow - since).TotalSeconds;
         UpdateProfile(key, gp => gp.RecordPlay(since, seconds));
-        if (showcase) { Filter(); if (current?.Key == key) { heroLabel.Text = L.T("Continuar jogando"); UpdateHeroStats(); } }
+        AddToDiary(key, since);
+        if (showcase && !lifetime.IsCancellationRequested) { Filter(); if (current?.Key == key) { heroLabel.Text = L.T("Continuar jogando"); UpdateHeroStats(); } }
     }
 
     /// <summary>

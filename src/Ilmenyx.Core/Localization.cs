@@ -58,6 +58,9 @@ public static class L
             ?? Languages.FirstOrDefault(l => c.StartsWith(l.Code[..2], StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>First day of the week set in the system, read before <see cref="Use"/> replaces the culture by the one of the app's language.</summary>
+    public static readonly DayOfWeek FirstDayOfWeek = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+
     /// <summary>Switches texts, number and date formats to <paramref name="code"/>. Call before any window or table is built.</summary>
     public static void Use(string code)
     {

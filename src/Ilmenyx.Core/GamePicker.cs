@@ -59,4 +59,12 @@ public sealed class GamePicker(Func<int, int>? roll = null)
             _ => L.T($"Você parou há {days / 365} anos, com {time} de jogo pelo Ilmenyx."),
         };
     }
+
+    /// <summary>"Parou há 3 semanas, com 12 h", for a game of the <see cref="PickFrom.Stopped"/> group (always two weeks or more).</summary>
+    public static string StoppedFor(PickFacts f, DateTime now)
+    {
+        int days = SofaLogic.DaysAgo(f.LastPlayed!.Value, now), minutes = (int)(f.Seconds / 60);
+        string time = minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h";
+        return days switch { < 60 => L.T($"Parou há {days / 7} semanas, com {time}"), < 730 => L.T($"Parou há {days / 30} meses, com {time}"), _ => L.T($"Parou há {days / 365} anos, com {time}") };
+    }
 }

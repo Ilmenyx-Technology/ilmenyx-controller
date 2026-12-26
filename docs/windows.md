@@ -1,6 +1,6 @@
 # Ilmenyx Controller no Windows
 
-No Windows o aplicativo se chama só **Ilmenyx Controller** e tem **uma única função: a seção de Jogos** (biblioteca, Conquistas,
+No Windows o aplicativo se chama só **Ilmenyx Controller** e tem **uma única função: a seção de Jogos** (biblioteca, Conquistas, Diário,
 "Meu PC roda isso?" e Controles). A versão completa, com diagnóstico, monitor, benchmarks e as
 demais ferramentas, é exclusiva do Linux. No Windows o programa abre direto a janela de jogos, sem precisar de `--games`.
 
@@ -54,7 +54,7 @@ Em jogos de Unity anterior a 2018 (ex.: Cuphead) só existe "tela cheia: sim ou 
 
 ## Onde ficam os dados
 
-Ajustes em `%APPDATA%\Ilmenyx\settings.json`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.
+Ajustes em `%APPDATA%\Ilmenyx\settings.json`; diário de jogo em `%APPDATA%\Ilmenyx\play-diary.jsonl`; cache (capas, conquistas, índice do ProtonDB) em `%LOCALAPPDATA%\Ilmenyx\cache`.
 
 ## O que não existe no Windows
 
@@ -141,6 +141,16 @@ Também no Linux, na janela de jogos. Favoritos, Na fila e Terminados sempre exi
 
 Botão ao lado de Gerenciar e primeiro cartão de Coleções no modo sofá (`GamePicker`, `PickView`). Sorteia entre os jogos visíveis, sem Terminados e sem os já abertos: qualquer jogo, na fila, nunca joguei, ou comecei e parei (14 dias ou mais).
 Não repete antes de passar por todos do grupo. Tempo e última vez contam só o que foi aberto pelo Ilmenyx. Não usa rede nem grava histórico.
+
+## Diário
+
+Aba depois de Conquistas, também no Linux, na janela de jogos (`PlayDiary`, `DiaryPage`): esta semana e as últimas 12, últimas sessões, jogos parados (a regra de "Comecei e parei" do sorteio) e resumo do ano.
+A página do jogo mostra as 3 últimas sessões dele em Visão geral.
+
+- **Arquivo:** `play-diary.jsonl`, ao lado do `settings.json`, uma linha JSON por sessão (`v`, `key`, `name`, `start` em UTC, `seconds`). Uma linha estragada ou de versão futura é ignorada na leitura e mantida no arquivo.
+- **O que entra:** só jogos abertos e acompanhados pelo Ilmenyx, com 1 minuto ou mais. Fechar o Ilmenyx com o jogo aberto grava a sessão até aquele momento. O tempo antigo (`PlayedSeconds`) não tem data e não entra.
+- **Contas:** a sessão que passa da meia-noite é dividida entre os dias no fuso do PC; a semana começa no dia definido no sistema. Entradas juntas da biblioteca contam como um jogo; um jogo removido fica com o nome guardado.
+- **Apagar diário** pede confirmação e apaga o arquivo; o total de cada jogo continua.
 
 ## Painel Pausa (só Windows)
 

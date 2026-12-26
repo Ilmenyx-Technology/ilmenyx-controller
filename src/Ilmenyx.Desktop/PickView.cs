@@ -35,9 +35,9 @@ internal sealed class PickView : Border
     public string Reason => reason.Text ?? "";
     public PickFrom From => from;
 
-    public PickView(LauncherPage page, GamePicker picker, GamepadFamily? pad)
+    public PickView(LauncherPage page, GamePicker picker, GamepadFamily? pad, PickFrom from = PickFrom.Any)
     {
-        this.page = page; this.picker = picker; this.pad = pad;
+        this.from = from; this.page = page; this.picker = picker; this.pad = pad;
         Name = "PickView"; Focusable = true; FocusAdorner = null; Background = Palette.Bg; ClipToBounds = true;
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite); // the drawn game is this control's name
         Child = new LayoutTransformControl { LayoutTransform = scale, Child = stage, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };

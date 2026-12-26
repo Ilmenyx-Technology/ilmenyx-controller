@@ -405,7 +405,7 @@ public sealed class IlmenyxSettings
         }
     }
 
-    private static FileStream? AcquireFileLock(string lockPath, TimeSpan timeout)
+    internal static FileStream? AcquireFileLock(string lockPath, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (true)
