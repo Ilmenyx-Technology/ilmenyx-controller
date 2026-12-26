@@ -18,8 +18,10 @@ public static class WindowsSingleInstance
     {
         try
         {
+            if (!Mutex.TryOpenExisting(@"Local\" + PipeName(name), out var running)) return false; // no other copy: open at once
+            running.Dispose();
             using var client = new NamedPipeClientStream(".", PipeName(name), PipeDirection.Out);
-            client.Connect(500);
+            client.Connect(5000); // it exists, but a busy PC may delay its answer; giving up early opened a second window
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(message);
             if (bytes.Length is > 0 and <= MaxMessage) client.Write(bytes);
             return true;
