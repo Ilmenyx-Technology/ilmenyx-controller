@@ -37,15 +37,15 @@ public sealed partial class LauncherPage
     /// <summary>Files of the game's art: the vertical cover (Portrait false: only a wide image exists), the wide picture and the logo. The view decodes and frees them.</summary>
     internal (string? Path, bool Portrait) SofaCover(LibGame g)
     {
-        if (OwnArt(g) is { } own) return (own, false);
-        return GameArt.SteamFile(steamRoot, ArtId(g), GameArt.PortraitNames) is { } portrait ? (portrait, true) : (GameArt.SteamFile(steamRoot, ArtId(g), GameArt.HeaderNames) ?? DownloadedArt(g), false);
+        if (OwnArt(g, banner: false) is { } own) return (own, false);
+        return GameArt.SteamFile(steamRoot, ArtId(g), GameArt.PortraitNames) is { } portrait ? (portrait, true) : (GameArt.SteamFile(steamRoot, ArtId(g), GameArt.HeaderNames) ?? DownloadedArt(g) ?? CoverOf(g, banner: true), false);
     }
-    internal string? SofaHero(LibGame g) => OwnArt(g) ?? GameArt.SteamFile(steamRoot, ArtId(g), [GameArt.HeroName, .. GameArt.HeaderNames, .. GameArt.PortraitNames]) ?? DownloadedArt(g);
+    internal string? SofaHero(LibGame g) => OwnArt(g, banner: true) ?? GameArt.SteamFile(steamRoot, ArtId(g), [GameArt.HeroName, .. GameArt.HeaderNames, .. GameArt.PortraitNames]) ?? DownloadedArt(g) ?? CoverOf(g, banner: false);
     internal string? SofaLogo(LibGame g) => GameArt.SteamFile(steamRoot, ArtId(g), GameArt.LogoName);
 
-    private string? OwnArt(LibGame g)
+    private string? OwnArt(LibGame g, bool banner)
     {
-        if (CoverOf(g) is { } cover && File.Exists(cover)) return cover;
+        if (CoverOf(g, banner) is { } cover) return cover;
         if (g.Store != "Linux") return null;
         if (nativeArt.Cached(g.Id) is { } shot) return shot;
         FetchNativeArtLater(g); return null;

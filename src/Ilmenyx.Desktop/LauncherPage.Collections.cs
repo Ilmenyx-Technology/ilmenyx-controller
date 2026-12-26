@@ -101,7 +101,7 @@ public sealed partial class LauncherPage
 
     // ---------------------------------------------------------------- menu of a cover
 
-    /// <summary>Right button, menu key or Shift+F10 on a cover: tick the collections of that game.</summary>
+    /// <summary>Right button, menu key or Shift+F10 on a cover: tick the collections of that game, or change its image.</summary>
     private void ShowCollectionMenu(Button cover, LibGame g, bool atPointer)
     {
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
@@ -119,6 +119,8 @@ public sealed partial class LauncherPage
         }
         menu.Items.Add(new Separator());
         Add("MenuCollectionNew", L.T("Nova coleção…"), () => _ = NewCollectionAsync());
+        menu.Items.Add(new Separator());
+        Add("MenuCoverImage", L.T("Trocar imagem…"), () => { Select(g); OpenHub(); GoTo(hubItems.First(i => i.Id == "cover")); });
         menu.ShowAt(cover, atPointer);
 
         // The covers were made again: the focus goes to the same game, or to the chosen one when it left the filter.

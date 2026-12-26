@@ -76,6 +76,9 @@ controle (Emular como). Esses ajustes ficam escondidos ou sem efeito. O filtro "
   arquivos, guarda os valores antigos no perfil e desmarcar devolve tudo. Outros motores: o jogo mostra o aviso para escolher "Janela sem bordas" no menu de vídeo.
 - "Jogo em execução" usa os processos do Windows (pasta de instalação ou do executável). Opções só do Linux (GameMode, MangoHud, Wayland, Proton, prefixo, GPU por variáveis,
   emulação de controle e "Instalar jogo de Windows") ficam escondidas. A capa personalizada (Capa, em Gerenciar) vale para todos os jogos, também no Windows.
+- **Capa** tem uma imagem para a biblioteca (o quadrado) e outra para o banner, cada uma com prévia, arquivo, link e Restaurar; "Trocar imagem…" no menu da capa leva até lá.
+  Sem imagem própria, o lado usa a arte padrão; sem arte padrão, a imagem escolhida para o outro. Capas escolhidas em versões anteriores continuam valendo para os dois.
+  No modo sofá, a capa é a da biblioteca e o fundo é o do banner. No perfil: `CoverPath` (biblioteca) e `BannerPath` (nulo segue `CoverPath`; vazio é arte padrão).
 
 ## Controles
 
