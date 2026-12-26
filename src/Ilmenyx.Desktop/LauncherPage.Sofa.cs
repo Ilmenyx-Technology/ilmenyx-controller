@@ -25,10 +25,10 @@ public sealed partial class LauncherPage
     internal TextBlock SofaStatus => status;
 
     /// <summary>The filter chips of the library that apply now, in its order and under its rules (Recentes and Controle only with some game in them).</summary>
-    internal IReadOnlyList<(GameFilter Filter, string Label)> SofaFilters() =>
-        [.. chips.Children.OfType<ToggleButton>().Where(c => c.IsVisible).Select(c => (Enum.Parse<GameFilter>(c.Name!["LFilter_".Length..]), (string)c.Content!))];
+    internal IReadOnlyList<(LibFilter Filter, string Label)> SofaFilters() =>
+        [.. chips.Children.OfType<ToggleButton>().Where(c => c.IsVisible).Select(c => ((LibFilter)c.Tag!, ChipLabel(c)))];
 
-    internal IReadOnlyList<LibGame> SofaFiltered(GameFilter f, string query) => InFilter(Visible().Where(g => SofaLogic.Matches(g.Name, query)), f);
+    internal IReadOnlyList<LibGame> SofaFiltered(LibFilter f, string query) => InFilter(Visible().Where(g => SofaLogic.Matches(g.Name, query)), f);
 
     internal DateTimeOffset? SofaLastPlayed(LibGame g) => LastPlayedOf(g);
     internal double SofaPlayedSeconds(LibGame g) => settings.GameProfiles.GetValueOrDefault(SettingsKey(g))?.PlayedSeconds ?? 0;

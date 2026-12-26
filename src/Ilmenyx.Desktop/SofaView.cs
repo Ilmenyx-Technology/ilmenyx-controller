@@ -16,21 +16,25 @@ using Ilmenyx.Core;
 namespace Ilmenyx.Desktop;
 
 /// <summary>
-/// Couch mode: "Início" (the chosen game takes the screen, rows of covers below) and "Biblioteca" (a shelf of covers with filters and an on-screen keyboard).
+/// Couch mode: "Início" (the chosen game takes the screen, rows of covers below) "Biblioteca" (a shelf of covers with filters and an on-screen keyboard)
+/// and "Coleções" (a card per collection, which opens on the same shelf).
 /// Drawn for a height of 1080 and scaled as a whole; the width is free, so any screen shape fills. It holds one focus of its own and moves its selection itself:
 /// the pad (<see cref="Act"/>), the keyboard and the mouse end in the same few methods.
 /// </summary>
 internal sealed class SofaView : Border
 {
     private enum Zone { Covers, Filters, Keys }
-    private const double Side = 88, MinWidth_ = 1400;
+    private enum Tab { Home, Library, Collections }
+    internal const double Side = 88;
+    private const double MinWidth_ = 1400;
 
     private readonly LauncherPage page;
     private readonly ScaleTransform scale = new();
     private readonly Panel stage = new() { ClipToBounds = true }, home = new(), shelf = new();
     private readonly SofaCovers recent, all, grid;
+    private readonly SofaCards cards;
     private readonly FadeArt hero = new(), light = new();
-    private readonly TextBlock heroInitials = new() { FontSize = 520, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 90, 150, 0), IsHitTestVisible = false };
+    private readonly TextBlock heroInitials = Initials();
     private readonly Panel titleBox = new() { Height = 200, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(Side, 170, Side, 0), Transitions = [Fade()] };
     private readonly TextBlock rowOn = Text("SofaRow", 27, FontWeight.SemiBold, Palette.Fg), rowOff = Text("SofaOtherRow", 27, FontWeight.Normal, Palette.Muted), name = Text("SofaGameName", 33, FontWeight.Bold, Palette.Fg);
     private readonly TextBlock empty = Text("SofaEmpty", 30, FontWeight.Normal, Palette.Muted), notice = Text("SofaNotice", 22, FontWeight.Medium, Palette.Fg), query = Text("SofaQuery", 34, FontWeight.SemiBold, Palette.Fg), playText = Text("SofaPlayText", 27, FontWeight.SemiBold, Palette.OnFg);
@@ -40,20 +44,26 @@ internal sealed class SofaView : Border
     private readonly Border noticeBox, keyPanel;
     private readonly List<Button> keys = [];
 
-    private bool onShelf, secondRow, searching, typed;
-    private Zone zone; private int key; private GameFilter filter = GameFilter.All; private string text = "";
-    private IReadOnlyList<(GameFilter Filter, string Label)> filters = [];
+    private Tab tab; private string? opened; // the collection open on the shelf
+    private bool OnShelf => tab == Tab.Library || opened is not null;
+    private bool OnCards => tab == Tab.Collections && opened is null;
+    private LibGame? carried; // the game chosen before the cards, which have none
+    private bool secondRow, searching, typed;
+    private Zone zone; private int key; private LibFilter filter = GameFilter.All; private string text = "";
+    private IReadOnlyList<(LibFilter Filter, string Label)> filters = [];
     private GamepadFamily? pad; private GamepadBattery? battery;
     private int chosenGen, noticeGen;
 
     public event Action? Exit;
     public event Action<LibGame>? Details;
+    /// <summary>The "O que jogar hoje?" card.</summary>
+    public event Action? Pick;
     public TextBlock Clock { get; } = Text("SofaClock", 30, FontWeight.SemiBold, Palette.Fg);
-    public LibGame? Chosen => (onShelf ? grid : secondRow ? all : recent).Current;
+    public LibGame? Chosen => OnCards ? null : (OnShelf ? grid : secondRow ? all : recent).Current;
     // What the fixtures read.
-    public string Where => (onShelf ? "shelf" : secondRow ? "all" : "recent") + (searching ? "+search" : "") + "/" + zone;
+    public string Where => (OnCards ? "cards:" + (cards.Current?.Id ?? "pick") : opened is not null ? "collection:" + opened : OnShelf ? "shelf" : secondRow ? "all" : "recent") + (searching ? "+search" : "") + "/" + zone;
     public string Query => text;
-    public GameFilter Filter => filter;
+    public LibFilter Filter => filter;
     public int RealizedCovers => grid.Realized + all.Realized + recent.Realized;
 
     public SofaView(LauncherPage page)
@@ -67,6 +77,8 @@ internal sealed class SofaView : Border
         recent = Row("SofaRecent"); all = Row("SofaAll");
         grid = new(page, 222, 306, SofaLogic.ShelfGap, true) { Name = "SofaGrid", ClipToBounds = true, Margin = new Thickness(0, 206, 0, 150), Inner = new Thickness(Side, 26) };
         foreach (var c in new[] { recent, all, grid }) c.Picked += i => { if (i == c.Selected) { if (c == grid) SetZone(Zone.Covers); Act(PadNav.Activate); } else { c.Choose(i); if (c == grid) SetZone(Zone.Covers); Changed(); } };
+        cards = new(page) { Name = "SofaCards", ClipToBounds = true, Margin = new Thickness(0, 122, 0, 150) };
+        cards.Picked += i => { if (i == cards.Selected) Act(PadNav.Activate); else { cards.Choose(i); Changed(); } };
 
         // ---- Início ----
         var heroBox = new Panel { Height = 820, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Children = { hero, heroInitials }, OpacityMask = Ramp(false, (Colors.Black, 0.55), (Colors.Transparent, 1)) };
@@ -92,7 +104,7 @@ internal sealed class SofaView : Border
         };
         Grid.SetColumn(shelfHints, 1); name.TextTrimming = TextTrimming.CharacterEllipsis;
         keyPanel = BuildKeys();
-        shelf.Children.AddRange([light, Shade(Ramp(false, (Bg(0x59), 0), (Bg(0xD1), 1))), chips, grid, keyPanel, footer]);
+        shelf.Children.AddRange([light, Shade(Ramp(false, (Bg(0x59), 0), (Bg(0xD1), 1))), chips, grid, cards, keyPanel, footer]);
 
         // ---- top bar, notice ----
         if (AppIcon.Symbol is { } symbol) tabs.Children.Add(new Image { Source = symbol, Width = 52, Height = 45, VerticalAlignment = VerticalAlignment.Center });
@@ -106,19 +118,25 @@ internal sealed class SofaView : Border
 
         SizeChanged += (_, e) => Fit(e.NewSize);
         AttachedToVisualTree += (_, _) => { page.SofaLibraryChanged += Reload; page.SofaStateChanged += ShowState; page.SofaStatus.PropertyChanged += OnStatus; Reload(); };
-        DetachedFromVisualTree += (_, _) => { page.SofaLibraryChanged -= Reload; page.SofaStateChanged -= ShowState; page.SofaStatus.PropertyChanged -= OnStatus; chosenGen++; foreach (var c in new[] { recent, all, grid }) c.Show([], 0); hero.Clear(); light.Clear(); };
-        PointerWheelChanged += (_, e) => { if (zone == Zone.Keys) SetZone(Zone.Covers); if (e.Delta.Y != 0) Act(onShelf ? e.Delta.Y < 0 ? PadNav.Down : PadNav.Up : e.Delta.Y < 0 ? PadNav.Right : PadNav.Left); e.Handled = true; };
+        DetachedFromVisualTree += (_, _) => { page.SofaLibraryChanged -= Reload; page.SofaStateChanged -= ShowState; page.SofaStatus.PropertyChanged -= OnStatus; chosenGen++; foreach (var c in new[] { recent, all, grid }) c.Show([], 0); cards.Clear(); hero.Clear(); FreeTitle(titleBox); light.Clear(); };
+        PointerWheelChanged += (_, e) => { if (zone == Zone.Keys) SetZone(Zone.Covers); if (e.Delta.Y != 0) Act(tab != Tab.Home ? e.Delta.Y < 0 ? PadNav.Down : PadNav.Up : e.Delta.Y < 0 ? PadNav.Right : PadNav.Left); e.Handled = true; };
         secondRow = SofaLogic.Continue(page.SofaGames(), page.SofaLastPlayed).Count == 0;
     }
 
     private void Fit(Size s)
     {
-        if (s.Width <= 0 || s.Height <= 0) return;
-        // The width decides only on screens narrower than 4:3 (a TV on its side): everything still fits.
+        double px = ScaleTo(s, scale, stage) * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        foreach (var c in new[] { recent, all, grid }) c.PixelScale = px;
+        cards.PixelScale = px;
+    }
+
+    /// <summary>Draws a stage made for a height of 1080 at any size; the width decides only on screens narrower than 4:3 (a TV on its side): everything still fits.</summary>
+    internal static double ScaleTo(Size s, ScaleTransform scale, Panel stage)
+    {
+        if (s.Width <= 0 || s.Height <= 0) return 1;
         double k = Math.Min(s.Height / 1080, s.Width / MinWidth_);
         scale.ScaleX = scale.ScaleY = k; stage.Width = s.Width / k; stage.Height = s.Height / k;
-        double px = k * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
-        foreach (var c in new[] { recent, all, grid }) c.PixelScale = px;
+        return k;
     }
 
     // ---------------------------------------------------------------- content
@@ -126,21 +144,32 @@ internal sealed class SofaView : Border
     /// <summary>Reads the library again (first show, scan finished, new cover, time recorded), keeping the chosen game.</summary>
     private void Reload()
     {
-        bool none = Chosen is null; var was = Chosen ?? page.SofaCurrent;
+        bool none = Chosen is null && !OnCards; var was = Chosen ?? carried ?? page.SofaCurrent;
         var games = page.SofaGames(); var played = SofaLogic.Continue(games, page.SofaLastPlayed);
         filters = page.SofaFilters(); if (filters.All(f => f.Filter != filter)) filter = GameFilter.All;
         recent.Show(played, IndexOf(played, was), true); all.Show(games, IndexOf(games, was), true);
         if (played.Count == 0) secondRow = true; else if (none) secondRow = false; // opened while the library was still being read
+        var collections = page.SofaCollections();
+        if (collections.All(c => c.Id != opened)) opened = null; // deleted on the game's page
+        var candidates = page.PickFactsNow().Where(f => !f.Finished && page.SofaCover(f.Game).Path is not null).Take(4).Select(f => f.Game).ToList();
+        cards.Show([new(null, L.T("O que jogar hoje?"), L.T("Sorteia um jogo da sua biblioteca"), Icons.Dice, candidates), .. collections.Select(Card)]);
         FillShelf(was, true); ShowTab();
     }
 
+    private SofaCard Card(GameCollection c)
+    {
+        var list = page.SofaCollection(c.Id);
+        return new(c.Id, GameCollections.NameOf(c), GamesText(list.Count), c.Id switch { GameCollections.Favorites => Icons.Heart, GameCollections.Queue => Icons.Queue, GameCollections.Finished => Icons.Finished, _ => Icons.Games }, list);
+    }
+    private static string GamesText(int n) => n == 0 ? L.T("Nenhum jogo") : n == 1 ? L.T("1 jogo") : L.T($"{n} jogos");
+
     private static int IndexOf(IReadOnlyList<LibGame> list, LibGame? g) { for (int i = 0; i < list.Count; i++) if (list[i].Key == g?.Key) return i; return 0; }
 
-    private void FillShelf(LibGame? keep, bool reload = false) { var list = page.SofaFiltered(filter, text); grid.Show(list, IndexOf(list, keep), reload); }
+    private void FillShelf(LibGame? keep, bool reload = false) { var list = opened is { } id ? page.SofaCollection(id) : page.SofaFiltered(filter, text); grid.Show(list, IndexOf(list, keep), reload); }
 
     private void ShowTab()
     {
-        home.IsVisible = !onShelf; shelf.IsVisible = onShelf;
+        home.IsVisible = tab == Tab.Home; shelf.IsVisible = !home.IsVisible; grid.IsVisible = OnShelf; cards.IsVisible = OnCards;
         recent.IsVisible = !secondRow; all.IsVisible = secondRow;
         rowOn.Text = secondRow ? L.T("Todos os jogos") : L.T("Continuar jogando");
         rowOff.Text = secondRow ? "↑ " + L.T("Continuar jogando") : "↓ " + L.T("Todos os jogos");
@@ -154,13 +183,13 @@ internal sealed class SofaView : Border
     private void Changed()
     {
         var g = Chosen; int gen = ++chosenGen;
-        bool none = g is null;
-        empty.IsVisible = none; empty.Text = !none ? "" : page.SofaGames().Count == 0 ? page.SofaLibraryText : text.Trim().Length > 0 ? L.T("Nenhum jogo com esse nome.") : L.T("Nenhum jogo neste filtro.");
+        bool none = g is null && !OnCards; var card = OnCards ? cards.Current : null;
+        empty.IsVisible = none; empty.Text = !none ? "" : page.SofaGames().Count == 0 ? page.SofaLibraryText : opened is not null ? L.T("Esta coleção está vazia. Para pôr um jogo aqui, abra os Detalhes dele e use Coleções, em Gerenciar.") : text.Trim().Length > 0 ? L.T("Nenhum jogo com esse nome.") : L.T("Nenhum jogo neste filtro.");
         empty.Margin = new Thickness(searching ? 540 : 0, 0, 0, 0);
-        actions.IsVisible = rowOn.IsVisible = !none; name.Text = g?.Name ?? "";
-        AutomationProperties.SetName(this, L.T("Modo sofá") + (g is null ? "" : ": " + g.Name));
+        actions.IsVisible = rowOn.IsVisible = !none; name.Text = g?.Name ?? card?.Name ?? "";
+        AutomationProperties.SetName(this, L.T("Modo sofá") + (g is not null ? ": " + g.Name : card is not null ? ": " + L.T("Coleções") + ", " + card.Name + ", " + card.Note : ""));
         ShowState();
-        _ = AchievementsAsync(); _ = onShelf ? LightAsync() : HeroAsync();
+        _ = AchievementsAsync(); _ = tab != Tab.Home ? LightAsync() : HeroAsync();
 
         async Task AchievementsAsync()
         {
@@ -171,7 +200,7 @@ internal sealed class SofaView : Border
         async Task LightAsync()
         {
             await Task.Delay(120); if (gen != chosenGen) return;
-            string? path = g is null ? null : page.SofaCover(g).Path;
+            string? path = (g ?? (card?.Id is null ? null : card.Games.FirstOrDefault())) is { } lit ? page.SofaCover(lit).Path : null;
             var b = await Task.Run(() => GameArt.Decode(path, 10)); // a handful of pixels stretched over the screen is already a soft light: no blur to compute
             if (gen == chosenGen) light.Show(b); else b?.Dispose();
         }
@@ -179,23 +208,36 @@ internal sealed class SofaView : Border
         {
             titleBox.Opacity = 0;
             await Task.Delay(120); if (gen != chosenGen) return;
-            string? art = g is null ? null : page.SofaHero(g), logoFile = g is null ? null : page.SofaLogo(g); var bg = ((ISolidColorBrush)Palette.Bg).Color;
-            var (picture, logo) = await Task.Run(() =>
-            {
-                var l = GameArt.Decode(logoFile, 960);
-                // A white logo on the light theme (or a black one on the dark) would vanish: the name in letters takes its place.
-                if (l is not null && (GameArt.AverageColor(l) is not { } c || AmbientTint.Contrast(c, new(bg.R, bg.G, bg.B)) < 1.6)) { l.Dispose(); l = null; }
-                return (GameArt.Decode(art, 1920), l);
-            });
+            var (picture, logo) = await LoadArtAsync(page, g);
             if (gen != chosenGen) { picture?.Dispose(); logo?.Dispose(); return; }
-            hero.Show(picture); heroInitials.Text = g is null ? "" : GameArt.Initials(g.Name); heroInitials.Opacity = picture is null ? 0.1 : 0;
-            foreach (var old in titleBox.Children.OfType<Image>()) (old.Source as Bitmap)?.Dispose();
-            titleBox.Children.Clear();
-            if (g is not null) titleBox.Children.Add(logo is not null ? new Image { Name = "SofaLogo", Source = logo, MaxWidth = 520, MaxHeight = 200, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom } : BigName(g.Name));
-            titleBox.Opacity = 1;
+            hero.Show(picture); ShowTitle(titleBox, heroInitials, g, picture is not null, logo);
         }
     }
     private (string Key, int Got, int Total)? achieved;
+
+    /// <summary>The wide picture and the logo of a game, read off the UI thread; the caller owns both.</summary>
+    internal static Task<(Bitmap? Picture, Bitmap? Logo)> LoadArtAsync(LauncherPage page, LibGame? g)
+    {
+        string? art = g is null ? null : page.SofaHero(g), logoFile = g is null ? null : page.SofaLogo(g); var bg = ((ISolidColorBrush)Palette.Bg).Color;
+        return Task.Run(() =>
+        {
+            var l = GameArt.Decode(logoFile, 960);
+            // A white logo on the light theme (or a black one on the dark) would vanish: the name in letters takes its place.
+            if (l is not null && (GameArt.AverageColor(l) is not { } c || AmbientTint.Contrast(c, new(bg.R, bg.G, bg.B)) < 1.6)) { l.Dispose(); l = null; }
+            return (GameArt.Decode(art, 1920), l);
+        });
+    }
+
+    /// <summary>The logo, or the name in letters, and the faint initials behind a game with no picture.</summary>
+    internal static void ShowTitle(Panel box, TextBlock initials, LibGame? g, bool picture, Bitmap? logo)
+    {
+        initials.Text = g is null ? "" : GameArt.Initials(g.Name); initials.Opacity = picture ? 0 : 0.1;
+        FreeTitle(box);
+        if (g is not null) box.Children.Add(logo is not null ? new Image { Name = "SofaLogo", Source = logo, MaxWidth = 520, MaxHeight = 200, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom } : BigName(g.Name));
+        box.Opacity = 1;
+    }
+    internal static void FreeTitle(Panel box) { foreach (var old in box.Children.OfType<Image>()) (old.Source as Bitmap)?.Dispose(); box.Children.Clear(); }
+    internal static TextBlock Initials() => new() { FontSize = 520, FontWeight = FontWeight.Bold, Foreground = Palette.Muted, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 90, 150, 0), IsHitTestVisible = false };
 
     private static TextBlock BigName(string n)
     {
@@ -208,7 +250,7 @@ internal sealed class SofaView : Border
     private void ShowState()
     {
         var g = Chosen; var state = g is null ? SofaState.Idle : page.SofaStateOf(g);
-        string?[] facts = g is null ? [] :
+        string?[] facts = g is null ? [OnCards && cards.Current is { } card ? card.Id is null || card.Games.Count == 0 ? card.Note : string.Join(" · ", card.Games.Take(3).Select(x => x.Name)) + (card.Games.Count > 3 ? " …" : "") : null] :
         [
             state == SofaState.Running ? L.T("Em execução") : null, SofaLogic.Played(page.SofaPlayedSeconds(g)), SofaLogic.PlayedAgo(page.SofaLastPlayed(g), DateTime.Now),
             achieved is { } a && a.Key == g.Key ? L.T($"{a.Got} de {a.Total} conquistas") : null,
@@ -244,12 +286,19 @@ internal sealed class SofaView : Border
         typed = false;
         switch (a)
         {
-            case PadNav.SectionPrev or PadNav.SectionNext: SwitchTab(!onShelf); return; // two tabs: both ways lead to the other one
+            case PadNav.SectionPrev or PadNav.SectionNext: SwitchTab((Tab)PadRouter.CycleTab((int)tab, 3, a == PadNav.SectionNext ? 1 : -1)); return;
             case PadNav.Back: Back(); return;
             case PadNav.Restore: if (zone == Zone.Keys) CloseSearch(keep: true); else OpenSearch(); return;
             case PadNav.Help: if (zone == Zone.Keys) Type(null); else if (Chosen is { } d) Details?.Invoke(d); return;
         }
-        if (!onShelf)
+        if (OnCards)
+        {
+            if (a != PadNav.Activate) { if (cards.Move(a)) Changed(); }
+            else if (cards.Current is { Id: { } id }) { opened = id; FillShelf(null); ShowTab(); SetZone(Zone.Covers); }
+            else Pick?.Invoke();
+            return;
+        }
+        if (tab == Tab.Home)
         {
             if (a == PadNav.Activate) Play();
             else if (a is PadNav.Up or PadNav.Down) { if (recent.Count > 0 && secondRow == (a == PadNav.Up)) SwitchRow(!secondRow); }
@@ -269,7 +318,7 @@ internal sealed class SofaView : Border
                 break;
             default:
                 if (a == PadNav.Activate) Play();
-                else if (SofaLogic.Move(a, grid.Selected, grid.Count, grid.Columns) is null) { if (searching && a == PadNav.Left) SetZone(Zone.Keys); else if (!searching && a == PadNav.Up) SetZone(Zone.Filters); }
+                else if (SofaLogic.Move(a, grid.Selected, grid.Count, grid.Columns) is null) { if (searching && a == PadNav.Left) SetZone(Zone.Keys); else if (!searching && opened is null && a == PadNav.Up) SetZone(Zone.Filters); }
                 else if (grid.Move(a)) Changed();
                 break;
         }
@@ -281,31 +330,35 @@ internal sealed class SofaView : Border
     {
         if (searching || text.Length > 0) CloseSearch(keep: false);
         else if (zone == Zone.Filters && grid.Count > 0) SetZone(Zone.Covers);
+        else if (opened is not null) { carried = Chosen ?? carried; opened = null; ShowTab(); ShowState(); }
         else Exit?.Invoke();
     }
 
+    /// <summary>Goes to a game on Início (the one drawn, which is opening).</summary>
+    public void Go(LibGame g) => SwitchTab(Tab.Home, g);
+
     private void SwitchRow(bool second) { var g = Chosen; secondRow = second; var row = second ? all : recent; if (g is not null && row.Find(g) is >= 0 and var i) row.Choose(i); ShowTab(); }
 
-    private void SwitchTab(bool toShelf)
+    private void SwitchTab(Tab to, LibGame? game = null)
     {
-        if (toShelf == onShelf) return;
-        var g = Chosen;
-        searching = false; text = ""; zone = Zone.Covers;
-        if (toShelf) FillShelf(g);
-        else if (g is not null)
+        if (to == tab && opened is null && game is null) return;
+        var g = carried = game ?? Chosen ?? carried;
+        searching = false; text = ""; zone = Zone.Covers; opened = null;
+        if (to == Tab.Library) FillShelf(g);
+        else if (to == Tab.Home && g is not null)
         {
             if (recent.Find(g) is >= 0 and var i) { recent.Choose(i); secondRow = false; } else if (all.Find(g) is >= 0 and var j) { all.Choose(j); secondRow = true; }
         }
-        onShelf = toShelf; ShowTab(); SetZone(Zone.Covers);
+        tab = to; ShowTab(); SetZone(Zone.Covers);
     }
 
     private void SetZone(Zone z) { zone = z; grid.Focused = z == Zone.Covers; ShowFilters(); ShowKeys(); ShowState(); }
-    private void SetFilter(GameFilter f) { var g = Chosen; filter = f; FillShelf(g); ShowFilters(); Changed(); }
+    private void SetFilter(LibFilter f) { var g = Chosen; filter = f; FillShelf(g); ShowFilters(); Changed(); }
 
     private void OpenSearch()
     {
-        var g = Chosen; bool switching = !onShelf;
-        onShelf = true; searching = true; key = 0; if (switching) FillShelf(g);
+        var g = Chosen ?? carried; bool switching = tab != Tab.Library;
+        tab = Tab.Library; opened = null; searching = true; key = 0; if (switching) FillShelf(g);
         ShowTab(); SetZone(Zone.Keys);
     }
 
@@ -338,14 +391,16 @@ internal sealed class SofaView : Border
         if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) return;
         if (zone == Zone.Keys && e.Key == Key.Back) { Type(null); e.Handled = true; return; }
         if (zone == Zone.Keys && e.Key == Key.Enter && typed) { CloseSearch(keep: true); e.Handled = true; return; } // Enter after typing means "done", not the highlighted key
-        PadNav? a = e.Key switch
-        {
-            Key.Up => PadNav.Up, Key.Down => PadNav.Down, Key.Left => PadNav.Left, Key.Right => PadNav.Right, Key.Enter => PadNav.Activate, Key.Escape => PadNav.Back,
-            Key.PageUp => PadNav.SectionPrev, Key.PageDown => PadNav.SectionNext, Key.F3 => PadNav.Restore, Key.Space when zone != Zone.Keys => PadNav.Help, _ => null,
-        };
-        if (a is not { } action) return;
+        if (KeyAction(e.Key) is not { } action || zone == Zone.Keys && e.Key == Key.Space) return;
         Act(action); e.Handled = true;
     }
+
+    /// <summary>The keys that stand for the pad's buttons.</summary>
+    internal static PadNav? KeyAction(Key k) => k switch
+    {
+        Key.Up => PadNav.Up, Key.Down => PadNav.Down, Key.Left => PadNav.Left, Key.Right => PadNav.Right, Key.Enter => PadNav.Activate, Key.Escape => PadNav.Back,
+        Key.PageUp => PadNav.SectionPrev, Key.PageDown => PadNav.SectionNext, Key.F3 => PadNav.Restore, Key.Space => PadNav.Help, _ => null,
+    };
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
@@ -361,9 +416,9 @@ internal sealed class SofaView : Border
         var symbol = tabs.Children.OfType<Image>().FirstOrDefault(); tabs.Children.Clear(); if (symbol is not null) tabs.Children.Add(symbol);
         string[] sides = pad is { } f ? PadRouter.Glyphs(f).Shoulders.Split('/') : ["PgUp", "PgDn"];
         tabs.Children.Add(KeyCap(sides[0], true));
-        foreach (var (label, toShelf) in new[] { (L.T("Início"), false), (L.T("Biblioteca"), true) })
+        foreach (var (label, to) in new[] { (L.T("Início"), Tab.Home), (L.T("Biblioteca"), Tab.Library), (L.T("Coleções"), Tab.Collections) })
         {
-            var t = Bare(toShelf ? "SofaTabLibrary" : "SofaTabHome", Text(null, 24, FontWeight.SemiBold, toShelf == onShelf ? Palette.Fg : Palette.Muted, label), () => SwitchTab(toShelf));
+            var t = Bare("SofaTab" + to, Text(null, 24, FontWeight.SemiBold, to == tab ? Palette.Fg : Palette.Muted, label), () => SwitchTab(to));
             AutomationProperties.SetName(t, label); tabs.Children.Add(t);
         }
         tabs.Children.Add(KeyCap(sides[1], true));
@@ -378,17 +433,36 @@ internal sealed class SofaView : Border
     private void ShowFilters()
     {
         ShowTop();
-        chips.Children.Clear(); chips.IsVisible = !searching;
+        chips.Children.Clear(); chips.IsVisible = !searching && OnShelf;
+        if (opened is { } id && page.SofaCollections().FirstOrDefault(c => c.Id == id) is { } open)
+        {
+            chips.Spacing = 24; chips.RenderTransform = null;
+            chips.Children.Add(Text("SofaCollectionName", 36, FontWeight.Bold, Palette.Fg, GameCollections.NameOf(open))); chips.Children.Add(Text("SofaCollectionCount", 25, FontWeight.Normal, Palette.Muted, GamesText(grid.Count)));
+            return;
+        }
+        chips.Spacing = 14;
         if (text.Trim().Length > 0) chips.Children.Add(Chip("SofaSearchChip", "“" + text.Trim() + "”", true, false, OpenSearch));
         foreach (var (f, label) in filters) chips.Children.Add(Chip("SofaFilter_" + f, label, f == filter, f == filter && zone == Zone.Filters, () => SetFilter(f)));
+        Dispatcher.UIThread.Post(ScrollFilters, DispatcherPriority.Loaded);
     }
 
-    private static Control Chip(string n, string label, bool on, bool focused, Action click)
+    /// <summary>With many collections the line of filters is longer than the screen: it slides, as the covers of a row do, to keep the chosen one in sight.</summary>
+    private void ScrollFilters()
+    {
+        if (opened is not null || filters.ToList().FindIndex(f => f.Filter == filter) is not (>= 0 and var i) || chips.Children.ElementAtOrDefault(chips.Children.Count - filters.Count + i) is not { } chip) return;
+        double room = stage.Bounds.Width - 2 * Side, end = chips.Children[^1].Bounds.Right, x = Math.Clamp(room / 2 - chip.Bounds.Center.X, Math.Min(0, room - end), 0);
+        chips.RenderTransform = x < 0 ? new TranslateTransform(x, 0) : null;
+    }
+
+    internal static Control Chip(string n, string label, bool on, bool focused, Action click)
     {
         var b = Bare(n, Text(null, 23, FontWeight.SemiBold, on ? Palette.OnFg : Palette.Muted, label), click);
         b.Padding = new Thickness(26, 11); b.CornerRadius = new CornerRadius(IlmenyxTheme.Pill); Paint(b, on ? Palette.Fg : Palette.Hover); AutomationProperties.SetName(b, label);
-        return new Panel { Children = { b, new Border { BorderBrush = Palette.Fg, BorderThickness = new Thickness(4), Margin = new Thickness(-8), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), IsHitTestVisible = false, IsVisible = focused } } };
+        return Ringed(b, focused);
     }
+
+    /// <summary>A pill with the ring of the focus around it.</summary>
+    internal static Panel Ringed(Button b, bool focused) => new() { Children = { b, new Border { BorderBrush = Palette.Fg, BorderThickness = new Thickness(4), Margin = new Thickness(-8), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), IsHitTestVisible = false, IsVisible = focused } } };
 
     private Border BuildKeys()
     {
@@ -422,15 +496,18 @@ internal sealed class SofaView : Border
         var list = new List<(string Key, string Text, PadNav Action)>();
         if (zone == Zone.Keys) list.AddRange([(g.Item2, L.T("Digitar"), PadNav.Activate), (pad is null ? "Backspace" : g.Item4, L.T("Apagar letra"), PadNav.Help), (top, L.T("Concluir"), PadNav.Restore)]);
         else if (Chosen is not null) list.AddRange([(g.Item2, zone == Zone.Filters ? L.T("Selecionar") : play, PadNav.Activate), (g.Item4, L.T("Detalhes"), PadNav.Help), (top, L.T("Buscar"), PadNav.Restore)]);
-        list.Add((g.Item3, searching ? L.T("Cancelar") : text.Length > 0 ? L.T("Limpar busca") : zone == Zone.Filters ? L.T("Voltar") : onShelf ? L.T("Sair") : L.T("Sair do modo sofá"), PadNav.Back));
-        foreach (var line in new[] { homeHints, shelfHints })
+        else if (OnCards) list.AddRange([(g.Item2, cards.Current?.Id is null ? L.T("Sortear") : L.T("Abrir"), PadNav.Activate), (top, L.T("Buscar"), PadNav.Restore)]);
+        list.Add((g.Item3, searching ? L.T("Cancelar") : text.Length > 0 ? L.T("Limpar busca") : zone == Zone.Filters || opened is not null ? L.T("Voltar") : tab != Tab.Home ? L.T("Sair") : L.T("Sair do modo sofá"), PadNav.Back));
+        foreach (var line in new[] { homeHints, shelfHints }) FillHints(line, list, pad is null, Act);
+    }
+
+    internal static void FillHints(StackPanel line, List<(string Key, string Text, PadNav Action)> list, bool keyboard, Action<PadNav> act)
+    {
+        line.Children.Clear();
+        foreach (var (k, t, action) in list)
         {
-            line.Children.Clear();
-            foreach (var (k, t, action) in list)
-            {
-                var b = Bare("SofaHint_" + action, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { KeyCap(k, pad is null), Text(null, 22, FontWeight.Normal, Palette.Muted, t) } }, () => Act(action));
-                AutomationProperties.SetName(b, k + " " + t); line.Children.Add(b);
-            }
+            var b = Bare("SofaHint_" + action, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { KeyCap(k, keyboard), Text(null, 22, FontWeight.Normal, Palette.Muted, t) } }, () => act(action));
+            AutomationProperties.SetName(b, k + " " + t); line.Children.Add(b);
         }
     }
 
@@ -441,10 +518,10 @@ internal sealed class SofaView : Border
         Child = Text(null, 18, FontWeight.SemiBold, Palette.Fg, label is [>= 'Ⓐ' and <= 'Ⓩ'] ? ((char)(label[0] - 'Ⓐ' + 'A')).ToString() : label, HorizontalAlignment.Center),
     };
 
-    private static TextBlock Text(string? name, double size, FontWeight weight, IBrush brush, string text = "", HorizontalAlignment align = HorizontalAlignment.Left) =>
+    internal static TextBlock Text(string? name, double size, FontWeight weight, IBrush brush, string text = "", HorizontalAlignment align = HorizontalAlignment.Left) =>
         new() { Name = name, Text = text, FontSize = size, FontWeight = weight, Foreground = brush, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
 
-    private static StackPanel Line(string name, double spacing) => new() { Name = name, Orientation = Orientation.Horizontal, Spacing = spacing, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+    internal static StackPanel Line(string name, double spacing) => new() { Name = name, Orientation = Orientation.Horizontal, Spacing = spacing, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>A mouse and screen-reader target. It never takes the focus: this view keeps it and moves its own selection.</summary>
     internal static Button Bare(string name, Control content, Action click)
@@ -461,17 +538,17 @@ internal sealed class SofaView : Border
         foreach (var k in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = Brushes.Transparent;
     }
 
-    private static Button Pill(string name, Control content, IBrush background, Action click)
+    internal static Button Pill(string name, Control content, IBrush background, Action click)
     {
         var b = Bare(name, content, click); b.Height = 72; b.Padding = new Thickness(44, 0); b.CornerRadius = new CornerRadius(IlmenyxTheme.Pill); b.VerticalContentAlignment = VerticalAlignment.Center; Paint(b, background);
         return b;
     }
 
     internal static DoubleTransition Fade() => new() { Property = OpacityProperty, Duration = IlmenyxTheme.Fast, Easing = IlmenyxTheme.Premium };
-    private static Color Bg(byte alpha) { var c = ((ISolidColorBrush)Palette.Bg).Color; return Color.FromArgb(alpha, c.R, c.G, c.B); }
+    internal static Color Bg(byte alpha) { var c = ((ISolidColorBrush)Palette.Bg).Color; return Color.FromArgb(alpha, c.R, c.G, c.B); }
     private static SolidColorBrush Solid(Color c) => new(c);
-    private static Border Shade(IBrush b) => new() { Background = b, IsHitTestVisible = false };
-    private static LinearGradientBrush Ramp(bool across, params (Color Color, double At)[] stops)
+    internal static Border Shade(IBrush b) => new() { Background = b, IsHitTestVisible = false };
+    internal static LinearGradientBrush Ramp(bool across, params (Color Color, double At)[] stops)
     {
         var b = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = across ? new RelativePoint(1, 0, RelativeUnit.Relative) : new RelativePoint(0, 1, RelativeUnit.Relative) };
         foreach (var (c, at) in stops) b.GradientStops.Add(new GradientStop(c, at));

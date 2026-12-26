@@ -42,6 +42,7 @@ public static partial class DocumentPortal
             if (c.Name == Path.GetFileName(Path.GetDirectoryName(old))) c.Name = nameFor(real);
             c.Exe = real;
             if (s.GameProfiles.Remove("Manual:" + old, out var p)) s.GameProfiles["Manual:" + real] = p;
+            GameCollections.Rekey(s, "Manual:" + old, "Manual:" + real);
             changed = true;
         }
         return changed;

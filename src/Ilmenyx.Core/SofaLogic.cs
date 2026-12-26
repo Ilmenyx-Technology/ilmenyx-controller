@@ -29,10 +29,10 @@ public static class SofaLogic
     /// <summary>First visible line (row of the grid, or cover of a row) so that <paramref name="line"/> is on screen, moving as little as possible.</summary>
     public static int Scroll(int line, int first, int fit, int lines) => Math.Clamp(Math.Clamp(first, line - Math.Max(1, fit) + 1, line), 0, Math.Max(0, lines - Math.Max(1, fit)));
 
-    /// <summary>Covers per line and their width for the shelf: as close to 222 px as the width allows, 31 px apart.</summary>
-    public static (int Columns, double Cover) Shelf(double width)
+    /// <summary>Covers (or cards of a collection) per line and their width for the shelf: as close to the wanted width as the space allows, 31 px apart.</summary>
+    public static (int Columns, double Cover) Shelf(double width, double want = 222)
     {
-        int n = Math.Max(1, (int)Math.Round((width + ShelfGap) / (222 + ShelfGap)));
+        int n = Math.Max(1, (int)Math.Round((width + ShelfGap) / (want + ShelfGap)));
         return (n, Math.Floor((width - (n - 1) * ShelfGap) / n));
     }
     public const double ShelfGap = 31;
@@ -61,11 +61,14 @@ public static class SofaLogic
         };
     }
 
+    /// <summary>Calendar days on this PC since <paramref name="at"/>; a date in the future counts as today.</summary>
+    public static int DaysAgo(DateTimeOffset at, DateTime now) => Math.Max(0, (now.Date - at.LocalDateTime.Date).Days);
+
     /// <summary>"Jogado há 3 dias", by calendar days on this PC; null when never recorded.</summary>
     public static string? PlayedAgo(DateTimeOffset? at, DateTime now)
     {
         if (at is not { } t) return null;
-        int days = Math.Max(0, (now.Date - t.LocalDateTime.Date).Days);
+        int days = DaysAgo(t, now);
         return days switch
         {
             0 => L.T("Jogado hoje"), 1 => L.T("Jogado ontem"),

@@ -278,6 +278,8 @@ public sealed class IlmenyxSettings
     public List<CustomGame> CustomGames { get; set; } = [];
     /// <summary>LibGame.Key of games the user hid from the library (nothing is removed; profiles stay).</summary>
     public List<string> HiddenGames { get; set; } = [];
+    /// <summary>The user's lists of games; read them through <see cref="GameCollections"/>, which adds the fixed ones that are still empty.</summary>
+    public List<GameCollection> Collections { get; set; } = [];
     /// <summary>Folder for the temporary Windows of "Instalar jogo de Windows" (null = the default in ~/.local/share/ilmenyx).</summary>
     public string? InstallerTempFolder { get; set; }
     /// <summary>Original values of user-level tweaks before the first change ("&lt;absent&gt;" = unknown), so "Restaurar originais" can undo them.</summary>
@@ -348,7 +350,7 @@ public sealed class IlmenyxSettings
             if (new FileInfo(path).Length < 4 << 20 && JsonSerializer.Deserialize<IlmenyxSettings>(File.ReadAllText(path)) is { } loaded)
             {
                 loaded.UnknownFields?.Remove("HowManyFpsKey");
-                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; // hand-edited files ("x": null)
+                loaded.GameProfiles ??= []; loaded.ControllerNames ??= []; loaded.CustomGames ??= []; loaded.HiddenGames ??= []; loaded.TweakBackup ??= []; loaded.BenchRuns ??= []; loaded.Collections = GameCollections.Clean(loaded.Collections!); // hand-edited files ("x": null)
                 loaded.FpsSessions = (loaded.FpsSessions ?? []).Where(x => x is not null && x.IsValid).Take(FpsSession.MaxEntries).ToList();
                 return loaded;
             }

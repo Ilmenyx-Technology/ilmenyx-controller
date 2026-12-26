@@ -244,6 +244,8 @@ public sealed partial class LauncherPage
         Add("manage", "cover", L.T("Capa"), L.T("Imagem da biblioteca e desta página"), () => P().CoverPath is { Length: > 0 } ? L.T("Personalizada") : L.T("Padrão"),
             [(Control)CoverBody(h.CoverCard)], () => P().CoverPath is { Length: > 0 }, null);
         hubItems[^1].Restore = () => { ResetCover(); RefreshHub(); };
+        Add("manage", "collections", L.T("Coleções"), L.T("Listas para organizar e filtrar a biblioteca"), CollectionsSummary,
+            [collectionRows, new Border { Height = 6 }, collectionName, collectionProblem, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0), Children = { collectionSave, collectionCancel } }]);
         Add("manage", "achfix", L.T("Conquistas"), L.T("Lista criada pelo Ilmenyx na pasta do jogo"), () => L.T("Correção aplicada"), [achFixBox], visible: () => achFixBox.IsVisible);
     }
 

@@ -32,7 +32,7 @@ public sealed partial class GamesWindow
     private string hintText = "";
 
     /// <summary>The family of the pad connected now (null: none); shows or hides the hint bar. Called on the UI thread.</summary>
-    public void SetPadFamily(GamepadFamily? family) { if (padFamily == family) return; padFamily = family; RefreshPadHints(); sofa?.SetPad(padFamily, padBattery); }
+    public void SetPadFamily(GamepadFamily? family) { if (padFamily == family) return; padFamily = family; RefreshPadHints(); sofa?.SetPad(padFamily, padBattery); pick?.SetPad(padFamily); }
     public GamepadFamily? PadFamily => padFamily;
 
     private void RefreshPadHints()
@@ -63,6 +63,7 @@ public sealed partial class GamesWindow
     /// <summary>One pad action: LB/RB switch the tab (the section inside the game's page), the rest goes to the library or to the focused control of the other pages.</summary>
     public void PadAction(PadNav a)
     {
+        if (pick is not null) { pick.Act(a); return; }
         if (sofa is { IsVisible: true }) { sofa.Act(a); return; }
         var focused = FocusManager?.GetFocusedElement() as Control;
         bool usable = focused is not null && focused.IsEffectivelyVisible && this.IsVisualAncestorOf(focused);

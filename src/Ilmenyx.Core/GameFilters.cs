@@ -2,8 +2,15 @@
 // SPDX-FileCopyrightText: 2026 Flávio Henrique Meira Roque (mantido como Ilmenyx Technology)
 namespace Ilmenyx.Core;
 
-/// <summary>Library filter chips of the games-only window. Recent = games Ilmenyx recorded a last-played time for (newest first).</summary>
-public enum GameFilter { All, Steam, Windows, Linux, Recent, Controller }
+/// <summary>Library filter chips of the games-only window. Recent = games Ilmenyx recorded a last-played time for (newest first); Unfinished = not in the finished collection.</summary>
+public enum GameFilter { All, Steam, Windows, Linux, Recent, Controller, Unfinished, Collection }
+
+/// <summary>One filter chip: a fixed filter, or one of the user's collections (its id).</summary>
+public readonly record struct LibFilter(GameFilter Kind, string? Collection = null)
+{
+    public static implicit operator LibFilter(GameFilter kind) => new(kind);
+    public override string ToString() => Collection is null ? Kind.ToString() : "Collection_" + Collection;
+}
 
 public static class GameFilters
 {

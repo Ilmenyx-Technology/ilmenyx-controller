@@ -185,7 +185,7 @@ public sealed partial class LauncherPage : Grid
     private string? mangoFlatpakBranch;
     private int columns = 2;
     private readonly bool showcase;
-    private GameFilter filter = GameFilter.All;
+    private LibFilter filter = GameFilter.All;
     private readonly WrapPanel posters = new() { Name = "LPosterGrid", ItemSpacing = ShowcaseLayout.Gap, LineSpacing = 18 };
     private readonly Dictionary<string, PosterState> posterStates = [];
     private double posterWidth = 210;
@@ -455,22 +455,14 @@ public sealed partial class LauncherPage : Grid
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = L.T("Gerenciar") }, UiKit.Icon(Icons.ChevronDown, 12, Palette.Muted) } },
         };
         AutomationProperties.SetName(manage, L.T("Gerenciar a biblioteca"));
-        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 22, 0, 12), Children = { new StackPanel { Spacing = 2, Children = { title, count } }, manage } };
-        Grid.SetColumn(manage, 1);
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 22, 0, 12), Children = { new StackPanel { Spacing = 2, Children = { title, count } }, new StackPanel { Orientation = Orientation.Horizontal, Children = { pickButton, manage } } } };
+        Grid.SetColumn(header.Children[1], 1);
 
         foreach (var (label, value) in new (string, GameFilter)[] { (L.T("Todos"), GameFilter.All), ("Steam", GameFilter.Steam), (OperatingSystem.IsWindows() ? L.T("Fora da Steam") : "Windows", GameFilter.Windows), ("Linux", GameFilter.Linux), (L.T("Recentes"), GameFilter.Recent), (L.T("Controle"), GameFilter.Controller) })
         {
             if (OperatingSystem.IsWindows() && value == GameFilter.Linux) continue; // no Linux games on Windows
-            var chip = new ToggleButton { Name = "LFilter_" + value, Content = label, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
-            AutomationProperties.SetName(chip, value == GameFilter.Controller ? L.T("Jogáveis com controle") : label);
-            if (value == GameFilter.Controller) ToolTip.SetTip(chip, L.T("Jogáveis com controle"));
-            // ToggleButton's template recolours the checked state itself: pin every state to the chip colours.
-            foreach (var (key, brush) in new (string, IBrush)[] {
-                ("ToggleButtonBackgroundChecked", Palette.Fg), ("ToggleButtonBackgroundCheckedPointerOver", Palette.Fg), ("ToggleButtonBackgroundCheckedPressed", Palette.Fg),
-                ("ToggleButtonForegroundChecked", Palette.OnFg), ("ToggleButtonForegroundCheckedPointerOver", Palette.OnFg), ("ToggleButtonForegroundCheckedPressed", Palette.OnFg),
-                ("ToggleButtonBorderBrushChecked", Palette.Line), ("ToggleButtonBorderBrushCheckedPointerOver", Palette.Line), ("ToggleButtonBorderBrushCheckedPressed", Palette.Line) })
-                chip.Resources[key] = brush;
-            var value2 = value; chip.Click += (_, _) => { filter = value2; Filter(); };
+            var chip = FilterChip(value, label);
+            if (value == GameFilter.Controller) { AutomationProperties.SetName(chip, L.T("Jogáveis com controle")); ToolTip.SetTip(chip, L.T("Jogáveis com controle")); }
             chips.Children.Add(chip);
         }
         AutomationProperties.SetName(chips, L.T("Filtrar por origem"));
@@ -483,6 +475,20 @@ public sealed partial class LauncherPage : Grid
         emptyBox.Margin = new Thickness(0, 4, 0, 0); emptyBox.VerticalAlignment = VerticalAlignment.Top;
         // The page's content: hero (built by BuildVitrine, inserted first), then the library. One scroll for both.
         libraryBody = new StackPanel { Margin = new Thickness(24, 0, 24, 28), Children = { header, chips, addBox, new Border { Padding = new Thickness(4, 6, 4, 4), Child = posters }, emptyBox } };
+    }
+
+    private ToggleButton FilterChip(LibFilter value, string label)
+    {
+        var chip = new ToggleButton { Name = "LFilter_" + value, Tag = value, Content = value.Collection is null ? label : new TextBlock { Text = label } /* a user's "_" is not an access key */, FontSize = 12, Padding = new Thickness(16, 6), CornerRadius = new CornerRadius(IlmenyxTheme.Pill), BorderBrush = Palette.Line, BorderThickness = new Thickness(1) };
+        AutomationProperties.SetName(chip, label);
+        // ToggleButton's template recolours the checked state itself: pin every state to the chip colours.
+        foreach (var (key, brush) in new (string, IBrush)[] {
+            ("ToggleButtonBackgroundChecked", Palette.Fg), ("ToggleButtonBackgroundCheckedPointerOver", Palette.Fg), ("ToggleButtonBackgroundCheckedPressed", Palette.Fg),
+            ("ToggleButtonForegroundChecked", Palette.OnFg), ("ToggleButtonForegroundCheckedPointerOver", Palette.OnFg), ("ToggleButtonForegroundCheckedPressed", Palette.OnFg),
+            ("ToggleButtonBorderBrushChecked", Palette.Line), ("ToggleButtonBorderBrushCheckedPointerOver", Palette.Line), ("ToggleButtonBorderBrushCheckedPressed", Palette.Line) })
+            chip.Resources[key] = brush;
+        chip.Click += (_, _) => { filter = value; Filter(); };
+        return chip;
     }
 
     private StackPanel libraryBody = null!;
@@ -833,7 +839,7 @@ public sealed partial class LauncherPage : Grid
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) play.Resources[key] = Brushes.Transparent;
         settingsBtn.Click += (_, _) => OpenHub();
         ToolTip.SetTip(settingsBtn, L.T("Perfil, gráficos, capa, desempenho medido e as outras opções deste jogo."));
-        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, stopWatch, closeGame } }; heroActions = actions;
+        var actions = new WrapPanel { Name = "LHeroActions", ItemSpacing = 10, LineSpacing = 10, Margin = new Thickness(0, 18, 0, 0), Children = { play, settingsBtn, favorite, stopWatch, closeGame } }; heroActions = actions; BuildCollections();
         status.Margin = new Thickness(0, 12, 0, 0); playProgress.Margin = new Thickness(0, 14, 0, 0); playProgress.Width = 320; playProgress.HorizontalAlignment = HorizontalAlignment.Left;
         var text = new StackPanel { Name = "LHeroText", MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 24, 32, 28), Children = { heroLabel, title, sub, also, heroStats, actions, playProgress, status, emuStatus } };
         heroText = text;
@@ -894,7 +900,7 @@ public sealed partial class LauncherPage : Grid
             if (settings.CustomGames.Any(c => DocumentPortal.IsAlias(c.Exe)))
             {
                 bool move(IlmenyxSettings s) => DocumentPortal.Migrate(s, x => DocumentPortal.RealPath(x), GameNameFromFolder);
-                if (Save(s => move(s)) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; } else move(settings);
+                if (Save(s => move(s)) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; settings.Collections = fresh.Collections; } else move(settings);
             }
             var groups = GameDedup.Group(await library.ScanAsync(settings.CustomGames.ToList(), lifetime),
                 x => DocumentPortal.IsAlias(x) ? (DocumentPortal.HostPath(x) is var host && host != x ? host : null) : x, ProfileData);
@@ -1027,9 +1033,11 @@ public sealed partial class LauncherPage : Grid
     private DateTimeOffset? LastPlayedOf(LibGame g) =>
         new[] { g }.Concat(MergedOf(g)).Select(x => settings.GameProfiles.GetValueOrDefault(SettingsKey(x))?.LastPlayed).Max();
 
-    private List<LibGame> InFilter(IEnumerable<LibGame> from, GameFilter f)
+    private List<LibGame> InFilter(IEnumerable<LibGame> from, LibFilter f)
     {
-        var shown = from.Where(g => GameFilters.Matches(g, f, LastPlayedOf, UsesController));
+        if (f.Collection is { } id) return GamesIn(id, from).ToList();
+        if (f == GameFilter.Unfinished) return from.Where(g => !InCollection(g, GameCollections.Finished)).ToList();
+        var shown = from.Where(g => GameFilters.Matches(g, f.Kind, LastPlayedOf, UsesController));
         return (f == GameFilter.Recent ? shown.OrderByDescending(g => LastPlayedOf(g)) : shown).ToList();
     }
 
@@ -1042,6 +1050,9 @@ public sealed partial class LauncherPage : Grid
         if (!anyRecent && filter == GameFilter.Recent) filter = GameFilter.All;
         // "Controle" only exists once some game qualifies (store says so, the user marked it, emulation or keyboard/mouse mapping); no pad needed.
         if (!SyncControllerChip() && filter == GameFilter.Controller) filter = GameFilter.All;
+        SyncCollectionChips();
+        if (chips.Children.OfType<ToggleButton>().All(c => (LibFilter)c.Tag! != filter)) filter = GameFilter.All; // the last game left the collection, or it was deleted
+        pickButton.IsVisible = Visible().Count > 0;
         foreach (var chip in chips.Children.OfType<ToggleButton>()) { bool on = chip.Name == "LFilter_" + filter; chip.IsChecked = on; UiKit.ChipStyle(chip, on); }
         posters.Children.Clear(); posterStates.Clear(); badges.Clear();
         var shown = InFilter(Shown(), filter);
@@ -1091,6 +1102,7 @@ public sealed partial class LauncherPage : Grid
         foreach (var key in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[key] = Brushes.Transparent;
         b.Classes.Add("cover"); b.FocusAdorner = null; // the cover draws its own ring (around the art only, not the name)
         AutomationProperties.SetName(b, g.Name + " (" + g.Subtitle + ")");
+        b.ContextRequested += (sender, e) => { ShowCollectionMenu(b, g, e.TryGetPosition(b, out _)); e.Handled = true; };
         b.PointerEntered += (_, _) => { state.Hover = true; state.Apply(PosterState.HoverMs); };
         b.PointerExited += (_, _) => { state.Hover = false; state.Apply(PosterState.HoverMs); };
         // The window takes the tone of the cover in focus (keyboard or controller) and goes back to the open game's when focus leaves the grid.
@@ -1237,7 +1249,7 @@ public sealed partial class LauncherPage : Grid
         protonName = OperatingSystem.IsWindows() ? null : g.IsSteam ? steam.CompatToolName(g.Id) : !g.IsWindowsManual ? null
             : LinuxGameExtras.RunnerLabel(p.Runner, (UmuProton ?? (() => LinuxGameExtras.UmuProtonName()))(), (GeProton ?? (() => LinuxGameExtras.GeProtonName()))());
         if (showcase) sub.Text = protonName is { Length: > 0 } runner ? g.Subtitle + " · " + runner : g.Subtitle; // store · the Proton/Wine that runs it
-        RebuildHelpers(); RebuildAchFix();
+        RebuildHelpers(); RebuildAchFix(); StartNaming(null); ShowCollections();
         steamBox.IsVisible = g.IsSteam; steamNow.Text = g.IsSteam ? L.T("Opções atuais na Steam: ") + (steam.GetLaunchOptions(g.Id) is { Length: > 0 } cur ? cur : L.T("(nenhuma)")) : "";
         gfxNote.Text = g.IsSteam ? OperatingSystem.IsWindows() ? L.T("Os argumentos só passam a valer na Steam depois de Aplicar nas opções da Steam (a Steam é fechada nessa hora). Depois, o Jogar abre pela Steam normalmente.") : L.T("Os argumentos e variáveis só passam a valer na Steam depois de Aplicar nas opções da Steam (a Steam é fechada nessa hora). Depois, o Jogar abre pela Steam normalmente.")
             : g.LaunchUri is not null ? L.T("Esta loja abre o jogo por um atalho que não aceita argumentos: use as opções de inicialização da própria loja. Desempenho e programas auxiliares funcionam normalmente.")
@@ -1757,8 +1769,8 @@ public sealed partial class LauncherPage : Grid
             : owner() is { } window && await ConfirmDialog.AskAsync(window, L.T("Remover jogo"), L.T($"Remover \"{game.Name}\" da biblioteca?\n\nOs arquivos do jogo não são apagados."), L.T("Remover"), L.T("Cancelar"));
         if (!yes) return;
         string key = SettingsKey(game), exe = game.Id;
-        void remove(IlmenyxSettings s) { s.CustomGames.RemoveAll(c => c.Exe == exe); s.GameProfiles.Remove(key); }
-        if (Save(remove) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; } else remove(settings);
+        void remove(IlmenyxSettings s) { s.CustomGames.RemoveAll(c => c.Exe == exe); s.GameProfiles.Remove(key); GameCollections.Forget(s, key); }
+        if (Save(remove) is { } fresh) { settings.CustomGames = fresh.CustomGames; settings.GameProfiles = fresh.GameProfiles; settings.Collections = fresh.Collections; } else remove(settings);
         Select(null); await ScanAsync();
     }
 

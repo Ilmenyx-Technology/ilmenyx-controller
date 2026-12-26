@@ -53,6 +53,9 @@ public sealed partial class LauncherPage
             case PadCommand.FocusHero: FocusHero(); break;
             case PadCommand.FocusCovers: FocusCover(); break;
             case PadCommand.MovePoster: MovePosterFocus(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = a switch { PadNav.Up => Key.Up, PadNav.Down => Key.Down, PadNav.Left => Key.Left, _ => Key.Right } }); break;
+            case PadCommand.MoveGeneric when a is PadNav.Left or PadNav.Right && focused is ToggleButton chip && chips.Children.Contains(chip): // in order, across the lines the chips may wrap into
+                var shown = chips.Children.Where(c => c.IsVisible).ToList(); int at = shown.IndexOf(chip) + (a == PadNav.Right ? 1 : -1);
+                (at >= shown.Count ? pickButton : shown[Math.Max(0, at)]).Focus(NavigationMethod.Directional); break;
             case PadCommand.MoveGeneric: if (focused is not null) MoveFocus(a, focused); break;
         }
     }

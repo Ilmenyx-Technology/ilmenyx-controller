@@ -124,8 +124,23 @@ desenhada para 1080 de altura e escalada por inteiro.
 
 - **Início:** arte, logotipo e dados do jogo escolhido, com as fileiras "Continuar jogando" e "Todos os jogos".
 - **Biblioteca:** grade de capas com os filtros da biblioteca e busca com teclado na tela.
+- **Coleções:** um cartão por coleção e, no começo, "O que jogar hoje?". A abre, B volta ao mesmo cartão.
 - **Controle:** A joga, X detalhes, Y busca, LB/RB abas, B sai. **Teclado:** setas, Enter, Espaço, F3, PageUp/PageDown, Esc.
 - **Detalhes** abre a página do jogo, ampliada; B volta. Com um jogo aberto, Jogar vira "Voltar ao jogo".
+
+## Coleções
+
+Também no Linux, na janela de jogos. Favoritos, Na fila e Terminados sempre existem e não mudam de nome; o usuário cria as outras (`GameCollections`, gravadas em `IlmenyxSettings.Collections`).
+
+- **Pôr um jogo:** botão direito (ou tecla de menu) na capa; coração no destaque, para Favoritos; ou Configurações do jogo, Gerenciar, Coleções, que também cria, renomeia e exclui.
+- **Regras:** um jogo pode estar em várias. Terminados tira de Na fila, e o contrário. Excluir a coleção não mexe nos jogos. O nome tem até 40 letras e não se repete.
+- **Filtros:** aparece um para cada coleção com jogo visível, e "Não terminados" quando há algum terminado.
+- **Limite:** digitar o nome pede teclado físico; o resto funciona pelo controle.
+
+## O que jogar hoje?
+
+Botão ao lado de Gerenciar e primeiro cartão de Coleções no modo sofá (`GamePicker`, `PickView`). Sorteia entre os jogos visíveis, sem Terminados e sem os já abertos: qualquer jogo, na fila, nunca joguei, ou comecei e parei (14 dias ou mais).
+Não repete antes de passar por todos do grupo. Tempo e última vez contam só o que foi aberto pelo Ilmenyx. Não usa rede nem grava histórico.
 
 ## Painel Pausa (só Windows)
 
